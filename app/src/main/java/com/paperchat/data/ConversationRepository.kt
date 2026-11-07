@@ -127,6 +127,22 @@ class ConversationRepository(private val dao: ChatDao) {
         if (message != null) refreshPreview(message.conversationId)
     }
 
+    suspend fun deleteMessages(conversationId: String, messageIds: List<String>) {
+        if (messageIds.isEmpty()) return
+        dao.deleteMessages(messageIds)
+        refreshPreview(conversationId)
+    }
+
+    suspend fun updateUserMessage(messageId: String, content: String) {
+        val message = dao.getMessage(messageId) ?: return
+        dao.updateMessageContent(messageId, content)
+        refreshPreview(message.conversationId)
+    }
+
+    suspend fun markAssistantStreaming(messageId: String) {
+        dao.updateMessageStatus(messageId, MessageStatus.STREAMING)
+    }
+
     suspend fun deleteConversation(conversationId: String) {
         dao.deleteConversation(conversationId)
     }

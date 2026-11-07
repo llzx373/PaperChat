@@ -3,6 +3,7 @@ package com.paperchat.feature.chat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,12 +24,13 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.ChevronRight
-import androidx.compose.material.icons.rounded.Visibility
-import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -37,34 +39,54 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.paperchat.BuildConfig
 import com.paperchat.data.ModelEntity
 import com.paperchat.data.ProviderEntity
 import com.paperchat.data.SearchMode
+import com.paperchat.data.StorageUsage
+import com.paperchat.data.settings.DarkMode
+import com.paperchat.data.settings.FontScale
+import com.paperchat.data.settings.MotionScale
+import com.paperchat.data.settings.PaperTone
 import com.paperchat.network.search.SearchKind
 import com.paperchat.ui.component.PaperChoiceChip
 import com.paperchat.ui.component.PaperFieldLabel
 import com.paperchat.ui.component.PaperSectionTitle
 import com.paperchat.ui.component.PaperSwitch
-import com.paperchat.ui.component.PaperTextField
 import com.paperchat.ui.theme.PaperTheme
+import java.util.Locale
+
+private enum class SettingsDialog {
+    Privacy,
+    Licenses,
+    Feedback,
+}
 
 @Composable
 fun SettingsPage(
     initial: ChatSettings,
     activeProvider: ProviderEntity?,
     activeModel: ModelEntity?,
+    storageUsage: StorageUsage,
+    settingsNotice: String?,
     onOpenProviders: () -> Unit,
     onOpenSearchProviders: () -> Unit,
     onDismiss: () -> Unit,
     onSave: (ChatSettings) -> Unit,
+    onRefreshStorage: () -> Unit,
+    onClearAttachments: () -> Unit,
+    onDeleteAllConversations: () -> Unit,
+    onClearNotice: () -> Unit,
 ) {
     val colors = PaperTheme.colors
 
     var draft by remember(initial) { mutableStateOf(initial) }
+    var dialog by remember { mutableStateOf<SettingsDialog?>(null) }
+    var confirmDeleteAll by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) { onRefreshStorage() }
 
     Column(
         modifier = Modifier
@@ -99,72 +121,24 @@ fun SettingsPage(
         ) {
             PaperSectionTitle("AI 服务")
 
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(colors.wash.copy(alpha = 0.55f))
-                    .clickable(onClick = onOpenProviders)
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        text = "服务商与模型",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = colors.ink,
-                    )
-                    Text(
-                        text = buildString {
-                            append(activeProvider?.name ?: "未配置供应商")
-                            append(" · ")
-                            append(activeModel?.displayName ?: "未选择模型")
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.inkTertiary,
-                        modifier = Modifier.padding(top = 3.dp),
-                    )
-                }
-                Icon(
-                    imageVector = Icons.Rounded.ChevronRight,
-                    contentDescription = null,
-                    tint = colors.inkTertiary,
-                    modifier = Modifier.size(18.dp),
-                )
-            }
+            NavigationRow(
+                title = "服务商与模型",
+                subtitle = buildString {
+                    append(activeProvider?.name ?: "未配置供应商")
+                    append(" · ")
+                    append(activeModel?.displayName ?: "未选择模型")
+                },
+                onClick = onOpenProviders,
+            )
 
             Spacer(Modifier.height(34.dp))
             PaperSectionTitle("搜索服务")
 
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(colors.wash.copy(alpha = 0.55f))
-                    .clickable(onClick = onOpenSearchProviders)
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        text = "搜索提供商",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = colors.ink,
-                    )
-                    Text(
-                        text = "DeepSeek / Bocha · 端点、Key、条目数与测试",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.inkTertiary,
-                        modifier = Modifier.padding(top = 3.dp),
-                    )
-                }
-                Icon(
-                    imageVector = Icons.Rounded.ChevronRight,
-                    contentDescription = null,
-                    tint = colors.inkTertiary,
-                    modifier = Modifier.size(18.dp),
-                )
-            }
+            NavigationRow(
+                title = "搜索提供商",
+                subtitle = "DeepSeek / Bocha · 端点、Key、条目数与测试",
+                onClick = onOpenSearchProviders,
+            )
 
             Spacer(Modifier.height(22.dp))
             PaperFieldLabel("默认搜索提供商")
@@ -256,7 +230,391 @@ fun SettingsPage(
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.inkTertiary,
             )
+
+            Spacer(Modifier.height(38.dp))
+            PaperSectionTitle("外观")
+
+            PaperFieldLabel("纸色")
+            Spacer(Modifier.height(9.dp))
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                PaperChoiceChip(
+                    label = "晨纸",
+                    selected = draft.paperTone == PaperTone.MORNING,
+                    onClick = { draft = draft.copy(paperTone = PaperTone.MORNING) },
+                )
+                PaperChoiceChip(
+                    label = "米纸",
+                    selected = draft.paperTone == PaperTone.RICE,
+                    onClick = { draft = draft.copy(paperTone = PaperTone.RICE) },
+                )
+                PaperChoiceChip(
+                    label = "冷纸",
+                    selected = draft.paperTone == PaperTone.COOL,
+                    onClick = { draft = draft.copy(paperTone = PaperTone.COOL) },
+                )
+            }
+
+            Spacer(Modifier.height(22.dp))
+            PaperFieldLabel("深色模式")
+            Spacer(Modifier.height(9.dp))
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                PaperChoiceChip(
+                    label = "跟随系统",
+                    selected = draft.darkMode == DarkMode.SYSTEM,
+                    onClick = { draft = draft.copy(darkMode = DarkMode.SYSTEM) },
+                )
+                PaperChoiceChip(
+                    label = "浅色",
+                    selected = draft.darkMode == DarkMode.LIGHT,
+                    onClick = { draft = draft.copy(darkMode = DarkMode.LIGHT) },
+                )
+                PaperChoiceChip(
+                    label = "深色",
+                    selected = draft.darkMode == DarkMode.DARK,
+                    onClick = { draft = draft.copy(darkMode = DarkMode.DARK) },
+                )
+            }
+
+            Spacer(Modifier.height(22.dp))
+            PaperFieldLabel("字号")
+            Spacer(Modifier.height(9.dp))
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                listOf(
+                    "小" to FontScale.SMALL,
+                    "标准" to FontScale.STANDARD,
+                    "大" to FontScale.LARGE,
+                    "特大" to FontScale.EXTRA_LARGE,
+                ).forEach { (label, scale) ->
+                    PaperChoiceChip(
+                        label = label,
+                        selected = draft.fontScale == scale,
+                        onClick = { draft = draft.copy(fontScale = scale) },
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(22.dp))
+            PaperFieldLabel("动效强度")
+            Spacer(Modifier.height(9.dp))
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                listOf(
+                    "全效" to MotionScale.FULL,
+                    "精简" to MotionScale.REDUCED,
+                    "关闭" to MotionScale.OFF,
+                ).forEach { (label, scale) ->
+                    PaperChoiceChip(
+                        label = label,
+                        selected = draft.motionScale == scale,
+                        onClick = { draft = draft.copy(motionScale = scale) },
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(38.dp))
+            PaperSectionTitle("对话")
+
+            SwitchRow(
+                title = "自动裁剪上下文",
+                subtitle = "超出模型窗口时省略较早消息，并在消息流顶部提示省略条数",
+                checked = draft.contextBudgetEnabled,
+                onCheckedChange = { draft = draft.copy(contextBudgetEnabled = it) },
+            )
+            Spacer(Modifier.height(20.dp))
+            SwitchRow(
+                title = "自动生成标题",
+                subtitle = "用首条用户消息生成会话标题",
+                checked = draft.autoTitleEnabled,
+                onCheckedChange = { draft = draft.copy(autoTitleEnabled = it) },
+            )
+            Spacer(Modifier.height(20.dp))
+            SwitchRow(
+                title = "发送后保持键盘",
+                subtitle = "发送后保留输入焦点，便于连续提问",
+                checked = draft.keepKeyboardEnabled,
+                onCheckedChange = { draft = draft.copy(keepKeyboardEnabled = it) },
+            )
+            Spacer(Modifier.height(20.dp))
+            SwitchRow(
+                title = "流式渲染",
+                subtitle = "关闭后等待完整回复再显示，适合较慢的网络或模型",
+                checked = draft.streamingEnabled,
+                onCheckedChange = { draft = draft.copy(streamingEnabled = it) },
+            )
+
+            Spacer(Modifier.height(38.dp))
+            PaperSectionTitle("数据")
+
+            LabeledRow(
+                title = "存储占用",
+                subtitle = "会话数据 ${formatBytes(storageUsage.databaseBytes)} · 附件与缓存 ${formatBytes(storageUsage.attachmentBytes)}",
+            )
+            Spacer(Modifier.height(14.dp))
+            HorizontalDivider(color = colors.rule.copy(alpha = 0.7f))
+            Spacer(Modifier.height(14.dp))
+            ActionRow(
+                title = "清理附件缓存",
+                subtitle = "删除已缓存的附件与图片，不影响会话内容",
+                onClick = onClearAttachments,
+            )
+            Spacer(Modifier.height(14.dp))
+            HorizontalDivider(color = colors.rule.copy(alpha = 0.7f))
+            Spacer(Modifier.height(14.dp))
+            ActionRow(
+                title = "删除全部会话",
+                subtitle = "清空本地会话记录，操作不可撤销",
+                danger = true,
+                onClick = { confirmDeleteAll = true },
+            )
+
+            settingsNotice?.let { notice ->
+                Spacer(Modifier.height(14.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = notice,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.inkTertiary,
+                        modifier = Modifier.weight(1f),
+                    )
+                    PaperTextButton(
+                        text = "知道了",
+                        onClick = onClearNotice,
+                        color = colors.inkTertiary,
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(38.dp))
+            PaperSectionTitle("关于")
+
+            LabeledRow(
+                title = "PaperChat",
+                subtitle = "版本 ${BuildConfig.VERSION_NAME} · ${if (BuildConfig.DEBUG) "Debug" else "Release"}",
+            )
+            Spacer(Modifier.height(14.dp))
+            HorizontalDivider(color = colors.rule.copy(alpha = 0.7f))
+            Spacer(Modifier.height(14.dp))
+            ActionRow(
+                title = "隐私说明",
+                subtitle = "数据存储、密钥加密与搜索联网说明",
+                onClick = { dialog = SettingsDialog.Privacy },
+            )
+            Spacer(Modifier.height(14.dp))
+            HorizontalDivider(color = colors.rule.copy(alpha = 0.7f))
+            Spacer(Modifier.height(14.dp))
+            ActionRow(
+                title = "开源许可",
+                subtitle = "主要依赖与许可证",
+                onClick = { dialog = SettingsDialog.Licenses },
+            )
+            Spacer(Modifier.height(14.dp))
+            HorizontalDivider(color = colors.rule.copy(alpha = 0.7f))
+            Spacer(Modifier.height(14.dp))
+            ActionRow(
+                title = "反馈",
+                subtitle = "问题与建议",
+                onClick = { dialog = SettingsDialog.Feedback },
+            )
+
+            Spacer(Modifier.height(26.dp))
         }
+    }
+
+    if (confirmDeleteAll) {
+        AlertDialog(
+            onDismissRequest = { confirmDeleteAll = false },
+            containerColor = colors.paperElevated,
+            titleContentColor = colors.ink,
+            textContentColor = colors.inkSecondary,
+            title = { Text("删除全部会话？", style = MaterialTheme.typography.titleMedium) },
+            text = {
+                Text(
+                    text = "所有会话与消息都会从本机删除，且无法恢复。",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            },
+            confirmButton = {
+                PaperTextButton(
+                    text = "删除",
+                    onClick = {
+                        confirmDeleteAll = false
+                        onDeleteAllConversations()
+                    },
+                    color = colors.danger,
+                )
+            },
+            dismissButton = {
+                PaperTextButton(
+                    text = "取消",
+                    onClick = { confirmDeleteAll = false },
+                    color = colors.inkTertiary,
+                )
+            },
+        )
+    }
+
+    when (dialog) {
+        SettingsDialog.Privacy -> SettingsInfoDialog(
+            title = "隐私说明",
+            body = "会话、设置与附件只保存在这台设备上。\n\n" +
+                "API Key 使用 Android Keystore 加密存储，不写入日志，也不会包含在导出的 Markdown 中。\n\n" +
+                "开启搜索时，你的问题会发送给所选的搜索服务商（DeepSeek / Bocha）；对话内容会发送给所选模型服务商。\n\n" +
+                "AI 生成的内容可能不准确，请自行核实。",
+            onDismiss = { dialog = null },
+        )
+
+        SettingsDialog.Licenses -> SettingsInfoDialog(
+            title = "开源许可",
+            body = "AndroidX / Jetpack Compose · Apache 2.0\n" +
+                "Kotlin / kotlinx.coroutines · Apache 2.0\n" +
+                "OkHttp · Apache 2.0\n" +
+                "kotlinx.serialization · Apache 2.0\n" +
+                "Room · Apache 2.0\n" +
+                "Coil · Apache 2.0\n" +
+                "commonmark-java · BSD 2-Clause\n" +
+                "Material Icons · Apache 2.0",
+            onDismiss = { dialog = null },
+        )
+
+        SettingsDialog.Feedback -> SettingsInfoDialog(
+            title = "反馈",
+            body = "当前版本尚未接入在线反馈渠道。\n\n" +
+                "如需反馈问题，可以在项目仓库提交 Issue，或附上复现步骤与设备信息。",
+            onDismiss = { dialog = null },
+        )
+
+        null -> Unit
+    }
+}
+
+@Composable
+private fun SettingsInfoDialog(
+    title: String,
+    body: String,
+    onDismiss: () -> Unit,
+) {
+    val colors = PaperTheme.colors
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = colors.paperElevated,
+        titleContentColor = colors.ink,
+        textContentColor = colors.inkSecondary,
+        title = { Text(title, style = MaterialTheme.typography.titleMedium) },
+        text = { Text(body, style = MaterialTheme.typography.bodyMedium) },
+        confirmButton = {
+            PaperTextButton(
+                text = "知道了",
+                onClick = onDismiss,
+                color = colors.accent,
+            )
+        },
+    )
+}
+
+@Composable
+private fun NavigationRow(
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+) {
+    val colors = PaperTheme.colors
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(colors.wash.copy(alpha = 0.55f))
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                color = colors.ink,
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.inkTertiary,
+                modifier = Modifier.padding(top = 3.dp),
+            )
+        }
+        Icon(
+            imageVector = Icons.Rounded.ChevronRight,
+            contentDescription = null,
+            tint = colors.inkTertiary,
+            modifier = Modifier.size(18.dp),
+        )
+    }
+}
+
+@Composable
+private fun LabeledRow(title: String, subtitle: String) {
+    val colors = PaperTheme.colors
+    Column(Modifier.fillMaxWidth()) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.bodyMedium,
+            color = colors.ink,
+        )
+        Text(
+            text = subtitle,
+            style = MaterialTheme.typography.bodySmall,
+            color = colors.inkTertiary,
+            modifier = Modifier.padding(top = 3.dp),
+        )
+    }
+}
+
+@Composable
+private fun ActionRow(
+    title: String,
+    subtitle: String,
+    danger: Boolean = false,
+    onClick: () -> Unit,
+) {
+    val colors = PaperTheme.colors
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(role = Role.Button, onClick = onClick),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyMedium,
+                color = if (danger) colors.danger else colors.ink,
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.inkTertiary,
+                modifier = Modifier.padding(top = 3.dp),
+            )
+        }
+        Icon(
+            imageVector = Icons.Rounded.ChevronRight,
+            contentDescription = null,
+            tint = if (danger) colors.danger.copy(alpha = 0.7f) else colors.inkTertiary,
+            modifier = Modifier.size(16.dp),
+        )
     }
 }
 
@@ -313,4 +671,10 @@ private fun SwitchRow(
             onCheckedChange = onCheckedChange,
         )
     }
+}
+
+private fun formatBytes(bytes: Long): String = when {
+    bytes >= 1024 * 1024 -> String.format(Locale.CHINA, "%.1f MB", bytes / (1024.0 * 1024.0))
+    bytes >= 1024 -> "${bytes / 1024} KB"
+    else -> "$bytes B"
 }

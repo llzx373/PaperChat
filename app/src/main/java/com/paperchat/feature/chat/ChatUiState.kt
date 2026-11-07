@@ -7,6 +7,11 @@ import com.paperchat.data.MessageEntity
 import com.paperchat.data.ModelEntity
 import com.paperchat.data.ProviderEntity
 import com.paperchat.data.SearchMode
+import com.paperchat.data.StorageUsage
+import com.paperchat.data.settings.DarkMode
+import com.paperchat.data.settings.FontScale
+import com.paperchat.data.settings.MotionScale
+import com.paperchat.data.settings.PaperTone
 import com.paperchat.data.settings.SettingsStore
 import com.paperchat.network.search.SearchKind
 
@@ -21,6 +26,14 @@ data class ChatSettings(
     val searchTimeoutMs: Int = SettingsStore.DEFAULT_SEARCH_TIMEOUT_MS,
     val bochaFreshness: String = SettingsStore.DEFAULT_FRESHNESS,
     val defaultSearchMode: String = SearchMode.AUTO,
+    val paperTone: String = PaperTone.MORNING,
+    val darkMode: String = DarkMode.SYSTEM,
+    val fontScale: Float = FontScale.STANDARD,
+    val motionScale: Float = MotionScale.FULL,
+    val contextBudgetEnabled: Boolean = true,
+    val autoTitleEnabled: Boolean = true,
+    val keepKeyboardEnabled: Boolean = true,
+    val streamingEnabled: Boolean = true,
 ) {
     val searchKind: SearchKind
         get() = SearchKind.fromId(searchProvider)
@@ -37,6 +50,13 @@ sealed interface SearchTestState {
 }
 
 data class ChatUiState(
+    val ready: Boolean = false,
+    val showOnboarding: Boolean = false,
+    val showSearchPrivacyPrompt: Boolean = false,
+    val pendingSearchSend: Boolean = false,
+    val storageUsage: StorageUsage = StorageUsage(),
+    val editingMessageId: String? = null,
+    val settingsNotice: String? = null,
     val conversationId: String? = null,
     val title: String = "PaperChat",
     val conversations: List<ConversationEntity> = emptyList(),

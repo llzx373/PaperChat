@@ -34,6 +34,7 @@ import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -60,6 +61,7 @@ import com.paperchat.feature.providers.ProviderDetailPage
 import com.paperchat.feature.providers.ProvidersPage
 import com.paperchat.feature.providers.ProvidersViewModel
 import com.paperchat.ui.motion.InkPageTransition
+import com.paperchat.ui.motion.LocalMotionScale
 import com.paperchat.ui.motion.PaperEase
 import com.paperchat.ui.motion.paperFade
 import com.paperchat.ui.paper.PaperSurface
@@ -67,6 +69,7 @@ import com.paperchat.ui.theme.PaperTheme
 import kotlinx.coroutines.launch
 
 private sealed interface PaperPage {
+    data object Onboarding : PaperPage
     data object Chat : PaperPage
     data object Conversations : PaperPage
     data object Settings : PaperPage
@@ -86,12 +89,18 @@ fun ChatScreen(
     val colors = PaperTheme.colors
     val listState = rememberLazyListState()
 
-    var page by remember { mutableStateOf<PaperPage>(PaperPage.Chat) }
+    var page by remember { mutableStateOf<PaperPage?>(null) }
     var revealed by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) { revealed = true }
 
-    BackHandler(enabled = page != PaperPage.Chat) {
+    LaunchedEffect(state.ready) {
+        if (state.ready && page == null) {
+            page = if (state.showOnboarding) PaperPage.Onboarding else PaperPage.Chat
+        }
+    }
+
+    BackHandler(enabled = page != null && page != PaperPage.Chat) {
         page = when (val current = page) {
             is PaperPage.ProviderDetail -> {
                 providersViewModel.closeProvider()
@@ -103,18 +112,20 @@ fun ChatScreen(
             PaperPage.SearchProviders -> PaperPage.Settings
             PaperPage.Settings -> PaperPage.Chat
             PaperPage.Conversations -> PaperPage.Chat
+            PaperPage.Onboarding -> current
             else -> PaperPage.Chat
         }
     }
 
+    val motion = LocalMotionScale.current
     val paperScale by animateFloatAsState(
         targetValue = if (revealed) 1f else 0.972f,
-        animationSpec = tween(700, easing = PaperEase),
+        animationSpec = tween((700 * motion).toInt(), easing = PaperEase),
         label = "paperScale",
     )
     val paperAlpha by animateFloatAsState(
         targetValue = if (revealed) 1f else 0f,
-        animationSpec = tween(520, easing = PaperEase),
+        animationSpec = tween((520 * motion).toInt(), easing = PaperEase),
         label = "paperAlpha",
     )
 
@@ -133,11 +144,25 @@ fun ChatScreen(
                     alpha = paperAlpha
                 },
         ) {
-            InkPageTransition(
-                target = page,
-                modifier = Modifier.fillMaxSize(),
-            ) { current ->
+            val currentPage = page
+            if (state.ready && currentPage != null) {
+                InkPageTransition(
+                    target = currentPage,
+                    modifier = Modifier.fillMaxSize(),
+                ) { current ->
                 when (current) {
+                    PaperPage.Onboarding -> OnboardingPage(
+                        hasModel = state.activeModel != null,
+                        onStart = {
+                            viewModel.completeOnboarding()
+                            page = PaperPage.Chat
+                        },
+                        onConfigure = {
+                            viewModel.completeOnboarding()
+                            page = PaperPage.Providers
+                        },
+                    )
+
                     PaperPage.Chat -> ChatPage(
                         state = state,
                         viewModel = viewModel,
@@ -181,6 +206,8 @@ fun ChatScreen(
                         initial = state.settings,
                         activeProvider = state.activeProvider,
                         activeModel = state.activeModel,
+                        storageUsage = state.storageUsage,
+                        settingsNotice = state.settingsNotice,
                         onOpenProviders = { page = PaperPage.Providers },
                         onOpenSearchProviders = { page = PaperPage.SearchProviders },
                         onDismiss = { page = PaperPage.Chat },
@@ -188,6 +215,10 @@ fun ChatScreen(
                             viewModel.saveSettings(settings)
                             page = PaperPage.Chat
                         },
+                        onRefreshStorage = viewModel::refreshStorageUsage,
+                        onClearAttachments = viewModel::clearAttachments,
+                        onDeleteAllConversations = viewModel::clearAllConversations,
+                        onClearNotice = viewModel::clearSettingsNotice,
                     )
 
                     PaperPage.SearchProviders -> SearchProvidersPage(
@@ -271,6 +302,7 @@ fun ChatScreen(
                             }
                         },
                     )
+                }
                 }
             }
         }
@@ -415,7 +447,19 @@ private fun ChatPage(
                         isStreaming = state.streamingMessageId == message.id,
                         citations = state.citations[message.id].orEmpty(),
                         isSearching = state.streamingMessageId == message.id && state.isSearching,
+                        canContinue = message.id == messages.lastOrNull()?.id,
                         onRegenerate = { viewModel.regenerate(message.id) },
+                        onContinue = { viewModel.continueGeneration(message.id) },
+                        onQuote = {
+                            viewModel.quoteMessage(message.id)
+                            focusRequester.requestFocus()
+                            keyboard?.show()
+                        },
+                        onEdit = {
+                            viewModel.startEdit(message.id)
+                            focusRequester.requestFocus()
+                            keyboard?.show()
+                        },
                         modifier = Modifier.paperFade(),
                     )
                 }
@@ -449,6 +493,28 @@ private fun ChatPage(
                             )
                         }
 
+                        if (state.editingMessageId != null) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 2.dp, vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = "正在编辑这条消息，发送后将重新生成后续回答",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.inkTertiary,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                PaperTextButton(
+                                    text = "取消",
+                                    onClick = viewModel::cancelEdit,
+                                    color = colors.inkTertiary,
+                                    style = MaterialTheme.typography.labelMedium,
+                                )
+                            }
+                        }
+
                         PaperComposer(
                             value = state.input,
                             onValueChange = viewModel::updateInput,
@@ -461,14 +527,19 @@ private fun ChatPage(
                             activeModelName = state.activeModel?.displayName ?: "",
                             activeModelId = state.activeModel?.id,
                             modelOptions = state.enabledModels,
+                            editing = state.editingMessageId != null,
                             onToggleSearch = viewModel::toggleSearch,
                             onSelectProvider = viewModel::setSearchProvider,
                             onSelectCount = viewModel::setSearchCount,
                             onSelectModel = viewModel::selectModel,
                             onSend = {
                                 viewModel.send()
-                                focusRequester.requestFocus()
-                                keyboard?.show()
+                                if (state.settings.keepKeyboardEnabled) {
+                                    focusRequester.requestFocus()
+                                    keyboard?.show()
+                                } else {
+                                    keyboard?.hide()
+                                }
                             },
                             onStop = viewModel::stop,
                             focusRequester = focusRequester,
@@ -492,6 +563,55 @@ private fun ChatPage(
             }
         }
     }
+
+    if (state.showSearchPrivacyPrompt) {
+        SearchPrivacyDialog(
+            onConfirm = viewModel::acknowledgeSearchPrivacy,
+            onCancel = viewModel::cancelSearchPrivacy,
+            onDismiss = viewModel::dismissSearchPrivacyPrompt,
+        )
+    }
+}
+
+@Composable
+private fun SearchPrivacyDialog(
+    onConfirm: () -> Unit,
+    onCancel: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val colors = PaperTheme.colors
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = colors.paperElevated,
+        titleContentColor = colors.ink,
+        textContentColor = colors.inkSecondary,
+        title = {
+            Text(
+                text = "搜索隐私提示",
+                style = MaterialTheme.typography.titleMedium,
+            )
+        },
+        text = {
+            Text(
+                text = "开启搜索后，你的问题会发送给所选的搜索服务商（DeepSeek / Bocha），用于检索公开网页。",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        },
+        confirmButton = {
+            PaperTextButton(
+                text = "知道了",
+                onClick = onConfirm,
+                color = colors.accent,
+            )
+        },
+        dismissButton = {
+            PaperTextButton(
+                text = "暂不开启",
+                onClick = onCancel,
+                color = colors.inkTertiary,
+            )
+        },
+    )
 }
 
 @Composable

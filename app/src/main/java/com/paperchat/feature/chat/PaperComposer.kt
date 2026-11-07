@@ -84,6 +84,7 @@ fun PaperComposer(
     activeModelName: String,
     activeModelId: String?,
     modelOptions: List<EnabledModel>,
+    editing: Boolean,
     onToggleSearch: () -> Unit,
     onSelectProvider: (SearchKind) -> Unit,
     onSelectCount: (Int) -> Unit,
@@ -277,7 +278,11 @@ fun PaperComposer(
                                     Modifier.size(width = 2.dp, height = 18.dp),
                                 )
                                 Text(
-                                    text = if (hasHistory) "继续写…" else "写下你的问题…",
+                                    text = when {
+                                        editing -> "修改后重新发送…"
+                                        hasHistory -> "继续写…"
+                                        else -> "写下你的问题…"
+                                    },
                                     style = MaterialTheme.typography.bodyLarge,
                                     color = colors.inkTertiary,
                                 )

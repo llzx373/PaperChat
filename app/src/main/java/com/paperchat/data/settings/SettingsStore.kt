@@ -74,6 +74,72 @@ class SettingsStore(
         get() = prefs.getBoolean(KEY_PRESETS_SEEDED, false)
         set(value) = prefs.edit().putBoolean(KEY_PRESETS_SEEDED, value).apply()
 
+    var paperTone: String
+        get() = PaperTone.normalize(
+            prefs.getString(KEY_PAPER_TONE, PaperTone.MORNING) ?: PaperTone.MORNING,
+        )
+        set(value) = prefs.edit().putString(KEY_PAPER_TONE, PaperTone.normalize(value)).apply()
+
+    var darkMode: String
+        get() = DarkMode.normalize(
+            prefs.getString(KEY_DARK_MODE, DarkMode.SYSTEM) ?: DarkMode.SYSTEM,
+        )
+        set(value) = prefs.edit().putString(KEY_DARK_MODE, DarkMode.normalize(value)).apply()
+
+    var fontScale: Float
+        get() = FontScale.normalize(prefs.getFloat(KEY_FONT_SCALE, FontScale.STANDARD))
+        set(value) = prefs.edit().putFloat(KEY_FONT_SCALE, FontScale.normalize(value)).apply()
+
+    var motionScale: Float
+        get() = MotionScale.normalize(prefs.getFloat(KEY_MOTION_SCALE, MotionScale.FULL))
+        set(value) = prefs.edit().putFloat(KEY_MOTION_SCALE, MotionScale.normalize(value)).apply()
+
+    var contextBudgetEnabled: Boolean
+        get() = prefs.getBoolean(KEY_CONTEXT_BUDGET, true)
+        set(value) = prefs.edit().putBoolean(KEY_CONTEXT_BUDGET, value).apply()
+
+    var autoTitleEnabled: Boolean
+        get() = prefs.getBoolean(KEY_AUTO_TITLE, true)
+        set(value) = prefs.edit().putBoolean(KEY_AUTO_TITLE, value).apply()
+
+    var keepKeyboardEnabled: Boolean
+        get() = prefs.getBoolean(KEY_KEEP_KEYBOARD, true)
+        set(value) = prefs.edit().putBoolean(KEY_KEEP_KEYBOARD, value).apply()
+
+    var streamingEnabled: Boolean
+        get() = prefs.getBoolean(KEY_STREAMING, true)
+        set(value) = prefs.edit().putBoolean(KEY_STREAMING, value).apply()
+
+    var onboardingDone: Boolean
+        get() = prefs.getBoolean(KEY_ONBOARDING_DONE, false)
+        set(value) = prefs.edit().putBoolean(KEY_ONBOARDING_DONE, value).apply()
+
+    var searchPrivacyAcknowledged: Boolean
+        get() = prefs.getBoolean(KEY_SEARCH_PRIVACY_ACK, false)
+        set(value) = prefs.edit().putBoolean(KEY_SEARCH_PRIVACY_ACK, value).apply()
+
+    fun saveAppearance(
+        paperTone: String,
+        darkMode: String,
+        fontScale: Float,
+        motionScale: Float,
+        contextBudgetEnabled: Boolean,
+        autoTitleEnabled: Boolean,
+        keepKeyboardEnabled: Boolean,
+        streamingEnabled: Boolean,
+    ) {
+        prefs.edit()
+            .putString(KEY_PAPER_TONE, PaperTone.normalize(paperTone))
+            .putString(KEY_DARK_MODE, DarkMode.normalize(darkMode))
+            .putFloat(KEY_FONT_SCALE, FontScale.normalize(fontScale))
+            .putFloat(KEY_MOTION_SCALE, MotionScale.normalize(motionScale))
+            .putBoolean(KEY_CONTEXT_BUDGET, contextBudgetEnabled)
+            .putBoolean(KEY_AUTO_TITLE, autoTitleEnabled)
+            .putBoolean(KEY_KEEP_KEYBOARD, keepKeyboardEnabled)
+            .putBoolean(KEY_STREAMING, streamingEnabled)
+            .apply()
+    }
+
     fun saveSearch(
         provider: String,
         count: Int,
@@ -153,5 +219,15 @@ class SettingsStore(
         private const val KEY_SEARCH_FETCH = "search_fetch"
         private const val KEY_SEARCH_MODE = "search_default_mode"
         private const val KEY_PRESETS_SEEDED = "presets_seeded_v4"
+        private const val KEY_PAPER_TONE = "paper_tone"
+        private const val KEY_DARK_MODE = "dark_mode"
+        private const val KEY_FONT_SCALE = "font_scale"
+        private const val KEY_MOTION_SCALE = "motion_scale"
+        private const val KEY_CONTEXT_BUDGET = "context_budget_enabled"
+        private const val KEY_AUTO_TITLE = "auto_title_enabled"
+        private const val KEY_KEEP_KEYBOARD = "keep_keyboard_enabled"
+        private const val KEY_STREAMING = "streaming_enabled"
+        private const val KEY_ONBOARDING_DONE = "onboarding_done"
+        private const val KEY_SEARCH_PRIVACY_ACK = "search_privacy_acknowledged"
     }
 }

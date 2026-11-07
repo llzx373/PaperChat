@@ -52,20 +52,28 @@ fun <T> InkPageTransition(
     var current by remember { mutableStateOf(target) }
     var outgoing by remember { mutableStateOf<T?>(null) }
     val progress = remember { Animatable(1f) }
+    val motion = LocalMotionScale.current.coerceIn(0f, 1f)
 
-    LaunchedEffect(target) {
+    LaunchedEffect(target, motion) {
         if (target == current) return@LaunchedEffect
         outgoing = current
         current = target
         progress.snapTo(0f)
-        progress.animateTo(
-            targetValue = 1f,
-            animationSpec = tween(durationMillis, easing = easing),
-        )
+        if (motion <= 0f) {
+            progress.snapTo(1f)
+        } else {
+            progress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(
+                    durationMillis = (durationMillis * motion).toInt(),
+                    easing = easing,
+                ),
+            )
+        }
         outgoing = null
     }
 
-    val p = progress.value
+    val p = if (motion <= 0f) 1f else progress.value
     val outProgress = (1f - p / InkTransitionDefaults.OutFraction).coerceIn(0f, 1f)
     val inProgress = (
         (p - InkTransitionDefaults.InDelayFraction) /

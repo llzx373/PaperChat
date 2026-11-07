@@ -13,6 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.dp
+import com.paperchat.ui.motion.LocalMotionScale
 import com.paperchat.ui.theme.PaperTheme
 import kotlin.math.PI
 import kotlin.math.sin
@@ -20,6 +21,22 @@ import kotlin.math.sin
 @Composable
 fun ThinkingDots(modifier: Modifier = Modifier) {
     val colors = PaperTheme.colors
+    if (LocalMotionScale.current <= 0f) {
+        Canvas(modifier) {
+            val dotRadius = 3.dp.toPx()
+            val gap = 11.dp.toPx()
+            val startX = size.width / 2f - gap
+            val centerY = size.height / 2f
+            repeat(3) { index ->
+                drawCircle(
+                    color = colors.ink.copy(alpha = 0.38f),
+                    radius = dotRadius * 0.9f,
+                    center = Offset(startX + index * gap, centerY),
+                )
+            }
+        }
+        return
+    }
     val transition = rememberInfiniteTransition(label = "thinking")
     val progress by transition.animateFloat(
         initialValue = 0f,
@@ -52,6 +69,15 @@ fun ThinkingDots(modifier: Modifier = Modifier) {
 @Composable
 fun InkTextCursor(modifier: Modifier = Modifier) {
     val colors = PaperTheme.colors
+    if (LocalMotionScale.current <= 0f) {
+        Canvas(modifier) {
+            drawRoundRect(
+                color = colors.ink.copy(alpha = 0.75f),
+                cornerRadius = CornerRadius(1.dp.toPx()),
+            )
+        }
+        return
+    }
     val transition = rememberInfiniteTransition(label = "textCursor")
     val alpha by transition.animateFloat(
         initialValue = 1f,

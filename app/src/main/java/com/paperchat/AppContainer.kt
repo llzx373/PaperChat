@@ -7,6 +7,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import com.paperchat.data.ConversationRepository
 import com.paperchat.data.PaperChatDatabase
 import com.paperchat.data.ProviderRepository
+import com.paperchat.data.StorageManager
 import com.paperchat.data.settings.SecretStore
 import com.paperchat.data.settings.SettingsStore
 import com.paperchat.network.ConnectionTester
@@ -37,6 +38,7 @@ class AppContainer(context: Context) {
     val connectionTester: ConnectionTester = ConnectionTester(llmClientFactory)
     val modelListClient: ModelListClient = ModelListClient()
     val searchService: SearchService = SearchService()
+    val storageManager: StorageManager = StorageManager(appContext)
 
     private companion object {
         val MIGRATION_1_2 = object : Migration(1, 2) {

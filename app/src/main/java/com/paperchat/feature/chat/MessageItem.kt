@@ -2,8 +2,10 @@ package com.paperchat.feature.chat
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.layout.Arrangement
@@ -19,7 +21,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.FormatQuote
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -35,7 +40,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
@@ -58,7 +65,11 @@ fun MessageItem(
     isStreaming: Boolean,
     citations: List<CitationEntity>,
     isSearching: Boolean,
+    canContinue: Boolean,
     onRegenerate: () -> Unit,
+    onContinue: () -> Unit,
+    onQuote: () -> Unit,
+    onEdit: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val content = streamingContent ?: message.content
@@ -68,24 +79,83 @@ fun MessageItem(
             content = content,
             isStreaming = isStreaming,
             isSearching = isSearching,
+            canContinue = canContinue,
             citations = citations,
             onRegenerate = onRegenerate,
+            onContinue = onContinue,
+            onQuote = onQuote,
             modifier = modifier,
         )
     } else {
-        UserMessage(message = message, modifier = modifier)
+        UserMessage(
+            message = message,
+            onQuote = onQuote,
+            onEdit = onEdit,
+            modifier = modifier,
+        )
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun UserMessage(message: MessageEntity, modifier: Modifier = Modifier) {
+private fun UserMessage(
+    message: MessageEntity,
+    onQuote: () -> Unit,
+    onEdit: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val colors = PaperTheme.colors
-    Text(
-        text = message.content,
-        style = MaterialTheme.typography.bodyLarge,
-        color = colors.inkSecondary,
-        modifier = modifier.fillMaxWidth(),
-    )
+    val clipboard = LocalClipboardManager.current
+    val haptics = LocalHapticFeedback.current
+    var menuOpen by remember(message.id) { mutableStateOf(false) }
+
+    Box {
+        Text(
+            text = message.content,
+            style = MaterialTheme.typography.bodyLarge,
+            color = colors.inkSecondary,
+            modifier = modifier
+                .fillMaxWidth()
+                .combinedClickable(
+                    onClick = {},
+                    onLongClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        menuOpen = true
+                    },
+                ),
+        )
+
+        DropdownMenu(
+            expanded = menuOpen,
+            onDismissRequest = { menuOpen = false },
+            containerColor = colors.paperElevated,
+            shape = RoundedCornerShape(16.dp),
+        ) {
+            DropdownMenuItem(
+                text = { Text("复制", style = MaterialTheme.typography.bodyMedium, color = colors.ink) },
+                onClick = {
+                    clipboard.setText(AnnotatedString(message.content))
+                    menuOpen = false
+                },
+            )
+            DropdownMenuItem(
+                text = { Text("引用", style = MaterialTheme.typography.bodyMedium, color = colors.ink) },
+                onClick = {
+                    onQuote()
+                    menuOpen = false
+                },
+            )
+            DropdownMenuItem(
+                text = {
+                    Text("编辑并重发", style = MaterialTheme.typography.bodyMedium, color = colors.ink)
+                },
+                onClick = {
+                    onEdit()
+                    menuOpen = false
+                },
+            )
+        }
+    }
 }
 
 @Composable
@@ -94,8 +164,11 @@ private fun AssistantMessage(
     content: String,
     isStreaming: Boolean,
     isSearching: Boolean,
+    canContinue: Boolean,
     citations: List<CitationEntity>,
     onRegenerate: () -> Unit,
+    onContinue: () -> Unit,
+    onQuote: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = PaperTheme.colors
@@ -221,18 +294,37 @@ private fun AssistantMessage(
                     AssistantFooter(
                         content = content,
                         onRegenerate = onRegenerate,
+                        onQuote = onQuote,
+                    )
+                    Text(
+                        text = "内容由 AI 生成，请自行核实",
+                        style = MaterialTheme.typography.labelMedium.copy(fontSize = 10.5.sp),
+                        color = colors.inkTertiary.copy(alpha = 0.7f),
+                        modifier = Modifier.padding(top = 7.dp),
                     )
                 }
 
                 if (message.status == MessageStatus.FAILED || message.status == MessageStatus.STOPPED) {
-                    Text(
-                        text = "重试",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = colors.accent,
-                        modifier = Modifier
-                            .padding(top = 5.dp)
-                            .clickable(onClick = onRegenerate),
-                    )
+                    Row(
+                        modifier = Modifier.padding(top = 5.dp),
+                        horizontalArrangement = Arrangement.spacedBy(18.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (content.isNotBlank() && canContinue) {
+                            Text(
+                                text = "继续生成",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = colors.accent,
+                                modifier = Modifier.clickable(onClick = onContinue),
+                            )
+                        }
+                        Text(
+                            text = "重试",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = colors.accent,
+                            modifier = Modifier.clickable(onClick = onRegenerate),
+                        )
+                    }
                 }
             }
         }
@@ -370,6 +462,7 @@ private fun SourceRow(
 private fun AssistantFooter(
     content: String,
     onRegenerate: () -> Unit,
+    onQuote: () -> Unit,
 ) {
     val colors = PaperTheme.colors
     val clipboard = LocalClipboardManager.current
@@ -394,6 +487,11 @@ private fun AssistantFooter(
                 clipboard.setText(AnnotatedString(content))
                 copied = true
             },
+        )
+        FooterAction(
+            label = "引用",
+            icon = Icons.Rounded.FormatQuote,
+            onClick = onQuote,
         )
         FooterAction(
             label = "重写",

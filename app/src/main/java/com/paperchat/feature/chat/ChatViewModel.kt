@@ -19,8 +19,15 @@ import com.paperchat.data.ProviderEntity
 import com.paperchat.data.ProviderRepository
 import com.paperchat.data.SearchCredentials
 import com.paperchat.data.SearchMode
+import com.paperchat.data.StorageManager
+import com.paperchat.data.StorageUsage
 import com.paperchat.data.context.ContextBudget
+import com.paperchat.data.context.ContextOverflow
 import com.paperchat.data.context.TokenEstimator
+import com.paperchat.data.settings.DarkMode
+import com.paperchat.data.settings.FontScale
+import com.paperchat.data.settings.MotionScale
+import com.paperchat.data.settings.PaperTone
 import com.paperchat.data.settings.SettingsStore
 import com.paperchat.network.ChatApiMessage
 import com.paperchat.network.ChatStreamEvent
@@ -63,6 +70,7 @@ class ChatViewModel(
     private val settingsStore: SettingsStore,
     private val clientFactory: LlmClientFactory,
     private val searchService: SearchService,
+    private val storageManager: StorageManager,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(ChatUiState())
@@ -81,21 +89,41 @@ class ChatViewModel(
 
     init {
         viewModelScope.launch {
-            val settings = withContext(Dispatchers.IO) {
-                settingsStore.ensureBochaDebugKey(BuildConfig.BOCHA_API_KEY)
-                providerRepository.seedIfNeeded(
-                    deepSeekKey = BuildConfig.DEEPSEEK_API_KEY,
-                    siliconFlowKey = BuildConfig.SILICONFLOW_API_KEY,
+            var initError: String? = null
+            val boot = try {
+                withContext(Dispatchers.IO) {
+                    settingsStore.ensureBochaDebugKey(BuildConfig.BOCHA_API_KEY)
+                    providerRepository.seedIfNeeded(
+                        deepSeekKey = BuildConfig.DEEPSEEK_API_KEY,
+                        siliconFlowKey = BuildConfig.SILICONFLOW_API_KEY,
+                    )
+                    repository.stopStaleStreams()
+                    BootState(
+                        settings = readSettings(),
+                        onboardingDone = settingsStore.onboardingDone,
+                        storageUsage = storageManager.usage(),
+                    )
+                }
+            } catch (error: Exception) {
+                initError = error.message ?: "初始化失败"
+                BootState(
+                    settings = ChatSettings(),
+                    onboardingDone = true,
+                    storageUsage = StorageUsage(),
                 )
-                repository.stopStaleStreams()
-                readSettings()
             }
-            val active = withContext(Dispatchers.IO) { providerRepository.defaultActive() }
+            val active = runCatching {
+                withContext(Dispatchers.IO) { providerRepository.defaultActive() }
+            }.getOrNull()
             _state.update {
                 it.copy(
-                    settings = settings,
+                    settings = boot.settings,
                     activeProvider = active?.provider,
                     activeModel = active?.model,
+                    showOnboarding = !boot.onboardingDone,
+                    storageUsage = boot.storageUsage,
+                    error = initError,
+                    ready = true,
                 )
             }
             observeProviders()
@@ -114,6 +142,20 @@ class ChatViewModel(
         searchTimeoutMs = settingsStore.searchTimeoutMs,
         bochaFreshness = settingsStore.bochaFreshness,
         defaultSearchMode = SearchMode.normalize(settingsStore.searchDefaultMode),
+        paperTone = settingsStore.paperTone,
+        darkMode = settingsStore.darkMode,
+        fontScale = settingsStore.fontScale,
+        motionScale = settingsStore.motionScale,
+        contextBudgetEnabled = settingsStore.contextBudgetEnabled,
+        autoTitleEnabled = settingsStore.autoTitleEnabled,
+        keepKeyboardEnabled = settingsStore.keepKeyboardEnabled,
+        streamingEnabled = settingsStore.streamingEnabled,
+    )
+
+    private data class BootState(
+        val settings: ChatSettings,
+        val onboardingDone: Boolean,
+        val storageUsage: StorageUsage,
     )
 
     private fun observeProviders() {
@@ -188,6 +230,8 @@ class ChatViewModel(
                 citations = emptyMap(),
                 error = null,
                 searchNotice = null,
+                settingsNotice = null,
+                editingMessageId = null,
                 omittedMessages = 0,
             )
         }
@@ -209,7 +253,14 @@ class ChatViewModel(
 
     fun newConversation() {
         if (_state.value.messages.isEmpty()) {
-            _state.update { it.copy(input = "", error = null, searchNotice = null) }
+            _state.update {
+                it.copy(
+                    input = "",
+                    error = null,
+                    searchNotice = null,
+                    editingMessageId = null,
+                )
+            }
             return
         }
         viewModelScope.launch {
@@ -221,7 +272,14 @@ class ChatViewModel(
                 modelId = defaultActive?.model?.id,
             )
             selectConversation(conversation.id)
-            _state.update { it.copy(input = "", error = null, searchNotice = null) }
+            _state.update {
+                it.copy(
+                    input = "",
+                    error = null,
+                    searchNotice = null,
+                    editingMessageId = null,
+                )
+            }
         }
     }
 
@@ -259,6 +317,7 @@ class ChatViewModel(
             conversationSearchJob?.cancel()
             currentConversationId = null
             repository.clearAllConversations()
+            val usage = withContext(Dispatchers.IO) { storageManager.usage() }
             _state.update {
                 it.copy(
                     conversationId = null,
@@ -275,6 +334,8 @@ class ChatViewModel(
                     omittedMessages = 0,
                     error = null,
                     searchNotice = null,
+                    editingMessageId = null,
+                    storageUsage = usage,
                 )
             }
         }
@@ -325,6 +386,12 @@ class ChatViewModel(
 
         val conversationId = snapshot.conversationId ?: return
 
+        if (SearchMode.isOn(snapshot.searchMode) && !settingsStore.searchPrivacyAcknowledged) {
+            _state.update { it.copy(showSearchPrivacyPrompt = true, pendingSearchSend = true) }
+            return
+        }
+
+        val editingId = snapshot.editingMessageId
         _state.update {
             it.copy(
                 input = "",
@@ -342,12 +409,7 @@ class ChatViewModel(
                 providerRepository.resolveForSend(conversationId)
             }
             if (active == null) {
-                _state.update {
-                    it.copy(
-                        isStreaming = false,
-                        error = "请先在设置中添加并启用模型",
-                    )
-                }
+                restoreFailedSend(text, editingId, "请先在设置中添加并启用模型")
                 return@launch
             }
             if (
@@ -357,6 +419,9 @@ class ChatViewModel(
                 _state.update {
                     it.copy(
                         isStreaming = false,
+                        isSearching = false,
+                        input = text,
+                        editingMessageId = editingId,
                         error = "请先在设置中填写 API Key",
                         activeProvider = active.provider,
                         activeModel = active.model,
@@ -373,16 +438,34 @@ class ChatViewModel(
             }
 
             try {
-                repository.addUserMessage(conversationId, text)
-                if (
-                    snapshot.messages.isEmpty() ||
-                    snapshot.title == "新纸" ||
-                    snapshot.title.isBlank()
-                ) {
-                    repository.renameConversation(conversationId, text.take(40))
+                val history = if (editingId != null) {
+                    val all = repository.getMessages(conversationId)
+                    val index = all.indexOfFirst {
+                        it.id == editingId && it.role == MessageRole.USER
+                    }
+                    if (index < 0) {
+                        restoreFailedSend(text, editingId, "原消息不存在，无法编辑")
+                        return@launch
+                    }
+                    repository.updateUserMessage(editingId, text)
+                    repository.deleteMessages(conversationId, all.drop(index + 1).map { it.id })
+                    _state.update { it.copy(editingMessageId = null) }
+                    repository.getMessages(conversationId)
+                } else {
+                    repository.addUserMessage(conversationId, text)
+                    if (
+                        snapshot.settings.autoTitleEnabled &&
+                        (
+                            snapshot.messages.isEmpty() ||
+                                snapshot.title == "新纸" ||
+                                snapshot.title.isBlank()
+                            )
+                    ) {
+                        repository.renameConversation(conversationId, text.take(40))
+                    }
+                    repository.getMessages(conversationId)
                 }
 
-                val history = repository.getMessages(conversationId)
                 val assistant = repository.addAssistantPlaceholder(conversationId)
 
                 _state.update {
@@ -413,6 +496,171 @@ class ChatViewModel(
         }
     }
 
+    private fun restoreFailedSend(text: String, editingId: String?, message: String) {
+        _state.update {
+            it.copy(
+                isStreaming = false,
+                isSearching = false,
+                input = text,
+                editingMessageId = editingId,
+                error = message,
+            )
+        }
+    }
+
+    fun continueGeneration(assistantId: String) {
+        val snapshot = _state.value
+        if (snapshot.isStreaming) return
+        val conversationId = snapshot.conversationId ?: return
+        val index = snapshot.messages.indexOfFirst { it.id == assistantId }
+        if (index < 0 || index != snapshot.messages.lastIndex) return
+        val message = snapshot.messages[index]
+        if (message.role != MessageRole.ASSISTANT || message.content.isBlank()) return
+
+        viewModelScope.launch {
+            val active = withContext(Dispatchers.IO) {
+                providerRepository.resolveForSend(conversationId)
+            }
+            if (active == null) {
+                _state.update { it.copy(error = "请先在设置中添加并启用模型") }
+                return@launch
+            }
+            if (
+                active.apiKey.isBlank() &&
+                ProviderProtocol.fromId(active.provider.protocol) != ProviderProtocol.OPENAI
+            ) {
+                _state.update {
+                    it.copy(
+                        error = "请先在设置中填写 API Key",
+                        activeProvider = active.provider,
+                        activeModel = active.model,
+                    )
+                }
+                return@launch
+            }
+
+            val history = repository.getMessages(conversationId)
+            val userQuestion = history.lastOrNull { it.role == MessageRole.USER }
+                ?.content
+                .orEmpty()
+
+            repository.markAssistantStreaming(assistantId)
+            _state.update {
+                it.copy(
+                    streamingMessageId = assistantId,
+                    streamingContent = message.content,
+                    isStreaming = true,
+                    isSearching = false,
+                    error = null,
+                    searchNotice = null,
+                    omittedMessages = 0,
+                    activeProvider = active.provider,
+                    activeModel = active.model,
+                )
+            }
+
+            startStream(
+                active = active,
+                assistantId = assistantId,
+                history = history,
+                settings = snapshot.settings,
+                mode = SearchMode.OFF,
+                userQuestion = userQuestion,
+                initialContent = message.content,
+                continuation = true,
+                preserveCitations = true,
+            )
+        }
+    }
+
+    fun quoteMessage(messageId: String) {
+        val message = _state.value.messages.firstOrNull { it.id == messageId } ?: return
+        val raw = message.content.trim()
+        if (raw.isBlank()) return
+
+        val clipped = if (raw.length > QUOTE_MAX_CHARS) {
+            raw.take(QUOTE_MAX_CHARS) + "…"
+        } else {
+            raw
+        }
+        val lines = clipped.lines()
+        val quote = if (lines.size > QUOTE_MAX_LINES) {
+            lines.take(QUOTE_MAX_LINES).joinToString("\n") { "> $it" } + "\n> …"
+        } else {
+            lines.joinToString("\n") { "> $it" }
+        }
+        val current = _state.value.input
+        val next = if (current.isBlank()) "$quote\n\n" else "$quote\n\n$current"
+        _state.update { it.copy(input = next, editingMessageId = null, error = null) }
+    }
+
+    fun startEdit(messageId: String) {
+        val message = _state.value.messages.firstOrNull { it.id == messageId } ?: return
+        if (message.role != MessageRole.USER) return
+        _state.update {
+            it.copy(
+                input = message.content,
+                editingMessageId = messageId,
+                error = null,
+            )
+        }
+    }
+
+    fun cancelEdit() {
+        _state.update { it.copy(editingMessageId = null, input = "") }
+    }
+
+    fun completeOnboarding() {
+        settingsStore.onboardingDone = true
+        _state.update { it.copy(showOnboarding = false) }
+    }
+
+    fun acknowledgeSearchPrivacy() {
+        settingsStore.searchPrivacyAcknowledged = true
+        val pending = _state.value.pendingSearchSend
+        _state.update { it.copy(showSearchPrivacyPrompt = false, pendingSearchSend = false) }
+        if (pending) send()
+    }
+
+    fun dismissSearchPrivacyPrompt() {
+        _state.update { it.copy(showSearchPrivacyPrompt = false, pendingSearchSend = false) }
+    }
+
+    fun cancelSearchPrivacy() {
+        _state.update { it.copy(showSearchPrivacyPrompt = false, pendingSearchSend = false) }
+        setSearchMode(SearchMode.OFF)
+    }
+
+    fun refreshStorageUsage() {
+        viewModelScope.launch {
+            val usage = withContext(Dispatchers.IO) { storageManager.usage() }
+            _state.update { it.copy(storageUsage = usage) }
+        }
+    }
+
+    fun clearAttachments() {
+        viewModelScope.launch {
+            val freed = withContext(Dispatchers.IO) { storageManager.clearAttachments() }
+            val usage = withContext(Dispatchers.IO) { storageManager.usage() }
+            _state.update {
+                it.copy(
+                    storageUsage = usage,
+                    settingsNotice = "已清理 ${formatBytes(freed)} 缓存",
+                )
+            }
+        }
+    }
+
+    fun clearSettingsNotice() {
+        _state.update { it.copy(settingsNotice = null) }
+    }
+
+    private fun formatBytes(bytes: Long): String = when {
+        bytes >= 1024 * 1024 -> "%.1f MB".format(bytes / (1024.0 * 1024.0))
+        bytes >= 1024 -> "${bytes / 1024} KB"
+        else -> "$bytes B"
+    }
+
     private fun startStream(
         active: ActiveProvider,
         assistantId: String,
@@ -420,18 +668,30 @@ class ChatViewModel(
         settings: ChatSettings,
         mode: String,
         userQuestion: String,
+        initialContent: String = "",
+        continuation: Boolean = false,
+        preserveCitations: Boolean = false,
     ) {
         streamJob?.cancel()
         streamJob = viewModelScope.launch {
-            val content = StringBuilder()
+            val content = StringBuilder(initialContent)
+            var addedChars = 0
             val reasoning = StringBuilder()
             val searchContext = SearchContext()
             val searchCredentials = providerRepository.deepSeekSearchCredentials()
-            val built = buildApiMessages(history, mode, active.model.contextWindow)
-            val apiMessages = built.messages
+            val built = buildApiMessages(
+                history = history,
+                mode = mode,
+                contextWindow = active.model.contextWindow,
+                budgetEnabled = settings.contextBudgetEnabled,
+                budgetScale = 1f,
+                continuation = continuation,
+            )
+            var apiMessages = built.messages
             var failure: String? = null
             var searchFailed = false
             var toolRounds = 0
+            var overflowRetried = false
 
             _state.update { it.copy(omittedMessages = built.omitted) }
 
@@ -459,8 +719,11 @@ class ChatViewModel(
                         when (event) {
                             is ChatStreamEvent.Delta -> {
                                 content.append(event.text)
+                                addedChars += event.text.length
                                 roundContent.append(event.text)
-                                _state.update { it.copy(streamingContent = content.toString()) }
+                                if (settings.streamingEnabled) {
+                                    _state.update { it.copy(streamingContent = content.toString()) }
+                                }
                             }
 
                             is ChatStreamEvent.Reasoning -> {
@@ -484,7 +747,29 @@ class ChatViewModel(
                     }
 
                     if (roundFailure != null) {
-                        failure = roundFailure
+                        val canRetry = !overflowRetried &&
+                            toolRounds == 0 &&
+                            addedChars == 0 &&
+                            ContextOverflow.isOverflow(roundFailure)
+                        if (canRetry) {
+                            overflowRetried = true
+                            val retry = buildApiMessages(
+                                history = history,
+                                mode = mode,
+                                contextWindow = active.model.contextWindow,
+                                budgetEnabled = true,
+                                budgetScale = 0.5f,
+                                continuation = continuation,
+                            )
+                            apiMessages = retry.messages
+                            _state.update { it.copy(omittedMessages = retry.omitted) }
+                            continue
+                        }
+                        failure = if (ContextOverflow.isOverflow(roundFailure)) {
+                            "上下文过长，请新建会话或缩短问题"
+                        } else {
+                            roundFailure
+                        }
                         break
                     }
                     if (calls.isEmpty()) break
@@ -510,7 +795,7 @@ class ChatViewModel(
                     toolRounds++
                 }
 
-                if (failure == null && content.isEmpty()) {
+                if (failure == null && addedChars == 0) {
                     failure = "没有收到回复，请重试"
                 }
 
@@ -521,10 +806,12 @@ class ChatViewModel(
                 }
 
                 withContext(NonCancellable) {
-                    repository.replaceCitations(
-                        assistantId,
-                        buildCitations(assistantId, searchContext.cited(content.toString())),
-                    )
+                    if (!preserveCitations) {
+                        repository.replaceCitations(
+                            assistantId,
+                            buildCitations(assistantId, searchContext.cited(content.toString())),
+                        )
+                    }
                     repository.updateAssistant(
                         messageId = assistantId,
                         content = content.toString(),
@@ -534,6 +821,9 @@ class ChatViewModel(
                     )
                 }
 
+                if (!settings.streamingEnabled) {
+                    _state.update { it.copy(streamingContent = content.toString()) }
+                }
                 if (failure != null) {
                     _state.update { it.copy(error = failure) }
                 }
@@ -544,10 +834,12 @@ class ChatViewModel(
                 }
             } catch (cancel: CancellationException) {
                 withContext(NonCancellable) {
-                    repository.replaceCitations(
-                        assistantId,
-                        buildCitations(assistantId, searchContext.cited(content.toString())),
-                    )
+                    if (!preserveCitations) {
+                        repository.replaceCitations(
+                            assistantId,
+                            buildCitations(assistantId, searchContext.cited(content.toString())),
+                        )
+                    }
                     repository.updateAssistant(
                         messageId = assistantId,
                         content = content.toString(),
@@ -558,10 +850,12 @@ class ChatViewModel(
                 throw cancel
             } catch (error: Exception) {
                 withContext(NonCancellable) {
-                    repository.replaceCitations(
-                        assistantId,
-                        buildCitations(assistantId, searchContext.cited(content.toString())),
-                    )
+                    if (!preserveCitations) {
+                        repository.replaceCitations(
+                            assistantId,
+                            buildCitations(assistantId, searchContext.cited(content.toString())),
+                        )
+                    }
                     repository.updateAssistant(
                         messageId = assistantId,
                         content = content.toString(),
@@ -763,8 +1057,17 @@ class ChatViewModel(
     }
 
     fun setSearchMode(mode: String) {
+        val previous = _state.value.searchMode
         val normalized = SearchMode.normalize(mode)
-        _state.update { it.copy(searchMode = normalized) }
+        val showPrivacy = !SearchMode.isOn(previous) &&
+            SearchMode.isOn(normalized) &&
+            !settingsStore.searchPrivacyAcknowledged
+        _state.update {
+            it.copy(
+                searchMode = normalized,
+                showSearchPrivacyPrompt = it.showSearchPrivacyPrompt || showPrivacy,
+            )
+        }
         val conversationId = currentConversationId ?: return
         viewModelScope.launch {
             repository.updateSearchMode(conversationId, normalized)
@@ -850,6 +1153,10 @@ class ChatViewModel(
             ),
             bochaFreshness = freshness,
             defaultSearchMode = SearchMode.normalize(updated.defaultSearchMode),
+            paperTone = PaperTone.normalize(updated.paperTone),
+            darkMode = DarkMode.normalize(updated.darkMode),
+            fontScale = FontScale.normalize(updated.fontScale),
+            motionScale = MotionScale.normalize(updated.motionScale),
         )
 
         viewModelScope.launch {
@@ -865,6 +1172,16 @@ class ChatViewModel(
                     bochaBaseUrl = normalized.bochaBaseUrl,
                     timeoutMs = normalized.searchTimeoutMs,
                     freshness = normalized.bochaFreshness,
+                )
+                settingsStore.saveAppearance(
+                    paperTone = normalized.paperTone,
+                    darkMode = normalized.darkMode,
+                    fontScale = normalized.fontScale,
+                    motionScale = normalized.motionScale,
+                    contextBudgetEnabled = normalized.contextBudgetEnabled,
+                    autoTitleEnabled = normalized.autoTitleEnabled,
+                    keepKeyboardEnabled = normalized.keepKeyboardEnabled,
+                    streamingEnabled = normalized.streamingEnabled,
                 )
             }
             _state.update { it.copy(settings = normalized, error = null) }
@@ -937,18 +1254,26 @@ class ChatViewModel(
         history: List<MessageEntity>,
         mode: String,
         contextWindow: Int,
+        budgetEnabled: Boolean = true,
+        budgetScale: Float = 1f,
+        continuation: Boolean = false,
     ): BuiltContext {
         val turns = history.filter {
             (it.role == MessageRole.USER || it.role == MessageRole.ASSISTANT) &&
                 it.content.isNotBlank()
         }
-        val system = systemPrompt(mode)
+        val system = systemPrompt(mode, continuation)
         val reserve = TokenEstimator.estimate(system) +
             if (SearchMode.isOn(mode)) TOOL_PROMPT_RESERVE_TOKENS else 0
-        val budget = ContextBudget.budgetFor(contextWindow) - reserve
+        val budget = if (budgetEnabled) {
+            val base = (ContextBudget.budgetFor(contextWindow) - reserve).coerceAtLeast(1)
+            (base * budgetScale).toInt().coerceAtLeast(1)
+        } else {
+            UNLIMITED_BUDGET
+        }
         val selection = ContextBudget.selectNewest(
             items = turns,
-            budget = budget.coerceAtLeast(1),
+            budget = budget,
             minKeep = MIN_KEEP_MESSAGES,
             estimate = { TokenEstimator.estimate(it.content) + MESSAGE_OVERHEAD_TOKENS },
         )
@@ -957,15 +1282,27 @@ class ChatViewModel(
             messages = mutableListOf<ChatApiMessage>().apply {
                 add(ChatApiMessage.Text("system", system))
                 selection.kept.forEach { add(ChatApiMessage.Text(it.role, it.content)) }
+                if (continuation) {
+                    add(
+                        ChatApiMessage.Text(
+                            "user",
+                            "请从断开处继续写完，不要重复已经输出的内容，也不要重新开头。",
+                        ),
+                    )
+                }
             },
             omitted = selection.omitted,
         )
     }
 
-    private fun systemPrompt(mode: String): String = buildString {
+    private fun systemPrompt(mode: String, continuation: Boolean): String = buildString {
         append("你是 PaperChat 中的 AI 助手，运行在用户的手机上。")
         append("请用简洁、结构化的 Markdown 回答，代码块标注语言。")
         append("不要编造事实；不确定时直接说明。回答语言与用户一致。")
+        if (continuation) {
+            append("你正在续写一条被中断的助手回复。请从断开处自然继续，")
+            append("不要重复已经输出的内容，也不要重新开头。")
+        }
         if (SearchMode.isOn(mode)) {
             append("当问题需要最新或可核查的信息时，调用 web_search 工具检索。")
             append("如果提供了搜索结果，必须基于这些结果回答，并在句末用 [1]、[2] 这样的编号标注引用。")
@@ -1004,6 +1341,9 @@ class ChatViewModel(
         private const val MIN_KEEP_MESSAGES = 4
         private const val MESSAGE_OVERHEAD_TOKENS = 4
         private const val TOOL_PROMPT_RESERVE_TOKENS = 800
+        private const val UNLIMITED_BUDGET = 1_000_000_000
+        private const val QUOTE_MAX_CHARS = 600
+        private const val QUOTE_MAX_LINES = 12
 
         fun factory(container: AppContainer): ViewModelProvider.Factory = viewModelFactory {
             initializer {
@@ -1013,6 +1353,7 @@ class ChatViewModel(
                     settingsStore = container.settingsStore,
                     clientFactory = container.llmClientFactory,
                     searchService = container.searchService,
+                    storageManager = container.storageManager,
                 )
             }
         }
