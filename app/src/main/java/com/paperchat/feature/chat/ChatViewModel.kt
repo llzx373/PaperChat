@@ -7,19 +7,23 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.paperchat.AppContainer
 import com.paperchat.BuildConfig
+import com.paperchat.data.ActiveProvider
 import com.paperchat.data.CitationEntity
 import com.paperchat.data.ConversationRepository
+import com.paperchat.data.EnabledModel
 import com.paperchat.data.MessageEntity
 import com.paperchat.data.MessageRole
 import com.paperchat.data.MessageStatus
+import com.paperchat.data.ModelEntity
+import com.paperchat.data.ProviderEntity
+import com.paperchat.data.ProviderRepository
+import com.paperchat.data.SearchCredentials
 import com.paperchat.data.SearchMode
 import com.paperchat.data.settings.SettingsStore
 import com.paperchat.network.ChatApiMessage
 import com.paperchat.network.ChatStreamEvent
-import com.paperchat.network.ConnectionTester
 import com.paperchat.network.LlmClientFactory
-import com.paperchat.network.ProviderConfig
-import com.paperchat.network.ProviderKind
+import com.paperchat.network.ProviderProtocol
 import com.paperchat.network.ToolCall
 import com.paperchat.network.search.IndexedResult
 import com.paperchat.network.search.SearchConfig
@@ -38,6 +42,7 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -50,9 +55,9 @@ import java.util.UUID
 
 class ChatViewModel(
     private val repository: ConversationRepository,
+    private val providerRepository: ProviderRepository,
     private val settingsStore: SettingsStore,
     private val clientFactory: LlmClientFactory,
-    private val connectionTester: ConnectionTester,
     private val searchService: SearchService,
 ) : ViewModel() {
 
@@ -72,24 +77,57 @@ class ChatViewModel(
     init {
         viewModelScope.launch {
             val settings = withContext(Dispatchers.IO) {
-                settingsStore.ensureDebugKeys(BuildConfig.DEEPSEEK_API_KEY, BuildConfig.BOCHA_API_KEY)
+                settingsStore.ensureBochaDebugKey(BuildConfig.BOCHA_API_KEY)
+                providerRepository.seedIfNeeded(
+                    deepSeekKey = BuildConfig.DEEPSEEK_API_KEY,
+                    siliconFlowKey = BuildConfig.SILICONFLOW_API_KEY,
+                )
                 repository.stopStaleStreams()
                 readSettings()
             }
-            _state.update { it.copy(settings = settings) }
+            val active = withContext(Dispatchers.IO) { providerRepository.defaultActive() }
+            _state.update {
+                it.copy(
+                    settings = settings,
+                    activeProvider = active?.provider,
+                    activeModel = active?.model,
+                )
+            }
+            observeProviders()
             observeConversations()
         }
     }
 
     private fun readSettings(): ChatSettings = ChatSettings(
-        providerKind = settingsStore.activeProviderKind(),
-        providers = settingsStore.loadProviders(),
         bochaApiKey = settingsStore.bochaApiKey,
         searchProvider = settingsStore.searchProvider,
         searchCount = settingsStore.searchCount,
         fetchContent = settingsStore.searchFetch,
         defaultSearchMode = settingsStore.searchDefaultMode,
     )
+
+    private fun observeProviders() {
+        viewModelScope.launch {
+            combine(
+                providerRepository.observeProviders(),
+                providerRepository.observeEnabledModels(),
+            ) { providers, models -> providers to models }
+                .collect { (providers, models) ->
+                    _state.update { it.copy(providers = providers, enabledModels = models) }
+                    resolveActiveForCurrentConversation()
+                }
+        }
+    }
+
+    private suspend fun resolveActiveForCurrentConversation() {
+        val conversationId = currentConversationId ?: return
+        val conversation = repository.getConversation(conversationId)
+        val active = providerRepository.resolveActive(
+            providerId = conversation?.providerId,
+            modelId = conversation?.modelId,
+        )
+        _state.update { it.copy(activeProvider = active?.provider, activeModel = active?.model) }
+    }
 
     private fun observeConversations() {
         viewModelScope.launch {
@@ -98,8 +136,16 @@ class ChatViewModel(
 
                 val current = currentConversationId
                 if (current == null || conversations.none { it.id == current }) {
+                    val state = _state.value
+                    val defaultActive = withContext(Dispatchers.IO) {
+                        providerRepository.defaultActive()
+                    }
                     val target = conversations.firstOrNull()
-                        ?: repository.createConversation(searchMode = _state.value.settings.defaultSearchMode)
+                        ?: repository.createConversation(
+                            searchMode = state.settings.defaultSearchMode,
+                            providerId = defaultActive?.provider?.id,
+                            modelId = defaultActive?.model?.id,
+                        )
                     selectConversation(target.id)
                 } else {
                     val conversation = conversations.first { it.id == current }
@@ -109,6 +155,7 @@ class ChatViewModel(
                             searchMode = conversation.searchMode,
                         )
                     }
+                    resolveActiveForCurrentConversation()
                 }
             }
         }
@@ -145,6 +192,8 @@ class ChatViewModel(
                 _state.update { it.copy(citations = citations.groupBy { citation -> citation.messageId }) }
             }
         }
+
+        viewModelScope.launch { resolveActiveForCurrentConversation() }
     }
 
     fun newConversation() {
@@ -153,8 +202,12 @@ class ChatViewModel(
             return
         }
         viewModelScope.launch {
+            val state = _state.value
+            val defaultActive = withContext(Dispatchers.IO) { providerRepository.defaultActive() }
             val conversation = repository.createConversation(
-                searchMode = _state.value.settings.defaultSearchMode,
+                searchMode = state.settings.defaultSearchMode,
+                providerId = defaultActive?.provider?.id,
+                modelId = defaultActive?.model?.id,
             )
             selectConversation(conversation.id)
             _state.update { it.copy(input = "", error = null, searchNotice = null) }
@@ -195,13 +248,6 @@ class ChatViewModel(
         if (text.isEmpty() || snapshot.isStreaming) return
 
         val conversationId = snapshot.conversationId ?: return
-        if (
-            snapshot.settings.activeProvider.apiKey.isBlank() &&
-            snapshot.settings.activeProvider.providerKind != ProviderKind.OPENAI
-        ) {
-            _state.update { it.copy(error = "请先在设置中填写 API Key") }
-            return
-        }
 
         _state.update {
             it.copy(
@@ -215,6 +261,40 @@ class ChatViewModel(
         }
 
         viewModelScope.launch {
+            val active = withContext(Dispatchers.IO) {
+                providerRepository.resolveForSend(conversationId)
+            }
+            if (active == null) {
+                _state.update {
+                    it.copy(
+                        isStreaming = false,
+                        error = "请先在设置中添加并启用模型",
+                    )
+                }
+                return@launch
+            }
+            if (
+                active.apiKey.isBlank() &&
+                ProviderProtocol.fromId(active.provider.protocol) != ProviderProtocol.OPENAI
+            ) {
+                _state.update {
+                    it.copy(
+                        isStreaming = false,
+                        error = "请先在设置中填写 API Key",
+                        activeProvider = active.provider,
+                        activeModel = active.model,
+                    )
+                }
+                return@launch
+            }
+
+            _state.update {
+                it.copy(
+                    activeProvider = active.provider,
+                    activeModel = active.model,
+                )
+            }
+
             try {
                 repository.addUserMessage(conversationId, text)
                 if (
@@ -237,6 +317,7 @@ class ChatViewModel(
                 }
 
                 startStream(
+                    active = active,
                     assistantId = assistant.id,
                     history = history,
                     settings = snapshot.settings,
@@ -256,6 +337,7 @@ class ChatViewModel(
     }
 
     private fun startStream(
+        active: ActiveProvider,
         assistantId: String,
         history: List<MessageEntity>,
         settings: ChatSettings,
@@ -267,6 +349,7 @@ class ChatViewModel(
             val content = StringBuilder()
             val reasoning = StringBuilder()
             val searchContext = SearchContext()
+            val searchCredentials = providerRepository.deepSeekSearchCredentials()
             val apiMessages = buildApiMessages(history, mode)
             var failure: String? = null
             var searchFailed = false
@@ -275,7 +358,12 @@ class ChatViewModel(
             try {
                 if (mode == SearchMode.FORCE) {
                     _state.update { it.copy(isSearching = true) }
-                    val forced = runForcedSearch(userQuestion, settings, searchContext)
+                    val forced = runForcedSearch(
+                        userQuestion = userQuestion,
+                        settings = settings,
+                        credentials = searchCredentials,
+                        context = searchContext,
+                    )
                     _state.update { it.copy(isSearching = false) }
                     if (forced.failed) searchFailed = true
                     apiMessages[0] = ChatApiMessage.Text(
@@ -285,10 +373,12 @@ class ChatViewModel(
                 }
 
                 while (true) {
-                    val allowTools = mode == SearchMode.AUTO && toolRounds < MAX_TOOL_ROUNDS
+                    val allowTools = mode == SearchMode.AUTO &&
+                        active.model.supportsTools &&
+                        toolRounds < MAX_TOOL_ROUNDS
                     val tools = if (allowTools) listOf(WEB_SEARCH_TOOL) else emptyList()
-                    val provider = settings.activeProvider
-                    val client = clientFactory.clientFor(provider.kind)
+                    val provider = active.provider
+                    val client = clientFactory.clientFor(ProviderProtocol.fromId(provider.protocol))
 
                     val roundContent = StringBuilder()
                     val roundReasoningItems = mutableListOf<JsonObject>()
@@ -296,9 +386,9 @@ class ChatViewModel(
                     var roundFailure: String? = null
 
                     client.streamChat(
-                        apiKey = provider.apiKey,
+                        apiKey = active.apiKey,
                         baseUrl = provider.baseUrl,
-                        model = provider.model,
+                        model = active.model.apiName,
                         messages = apiMessages,
                         tools = tools,
                     ).collect { event ->
@@ -342,7 +432,13 @@ class ChatViewModel(
                     )
 
                     _state.update { it.copy(isSearching = true) }
-                    val execution = executeToolCalls(calls, userQuestion, settings, searchContext)
+                    val execution = executeToolCalls(
+                        calls = calls,
+                        userQuestion = userQuestion,
+                        settings = settings,
+                        credentials = searchCredentials,
+                        context = searchContext,
+                    )
                     _state.update { it.copy(isSearching = false) }
 
                     if (execution.searchFailed) searchFailed = true
@@ -428,6 +524,7 @@ class ChatViewModel(
         calls: List<ToolCall>,
         userQuestion: String,
         settings: ChatSettings,
+        credentials: SearchCredentials,
         context: SearchContext,
     ): ToolExecution {
         val searchCalls = calls
@@ -445,8 +542,8 @@ class ChatViewModel(
 
         val config = SearchConfig(
             kind = settings.searchKind,
-            deepSeekApiKey = settings.deepSeekProvider.apiKey,
-            deepSeekBaseUrl = settings.deepSeekProvider.baseUrl,
+            deepSeekApiKey = credentials.apiKey,
+            deepSeekBaseUrl = credentials.baseUrl,
             bochaApiKey = settings.bochaApiKey,
             count = settings.searchCount,
             fetchContent = settings.fetchContent,
@@ -543,6 +640,21 @@ class ChatViewModel(
         val conversationId = snapshot.conversationId ?: return
 
         viewModelScope.launch {
+            val active = withContext(Dispatchers.IO) {
+                providerRepository.resolveForSend(conversationId)
+            }
+            if (active == null) {
+                _state.update { it.copy(error = "请先在设置中添加并启用模型") }
+                return@launch
+            }
+            if (
+                active.apiKey.isBlank() &&
+                ProviderProtocol.fromId(active.provider.protocol) != ProviderProtocol.OPENAI
+            ) {
+                _state.update { it.copy(error = "请先在设置中填写 API Key") }
+                return@launch
+            }
+
             val allMessages = repository.getMessages(conversationId)
             val index = allMessages.indexOfFirst { it.id == assistantId }
             if (index <= 0) return@launch
@@ -563,9 +675,12 @@ class ChatViewModel(
                     isSearching = false,
                     error = null,
                     searchNotice = null,
+                    activeProvider = active.provider,
+                    activeModel = active.model,
                 )
             }
             startStream(
+                active = active,
                 assistantId = assistant.id,
                 history = history,
                 settings = snapshot.settings,
@@ -621,20 +736,26 @@ class ChatViewModel(
         }
     }
 
-    fun saveSettings(updated: ChatSettings) {
-        val providers = ProviderKind.entries.associate { kind ->
-            val incoming = updated.providers[kind.id] ?: ProviderConfig.defaultFor(kind)
-            kind.id to ProviderConfig(
-                kind = kind.id,
-                apiKey = incoming.apiKey.trim(),
-                model = incoming.model.trim().ifBlank { kind.defaultModel },
-                baseUrl = incoming.baseUrl.trim().trimEnd('/').ifBlank { kind.defaultBaseUrl },
-            )
+    fun selectModel(providerId: String, modelId: String) {
+        val conversationId = currentConversationId ?: return
+        viewModelScope.launch {
+            val provider = providerRepository.getProvider(providerId) ?: return@launch
+            val model = providerRepository.getModel(modelId) ?: return@launch
+            if (!provider.enabled || !model.enabled || model.hidden || !model.available) {
+                return@launch
+            }
+            repository.updateConversationModel(conversationId, providerId, modelId)
+            _state.update {
+                it.copy(
+                    activeProvider = provider,
+                    activeModel = model,
+                )
+            }
         }
+    }
 
+    fun saveSettings(updated: ChatSettings) {
         val normalized = updated.copy(
-            providerKind = ProviderKind.fromId(updated.providerKind).id,
-            providers = providers,
             bochaApiKey = updated.bochaApiKey.trim(),
             searchProvider = if (
                 SearchKind.fromId(updated.searchProvider) == SearchKind.BOCHA &&
@@ -653,7 +774,6 @@ class ChatViewModel(
 
         viewModelScope.launch {
             withContext(Dispatchers.IO) {
-                settingsStore.saveProviders(normalized.providerKind, normalized.providers)
                 settingsStore.saveSearch(
                     provider = normalized.searchProvider,
                     count = normalized.searchCount,
@@ -662,26 +782,8 @@ class ChatViewModel(
                     bochaKey = normalized.bochaApiKey,
                 )
             }
-            _state.update {
-                it.copy(
-                    settings = normalized,
-                    connectionTest = ConnectionTestState.Idle,
-                    error = null,
-                )
-            }
+            _state.update { it.copy(settings = normalized, error = null) }
         }
-    }
-
-    fun testConnection(config: ProviderConfig) {
-        _state.update { it.copy(connectionTest = ConnectionTestState.Testing, error = null) }
-        viewModelScope.launch {
-            val result = connectionTester.test(config)
-            _state.update { it.copy(connectionTest = ConnectionTestState.Finished(result)) }
-        }
-    }
-
-    fun clearConnectionTest() {
-        _state.update { it.copy(connectionTest = ConnectionTestState.Idle) }
     }
 
     fun clearError() {
@@ -737,12 +839,13 @@ class ChatViewModel(
     private suspend fun runForcedSearch(
         userQuestion: String,
         settings: ChatSettings,
+        credentials: SearchCredentials,
         context: SearchContext,
     ): ForcedSearchResult {
         val config = SearchConfig(
             kind = settings.searchKind,
-            deepSeekApiKey = settings.deepSeekProvider.apiKey,
-            deepSeekBaseUrl = settings.deepSeekProvider.baseUrl,
+            deepSeekApiKey = credentials.apiKey,
+            deepSeekBaseUrl = credentials.baseUrl,
             bochaApiKey = settings.bochaApiKey,
             count = settings.searchCount,
             fetchContent = settings.fetchContent,
@@ -789,9 +892,9 @@ class ChatViewModel(
             initializer {
                 ChatViewModel(
                     repository = container.repository,
+                    providerRepository = container.providerRepository,
                     settingsStore = container.settingsStore,
                     clientFactory = container.llmClientFactory,
-                    connectionTester = container.connectionTester,
                     searchService = container.searchService,
                 )
             }

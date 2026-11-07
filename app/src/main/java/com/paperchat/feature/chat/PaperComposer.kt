@@ -7,6 +7,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -19,6 +20,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -27,6 +30,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.DropdownMenu
@@ -57,8 +61,10 @@ import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.paperchat.data.EnabledModel
 import com.paperchat.data.SearchMode
 import com.paperchat.network.search.SearchKind
 import com.paperchat.ui.component.InkTextCursor
@@ -75,9 +81,13 @@ fun PaperComposer(
     searchProvider: SearchKind,
     searchCount: Int,
     bochaConfigured: Boolean,
+    activeModelName: String,
+    activeModelId: String?,
+    modelOptions: List<EnabledModel>,
     onCycleSearchMode: () -> Unit,
     onSelectProvider: (SearchKind) -> Unit,
     onSelectCount: (Int) -> Unit,
+    onSelectModel: (String, String) -> Unit,
     onSend: () -> Unit,
     onStop: () -> Unit,
     focusRequester: FocusRequester,
@@ -119,13 +129,27 @@ fun PaperComposer(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box {
-                SearchChip(
-                    mode = searchMode,
-                    provider = searchProvider,
-                    onClick = onCycleSearchMode,
-                    onLongClick = { menuOpen = true },
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                ModelChip(
+                    activeModelName = activeModelName,
+                    activeModelId = activeModelId,
+                    options = modelOptions,
+                    onSelect = onSelectModel,
                 )
+
+                Box {
+                    SearchChip(
+                        mode = searchMode,
+                        provider = searchProvider,
+                        onClick = onCycleSearchMode,
+                        onLongClick = { menuOpen = true },
+                    )
 
                 DropdownMenu(
                     expanded = menuOpen,
@@ -199,8 +223,9 @@ fun PaperComposer(
                     }
                 }
             }
+            }
 
-            Spacer(Modifier.weight(1f))
+            Spacer(Modifier.width(8.dp))
             Text(
                 text = "$searchCount 条",
                 style = MaterialTheme.typography.labelMedium,
@@ -270,6 +295,99 @@ fun PaperComposer(
                     enabled = true,
                     onClick = onSend,
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ModelChip(
+    activeModelName: String,
+    activeModelId: String?,
+    options: List<EnabledModel>,
+    onSelect: (String, String) -> Unit,
+) {
+    val colors = PaperTheme.colors
+    var open by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(50)
+
+    Box {
+        Row(
+            modifier = Modifier
+                .clip(shape)
+                .border(1.dp, colors.rule, shape)
+                .clickable { open = true }
+                .padding(horizontal = 10.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Memory,
+                contentDescription = null,
+                tint = colors.inkSecondary.copy(alpha = 0.8f),
+                modifier = Modifier.size(12.dp),
+            )
+            Spacer(Modifier.width(5.dp))
+            Text(
+                text = activeModelName.ifBlank { "选择模型" },
+                style = MaterialTheme.typography.labelMedium,
+                color = colors.inkSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = 150.dp),
+            )
+            Spacer(Modifier.width(4.dp))
+            Text(
+                text = "▾",
+                style = MaterialTheme.typography.labelMedium.copy(fontSize = 9.sp),
+                color = colors.inkTertiary,
+            )
+        }
+
+        DropdownMenu(
+            expanded = open,
+            onDismissRequest = { open = false },
+            containerColor = colors.paperElevated,
+            shape = RoundedCornerShape(16.dp),
+        ) {
+            if (options.isEmpty()) {
+                MenuLabel("还没有启用模型")
+            } else {
+                var lastProvider = ""
+                options.forEach { option ->
+                    if (option.providerName != lastProvider) {
+                        MenuLabel(option.providerName)
+                        lastProvider = option.providerName
+                    }
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                text = option.model.displayName,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = if (option.model.id == activeModelId) {
+                                    colors.accent
+                                } else {
+                                    colors.ink
+                                },
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        },
+                        trailingIcon = {
+                            if (option.model.id == activeModelId) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Check,
+                                    contentDescription = null,
+                                    tint = colors.accent,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                            }
+                        },
+                        onClick = {
+                            onSelect(option.model.providerId, option.model.id)
+                            open = false
+                        },
+                    )
+                }
             }
         }
     }

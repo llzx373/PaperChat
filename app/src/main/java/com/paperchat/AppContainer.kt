@@ -6,9 +6,12 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.paperchat.data.ConversationRepository
 import com.paperchat.data.PaperChatDatabase
+import com.paperchat.data.ProviderRepository
+import com.paperchat.data.settings.SecretStore
 import com.paperchat.data.settings.SettingsStore
 import com.paperchat.network.ConnectionTester
 import com.paperchat.network.LlmClientFactory
+import com.paperchat.network.models.ModelListClient
 import com.paperchat.network.search.SearchService
 
 class AppContainer(context: Context) {
@@ -18,12 +21,21 @@ class AppContainer(context: Context) {
         appContext,
         PaperChatDatabase::class.java,
         "paperchat.db",
-    ).addMigrations(MIGRATION_1_2).build()
+    ).addMigrations(MIGRATION_1_2, MIGRATION_2_3).build()
+
+    private val secretStore: SecretStore = SecretStore(appContext)
 
     val repository: ConversationRepository = ConversationRepository(database.chatDao())
-    val settingsStore: SettingsStore = SettingsStore(appContext)
+    val settingsStore: SettingsStore = SettingsStore(appContext, secretStore)
+    val providerRepository: ProviderRepository = ProviderRepository(
+        dao = database.providerDao(),
+        database = database,
+        secrets = secretStore,
+        settingsStore = settingsStore,
+    )
     val llmClientFactory: LlmClientFactory = LlmClientFactory()
     val connectionTester: ConnectionTester = ConnectionTester(llmClientFactory)
+    val modelListClient: ModelListClient = ModelListClient()
     val searchService: SearchService = SearchService()
 
     private companion object {
@@ -51,6 +63,73 @@ class AppContainer(context: Context) {
                 )
                 db.execSQL(
                     "CREATE INDEX IF NOT EXISTS `index_citations_messageId` ON `citations` (`messageId`)",
+                )
+            }
+        }
+
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE conversations ADD COLUMN providerId TEXT")
+                db.execSQL("ALTER TABLE conversations ADD COLUMN modelId TEXT")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `providers` (
+                        `id` TEXT NOT NULL,
+                        `name` TEXT NOT NULL,
+                        `protocol` TEXT NOT NULL,
+                        `baseUrl` TEXT NOT NULL,
+                        `enabled` INTEGER NOT NULL,
+                        `isDefault` INTEGER NOT NULL,
+                        `isLocked` INTEGER NOT NULL,
+                        `sortOrder` INTEGER NOT NULL,
+                        `createdAt` INTEGER NOT NULL,
+                        `updatedAt` INTEGER NOT NULL,
+                        `lastTestAt` INTEGER,
+                        `lastTestOk` INTEGER,
+                        `lastTestMessage` TEXT,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent(),
+                )
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `models` (
+                        `id` TEXT NOT NULL,
+                        `providerId` TEXT NOT NULL,
+                        `apiName` TEXT NOT NULL,
+                        `displayName` TEXT NOT NULL,
+                        `enabled` INTEGER NOT NULL,
+                        `available` INTEGER NOT NULL,
+                        `hidden` INTEGER NOT NULL,
+                        `isDefault` INTEGER NOT NULL,
+                        `source` TEXT NOT NULL,
+                        `curated` INTEGER NOT NULL,
+                        `contextWindow` INTEGER NOT NULL,
+                        `maxOutputTokens` INTEGER NOT NULL,
+                        `supportsVision` INTEGER NOT NULL,
+                        `supportsTools` INTEGER NOT NULL,
+                        `supportsStreaming` INTEGER NOT NULL,
+                        `supportsReasoning` INTEGER NOT NULL,
+                        `capabilitiesOverridden` INTEGER NOT NULL,
+                        `sortOrder` INTEGER NOT NULL,
+                        `lastSeenAt` INTEGER,
+                        `createdAt` INTEGER NOT NULL,
+                        `updatedAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`),
+                        FOREIGN KEY(`providerId`) REFERENCES `providers`(`id`)
+                            ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent(),
+                )
+
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_models_providerId` ON `models` (`providerId`)",
+                )
+                db.execSQL(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS `index_models_providerId_apiName` " +
+                        "ON `models` (`providerId`, `apiName`)",
                 )
             }
         }

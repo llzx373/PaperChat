@@ -9,11 +9,15 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import com.paperchat.feature.chat.ChatScreen
 import com.paperchat.feature.chat.ChatViewModel
+import com.paperchat.feature.providers.ProvidersViewModel
 import com.paperchat.ui.theme.PaperChatTheme
 
 class MainActivity : ComponentActivity() {
     private val chatViewModel: ChatViewModel by viewModels {
         ChatViewModel.factory((application as PaperChatApp).container)
+    }
+    private val providersViewModel: ProvidersViewModel by viewModels {
+        ProvidersViewModel.factory((application as PaperChatApp).container)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -38,7 +42,7 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             PaperChatTheme {
-                ChatScreen(chatViewModel)
+                ChatScreen(chatViewModel, providersViewModel)
             }
         }
     }

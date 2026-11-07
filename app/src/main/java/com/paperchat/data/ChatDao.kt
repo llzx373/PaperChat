@@ -27,6 +27,9 @@ interface ChatDao {
     @Query("SELECT * FROM conversations WHERE id = :id LIMIT 1")
     suspend fun getConversation(id: String): ConversationEntity?
 
+    @Query("UPDATE conversations SET providerId = :providerId, modelId = :modelId WHERE id = :id")
+    suspend fun updateConversationModel(id: String, providerId: String, modelId: String)
+
     @Query("UPDATE conversations SET searchMode = :mode WHERE id = :id")
     suspend fun updateSearchMode(id: String, mode: String)
 

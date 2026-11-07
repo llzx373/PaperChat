@@ -1,0 +1,350 @@
+package com.paperchat.feature.providers
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import com.paperchat.AppContainer
+import com.paperchat.data.ModelEntity
+import com.paperchat.data.ProviderEntity
+import com.paperchat.data.ProviderRepository
+import com.paperchat.data.model.ModelDefaults2026
+import com.paperchat.network.ConnectionTester
+import com.paperchat.network.ConnectionTestResult
+import com.paperchat.network.ProviderProtocol
+import com.paperchat.network.models.ModelListClient
+import com.paperchat.network.models.ModelListOutcome
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+data class ProviderCard(
+    val provider: ProviderEntity,
+    val totalModels: Int,
+    val enabledModels: Int,
+)
+
+sealed interface ConnectionTestState {
+    data object Idle : ConnectionTestState
+    data object Testing : ConnectionTestState
+    data class Finished(val result: ConnectionTestResult) : ConnectionTestState
+}
+
+data class ProvidersUiState(
+    val cards: List<ProviderCard> = emptyList(),
+    val selectedProviderId: String? = null,
+    val selectedProvider: ProviderEntity? = null,
+    val selectedKey: String = "",
+    val models: List<ModelEntity> = emptyList(),
+    val loadingModels: Boolean = false,
+    val modelError: String? = null,
+    val connectionTest: ConnectionTestState = ConnectionTestState.Idle,
+    val saving: Boolean = false,
+    val error: String? = null,
+)
+
+class ProvidersViewModel(
+    private val providerRepository: ProviderRepository,
+    private val modelListClient: ModelListClient,
+    private val connectionTester: ConnectionTester,
+) : ViewModel() {
+
+    private val _state = MutableStateFlow(ProvidersUiState())
+    val state = _state.asStateFlow()
+
+    private var modelsJob: Job? = null
+
+    init {
+        viewModelScope.launch {
+            combine(
+                providerRepository.observeProviders(),
+                providerRepository.observeModelCounts(),
+            ) { providers, counts ->
+                val countMap = counts.associateBy { it.providerId }
+                providers.map { provider ->
+                    val count = countMap[provider.id]
+                    ProviderCard(
+                        provider = provider,
+                        totalModels = count?.total ?: 0,
+                        enabledModels = count?.enabled ?: 0,
+                    )
+                }
+            }.collect { cards ->
+                _state.update { it.copy(cards = cards) }
+            }
+        }
+    }
+
+    fun openProvider(providerId: String) {
+        modelsJob?.cancel()
+        _state.update {
+            it.copy(
+                selectedProviderId = providerId,
+                selectedProvider = null,
+                selectedKey = "",
+                models = emptyList(),
+                modelError = null,
+                connectionTest = ConnectionTestState.Idle,
+                error = null,
+            )
+        }
+
+        modelsJob = viewModelScope.launch {
+            providerRepository.observeModels(providerId).collect { models ->
+                _state.update { it.copy(models = models) }
+            }
+        }
+
+        viewModelScope.launch {
+            val provider = withContext(Dispatchers.IO) {
+                providerRepository.getProvider(providerId)
+            } ?: return@launch
+            val key = withContext(Dispatchers.IO) { providerRepository.getKey(providerId) }
+            val models = withContext(Dispatchers.IO) { providerRepository.getModels(providerId) }
+            _state.update {
+                it.copy(
+                    selectedProvider = provider,
+                    selectedKey = key,
+                    models = models,
+                )
+            }
+            if (models.isEmpty()) {
+                refreshModels(providerId)
+            }
+        }
+    }
+
+    fun closeProvider() {
+        modelsJob?.cancel()
+        _state.update {
+            it.copy(
+                selectedProviderId = null,
+                selectedProvider = null,
+                selectedKey = "",
+                models = emptyList(),
+                loadingModels = false,
+                modelError = null,
+                connectionTest = ConnectionTestState.Idle,
+            )
+        }
+    }
+
+    fun createProvider(
+        name: String,
+        protocol: ProviderProtocol,
+        baseUrl: String,
+        apiKey: String,
+        onCreated: (String) -> Unit,
+    ) {
+        viewModelScope.launch {
+            _state.update { it.copy(saving = true, error = null) }
+            when (val result = providerRepository.createProvider(name, protocol, baseUrl, apiKey)) {
+                is com.paperchat.data.CreateProviderResult.Success -> {
+                    _state.update { it.copy(saving = false, error = null) }
+                    onCreated(result.provider.id)
+                }
+
+                is com.paperchat.data.CreateProviderResult.Error -> {
+                    _state.update { it.copy(saving = false, error = result.message) }
+                }
+            }
+        }
+    }
+
+    fun updateProvider(provider: ProviderEntity, key: String) {
+        viewModelScope.launch {
+            _state.update { it.copy(saving = true, error = null) }
+            withContext(Dispatchers.IO) {
+                providerRepository.updateProvider(provider, key)
+            }
+            _state.update { it.copy(saving = false) }
+            openProvider(provider.id)
+        }
+    }
+
+    fun deleteProvider(providerId: String, onDeleted: () -> Unit) {
+        viewModelScope.launch {
+            val deleted = withContext(Dispatchers.IO) {
+                providerRepository.deleteProvider(providerId)
+            }
+            if (deleted) {
+                closeProvider()
+                onDeleted()
+            } else {
+                _state.update { it.copy(error = "该供应商不可删除") }
+            }
+        }
+    }
+
+    fun setDefaultProvider(providerId: String) {
+        viewModelScope.launch {
+            providerRepository.setDefaultProvider(providerId)
+            _state.update { it.copy(error = null) }
+        }
+    }
+
+    fun refreshModels(providerId: String? = _state.value.selectedProviderId) {
+        val provider = _state.value.selectedProvider
+        if (provider == null || providerId == null || provider.id != providerId) return
+        viewModelScope.launch {
+            _state.update { it.copy(loadingModels = true, modelError = null) }
+            val key = withContext(Dispatchers.IO) { providerRepository.getKey(provider.id) }
+            when (
+                val result = modelListClient.fetch(
+                    protocol = ProviderProtocol.fromId(provider.protocol),
+                    baseUrl = provider.baseUrl,
+                    apiKey = key,
+                )
+            ) {
+                is ModelListOutcome.Success -> {
+                    val chatModels = result.models.filter {
+                        ModelDefaults2026.isChatModel(it.apiName)
+                    }
+                    if (chatModels.isEmpty()) {
+                        _state.update {
+                            it.copy(
+                                loadingModels = false,
+                                modelError = "API 返回的模型中没有可用的对话模型",
+                            )
+                        }
+                    } else {
+                        val models = withContext(Dispatchers.IO) {
+                            providerRepository.upsertFetchedModels(provider.id, result.models)
+                        }
+                        _state.update {
+                            it.copy(
+                                loadingModels = false,
+                                models = models,
+                                modelError = null,
+                            )
+                        }
+                    }
+                }
+
+                is ModelListOutcome.Failed -> {
+                    _state.update {
+                        it.copy(
+                            loadingModels = false,
+                            modelError = result.message,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun addCustomModel(apiName: String, displayName: String) {
+        val provider = _state.value.selectedProvider ?: return
+        viewModelScope.launch {
+            val model = withContext(Dispatchers.IO) {
+                providerRepository.addCustomModel(provider.id, apiName, displayName)
+            }
+            if (model == null) {
+                _state.update { it.copy(modelError = "模型名为空或已存在") }
+            } else {
+                val models = withContext(Dispatchers.IO) {
+                    providerRepository.getModels(provider.id)
+                }
+                _state.update { it.copy(models = models, modelError = null) }
+            }
+        }
+    }
+
+    fun setModelEnabled(modelId: String, enabled: Boolean) {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                providerRepository.setModelEnabled(modelId, enabled)
+            }
+        }
+    }
+
+    fun setModelDefault(providerId: String, modelId: String) {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                providerRepository.setModelDefault(providerId, modelId)
+            }
+        }
+    }
+
+    fun updateModel(model: ModelEntity) {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                providerRepository.updateModel(
+                    model.copy(capabilitiesOverridden = true),
+                )
+            }
+        }
+    }
+
+    fun deleteModel(modelId: String) {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                providerRepository.deleteModel(modelId)
+            }
+        }
+    }
+
+    fun restoreModel(modelId: String) {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                providerRepository.restoreModel(modelId)
+            }
+        }
+    }
+
+    fun testConnection(provider: ProviderEntity, key: String) {
+        val model = _state.value.models.firstOrNull { it.isDefault && it.enabled && !it.hidden }
+            ?: _state.value.models.firstOrNull { it.enabled && !it.hidden }
+            ?: _state.value.models.firstOrNull { !it.hidden }
+        if (model == null) {
+            _state.update {
+                it.copy(
+                    connectionTest = ConnectionTestState.Finished(
+                        ConnectionTestResult(false, 0, "请先添加并启用一个模型"),
+                    ),
+                )
+            }
+            return
+        }
+
+        _state.update { it.copy(connectionTest = ConnectionTestState.Testing) }
+        viewModelScope.launch {
+            val result = connectionTester.test(
+                protocol = ProviderProtocol.fromId(provider.protocol),
+                apiKey = key,
+                baseUrl = provider.baseUrl,
+                model = model.apiName,
+            )
+            withContext(Dispatchers.IO) {
+                providerRepository.updateProviderTest(provider.id, result.ok, result.message)
+            }
+            _state.update { it.copy(connectionTest = ConnectionTestState.Finished(result)) }
+        }
+    }
+
+    fun clearConnectionTest() {
+        _state.update { it.copy(connectionTest = ConnectionTestState.Idle) }
+    }
+
+    fun clearError() {
+        _state.update { it.copy(error = null) }
+    }
+
+    companion object {
+        fun factory(container: AppContainer): ViewModelProvider.Factory = viewModelFactory {
+            initializer {
+                ProvidersViewModel(
+                    providerRepository = container.providerRepository,
+                    modelListClient = container.modelListClient,
+                    connectionTester = container.connectionTester,
+                )
+            }
+        }
+    }
+}

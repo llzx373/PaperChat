@@ -14,9 +14,17 @@ class ConversationRepository(private val dao: ChatDao) {
 
     suspend fun getMessages(conversationId: String) = dao.getMessages(conversationId)
 
+    suspend fun getConversation(conversationId: String) = dao.getConversation(conversationId)
+
+    suspend fun updateConversationModel(conversationId: String, providerId: String, modelId: String) {
+        dao.updateConversationModel(conversationId, providerId, modelId)
+    }
+
     suspend fun createConversation(
         title: String = "新纸",
         searchMode: String = SearchMode.AUTO,
+        providerId: String? = null,
+        modelId: String? = null,
     ): ConversationEntity {
         val now = System.currentTimeMillis()
         val conversation = ConversationEntity(
@@ -25,6 +33,8 @@ class ConversationRepository(private val dao: ChatDao) {
             createdAt = now,
             updatedAt = now,
             searchMode = searchMode,
+            providerId = providerId,
+            modelId = modelId,
         )
         dao.insertConversation(conversation)
         return conversation

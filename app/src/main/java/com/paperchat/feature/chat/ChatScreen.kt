@@ -41,7 +41,6 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,28 +50,53 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.paperchat.network.ProviderKind
+import com.paperchat.feature.providers.AddProviderPage
+import com.paperchat.feature.providers.ProviderDetailPage
+import com.paperchat.feature.providers.ProvidersPage
+import com.paperchat.feature.providers.ProvidersViewModel
 import com.paperchat.ui.motion.InkPageTransition
 import com.paperchat.ui.motion.PaperEase
 import com.paperchat.ui.motion.paperFade
 import com.paperchat.ui.paper.PaperSurface
 import com.paperchat.ui.theme.PaperTheme
 
-private enum class PaperPage { Chat, Conversations, Settings }
+private sealed interface PaperPage {
+    data object Chat : PaperPage
+    data object Conversations : PaperPage
+    data object Settings : PaperPage
+    data object Providers : PaperPage
+    data class ProviderDetail(val providerId: String) : PaperPage
+    data object AddProvider : PaperPage
+}
 
 @Composable
-fun ChatScreen(viewModel: ChatViewModel) {
+fun ChatScreen(
+    viewModel: ChatViewModel,
+    providersViewModel: ProvidersViewModel,
+) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val providersState by providersViewModel.state.collectAsStateWithLifecycle()
     val colors = PaperTheme.colors
     val listState = rememberLazyListState()
 
-    var page by rememberSaveable { mutableStateOf(PaperPage.Chat) }
+    var page by remember { mutableStateOf<PaperPage>(PaperPage.Chat) }
     var revealed by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) { revealed = true }
 
     BackHandler(enabled = page != PaperPage.Chat) {
-        page = PaperPage.Chat
+        page = when (val current = page) {
+            is PaperPage.ProviderDetail -> {
+                providersViewModel.closeProvider()
+                PaperPage.Providers
+            }
+
+            PaperPage.AddProvider -> PaperPage.Providers
+            PaperPage.Providers -> PaperPage.Settings
+            PaperPage.Settings -> PaperPage.Chat
+            PaperPage.Conversations -> PaperPage.Chat
+            else -> PaperPage.Chat
+        }
     }
 
     val paperScale by animateFloatAsState(
@@ -132,13 +156,70 @@ fun ChatScreen(viewModel: ChatViewModel) {
 
                     PaperPage.Settings -> SettingsPage(
                         initial = state.settings,
-                        connectionTest = state.connectionTest,
-                        onTest = viewModel::testConnection,
-                        onClearConnectionTest = viewModel::clearConnectionTest,
+                        activeProvider = state.activeProvider,
+                        activeModel = state.activeModel,
+                        onOpenProviders = { page = PaperPage.Providers },
                         onDismiss = { page = PaperPage.Chat },
                         onSave = { settings ->
                             viewModel.saveSettings(settings)
                             page = PaperPage.Chat
+                        },
+                    )
+
+                    PaperPage.Providers -> ProvidersPage(
+                        cards = providersState.cards,
+                        onBack = { page = PaperPage.Settings },
+                        onAdd = { page = PaperPage.AddProvider },
+                        onOpen = { providerId -> page = PaperPage.ProviderDetail(providerId) },
+                    )
+
+                    is PaperPage.ProviderDetail -> ProviderDetailPage(
+                        providerId = current.providerId,
+                        provider = providersState.selectedProvider,
+                        selectedKey = providersState.selectedKey,
+                        models = providersState.models,
+                        loadingModels = providersState.loadingModels,
+                        modelError = providersState.modelError,
+                        connectionTest = providersState.connectionTest,
+                        saving = providersState.saving,
+                        error = providersState.error,
+                        onOpen = providersViewModel::openProvider,
+                        onBack = {
+                            providersViewModel.closeProvider()
+                            page = PaperPage.Providers
+                        },
+                        onSave = providersViewModel::updateProvider,
+                        onTest = providersViewModel::testConnection,
+                        onRefreshModels = { providersViewModel.refreshModels(current.providerId) },
+                        onAddCustomModel = providersViewModel::addCustomModel,
+                        onUpdateModel = providersViewModel::updateModel,
+                        onDeleteModel = providersViewModel::deleteModel,
+                        onRestoreModel = providersViewModel::restoreModel,
+                        onSetDefaultModel = { modelId ->
+                            providersViewModel.setModelDefault(current.providerId, modelId)
+                        },
+                        onSetModelEnabled = providersViewModel::setModelEnabled,
+                        onSetDefaultProvider = {
+                            providersViewModel.setDefaultProvider(current.providerId)
+                        },
+                        onDeleteProvider = {
+                            providersViewModel.deleteProvider(current.providerId) {
+                                page = PaperPage.Providers
+                            }
+                        },
+                    )
+
+                    PaperPage.AddProvider -> AddProviderPage(
+                        saving = providersState.saving,
+                        error = providersState.error,
+                        onBack = {
+                            providersViewModel.clearError()
+                            page = PaperPage.Providers
+                        },
+                        onCreate = { name, protocol, baseUrl, apiKey ->
+                            providersViewModel.createProvider(name, protocol, baseUrl, apiKey) { id ->
+                                page = PaperPage.ProviderDetail(id)
+                            }
                         },
                     )
                 }
@@ -260,8 +341,7 @@ private fun ChatPage(
             item(key = "composer") {
                 Column {
                     AnimatedVisibility(
-                        visible = state.settings.activeProvider.apiKey.isBlank() &&
-                            state.settings.activeProvider.providerKind != ProviderKind.OPENAI,
+                        visible = state.activeProvider == null || state.activeModel == null,
                         enter = fadeIn(tween(200, easing = PaperEase)),
                         exit = fadeOut(tween(160)),
                     ) {
@@ -291,9 +371,13 @@ private fun ChatPage(
                         searchProvider = state.settings.searchKind,
                         searchCount = state.settings.searchCount,
                         bochaConfigured = state.settings.bochaApiKey.isNotBlank(),
+                        activeModelName = state.activeModel?.displayName ?: "",
+                        activeModelId = state.activeModel?.id,
+                        modelOptions = state.enabledModels,
                         onCycleSearchMode = viewModel::cycleSearchMode,
                         onSelectProvider = viewModel::setSearchProvider,
                         onSelectCount = viewModel::setSearchCount,
+                        onSelectModel = viewModel::selectModel,
                         onSend = {
                             viewModel.send()
                             focusRequester.requestFocus()
@@ -369,7 +453,7 @@ private fun KeyPrompt(onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            text = "还没有配置 API Key · 去设置",
+            text = "还没有可用模型 · 去设置",
             style = MaterialTheme.typography.bodySmall,
             color = colors.accent,
             modifier = Modifier.weight(1f),

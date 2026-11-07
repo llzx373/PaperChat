@@ -15,29 +15,34 @@ data class ConnectionTestResult(
 class ConnectionTester(
     private val factory: LlmClientFactory,
 ) {
-    suspend fun test(config: ProviderConfig): ConnectionTestResult = withContext(Dispatchers.IO) {
-        if (config.model.isBlank()) {
-            return@withContext ConnectionTestResult(false, 0, "请填写模型名")
+    suspend fun test(
+        protocol: ProviderProtocol,
+        apiKey: String,
+        baseUrl: String,
+        model: String,
+    ): ConnectionTestResult = withContext(Dispatchers.IO) {
+        if (model.isBlank()) {
+            return@withContext ConnectionTestResult(false, 0, "请先添加并启用一个模型")
         }
-        if (config.baseUrl.isBlank()) {
-            return@withContext ConnectionTestResult(false, 0, "请填写 Base URL")
+        if (baseUrl.isBlank()) {
+            return@withContext ConnectionTestResult(false, 0, "请填写接入端点")
         }
-        if (config.apiKey.isBlank() && config.providerKind != ProviderKind.OPENAI) {
+        if (apiKey.isBlank() && protocol != ProviderProtocol.OPENAI) {
             return@withContext ConnectionTestResult(false, 0, "请填写 API Key")
         }
 
         val start = System.currentTimeMillis()
         var firstOutputAt: Long? = null
         var completed = false
-        val reply = StringBuilder()
         var failure: String? = null
+        val reply = StringBuilder()
 
         try {
             withTimeout(20_000) {
-                factory.clientFor(config.kind).streamChat(
-                    apiKey = config.apiKey,
-                    baseUrl = config.baseUrl,
-                    model = config.model,
+                factory.clientFor(protocol).streamChat(
+                    apiKey = apiKey,
+                    baseUrl = baseUrl,
+                    model = model,
                     messages = listOf(ChatApiMessage.Text("user", "只回复 ok")),
                 ).collect { event ->
                     when (event) {

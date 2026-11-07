@@ -2,13 +2,19 @@
 
 把 AI 对话放回纸上的 Android 助手。
 
-当前是 **v0.3.0 多服务商版**：打开应用是一页纸，内容从纸面浮现；DeepSeek 默认使用 Responses API，支持流式对话、网页搜索与引用来源，也可以切换到 OpenAI 兼容、Anthropic 与 Gemini。
+当前是 **v0.4.0 供应商管理版**：打开应用是一页纸，内容从纸面浮现；DeepSeek 默认使用 Responses API，支持流式对话、网页搜索与引用来源。供应商和模型改为动态管理，支持 SiliconFlow 预置、自定义供应商与自动拉取模型列表。
 
 ## 已实现
 
 - 纸面视觉：暖白纸色、纸纹、桌面阴影、启动纸面展开
 - DeepSeek 流式对话（Responses API，默认 `deepseek-flash`），支持停止、重试、重写、复制
-- 多服务商：DeepSeek / OpenAI 兼容 / Anthropic / Gemini，各服务商独立保存密钥、模型与 Base URL
+- 供应商管理：卡片列表 → 供应商详情 → 模型列表三级页面
+- 新增/删除供应商：名称、API Key、协议（OpenAI / OpenAI Responses / Anthropic）、接入端点
+- DeepSeek 为锁定供应商（不可删除，固定 Responses API）；SiliconFlow 从 `.env` 预置，其余供应商可删除
+- 模型自动获取：OpenAI/Responses 走 `GET /models`，Anthropic 走 `GET /v1/models`，自动过滤非对话模型
+- 2026 模型默认值表：DeepSeek V4、Qwen3.5/3.6/3.8、GLM-5.x、Kimi K2.6/K2.7、LongCat 2.0、Step-3.5、Hy4、Xing4.0、GPT-6、Claude 5 等自动填入上下文、输出与视觉/工具/推理能力
+- 模型管理：启用/禁用、设为默认、编辑能力值、添加自定义模型、隐藏/恢复 API 模型
+- 聊天模型选择：输入栏模型 chip 按供应商分组列出已启用模型，选择后按会话记忆
 - 服务商连接测试：显示延迟与可读错误
 - 自研块级 Markdown 渲染：标题、段落、列表、引用、代码块、表格、图片
 - 网页搜索：DeepSeek Search（默认）与 Bocha，可在输入栏长按 chip 切换
@@ -16,15 +22,14 @@
 - 搜索参数：返回条目数 3–10、DeepSeek 正文抓取（前 3 条，默认开启）
 - 引用与来源：回答中的 `[n]` 上标可点击，自动滚动并高亮对应来源，来源随消息持久化
 - 本地会话持久化（Room），会话列表、重命名、新建、删除
-- 设置页：服务商切换与连接测试、搜索服务商、Bocha Key、条目数、正文抓取、默认搜索模式
 - 密钥使用 Android Keystore 加密存储
 - 页面墨散转场：同一张纸上墨滴扩散侵蚀、从墨点聚现（`InkPageTransition`）
 - 深色「夜纸」模式
-- Debug 构建从仓库根目录 `.env` 注入 `DEEPSEEK_API_KEY` 与 `BOCHA_API_KEY`
+- Debug 构建从仓库根目录 `.env` 注入 `DEEPSEEK_API_KEY`、`BOCHA_API_KEY` 与 `SILICONFLOW_API_KEY`
 
 ## 本版暂未包含
 
-图片/PDF 输入、Ollama / LM Studio 本地模型与 HTTP/自签名证书选项、语音、公式、备份、分享。它们对应设计文档里的后续里程碑。
+图片/PDF 输入、Ollama / LM Studio 本地模型与 HTTP/自签名证书选项、语音、公式、备份、分享。Anthropic / Gemini 官方预设不再内置；Anthropic 协议仍可作为自定义供应商协议使用。
 
 ## 开发约定
 
@@ -42,16 +47,17 @@
 # 1. 准备根目录 .env
 DEEPSEEK_API_KEY=...
 BOCHA_API_KEY=...
+SILICONFLOW_API_KEY=...
 
 # 2. 构建
 $env:JAVA_HOME='F:\SDK\jdk-21'
 .\gradlew.bat :app:assembleDebug
 
 # 3. 安装
-adb install -r app\build\outputs\apk\debug\PaperChat-0.3.0-debug.apk
+adb install -r app\build\outputs\apk\debug\PaperChat-0.4.0-debug.apk
 ```
 
-APK 路径：`app/build/outputs/apk/debug/PaperChat-0.3.0-debug.apk`
+APK 路径：`app/build/outputs/apk/debug/PaperChat-0.4.0-debug.apk`
 
 ## 说明
 
