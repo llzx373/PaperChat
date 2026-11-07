@@ -1,7 +1,11 @@
 package com.paperchat.feature.chat
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,9 +16,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -23,13 +29,19 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.paperchat.data.CitationEntity
 import com.paperchat.data.MessageEntity
 import com.paperchat.data.MessageRole
 import com.paperchat.data.MessageStatus
@@ -44,6 +56,8 @@ fun MessageItem(
     message: MessageEntity,
     streamingContent: String?,
     isStreaming: Boolean,
+    citations: List<CitationEntity>,
+    isSearching: Boolean,
     onRegenerate: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -53,6 +67,8 @@ fun MessageItem(
             message = message,
             content = content,
             isStreaming = isStreaming,
+            isSearching = isSearching,
+            citations = citations,
             onRegenerate = onRegenerate,
             modifier = modifier,
         )
@@ -77,10 +93,35 @@ private fun AssistantMessage(
     message: MessageEntity,
     content: String,
     isStreaming: Boolean,
+    isSearching: Boolean,
+    citations: List<CitationEntity>,
     onRegenerate: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = PaperTheme.colors
+    var highlighted by remember(message.id) { mutableStateOf<Int?>(null) }
+    var sourcesExpanded by remember(message.id) { mutableStateOf(false) }
+    val sourceRequester = remember { BringIntoViewRequester() }
+
+    LaunchedEffect(highlighted) {
+        val current = highlighted ?: return@LaunchedEffect
+        delay(120)
+        runCatching { sourceRequester.bringIntoView() }
+        delay(1400)
+        if (highlighted == current) highlighted = null
+    }
+
+    val citationClickState = rememberUpdatedState(
+        newValue = { index: Int ->
+            if (citations.any { it.idx == index }) {
+                sourcesExpanded = true
+                highlighted = index
+            }
+        },
+    )
+    val onCitationClick: (Int) -> Unit = remember {
+        { index -> citationClickState.value(index) }
+    }
 
     Row(
         modifier = modifier.fillMaxWidth(),
@@ -101,7 +142,7 @@ private fun AssistantMessage(
                         ThinkingDots(Modifier.size(42.dp, 16.dp))
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            text = "正在思考…",
+                            text = if (isSearching) "正在翻阅资料…" else "正在思考…",
                             style = MaterialTheme.typography.bodyMedium,
                             color = colors.inkTertiary,
                         )
@@ -109,13 +150,31 @@ private fun AssistantMessage(
                 }
 
                 content.isNotBlank() -> {
-                    MarkdownView(content = content)
+                    MarkdownView(
+                        content = content,
+                        onCitationClick = onCitationClick,
+                    )
                 }
 
                 else -> {
                     Text(
                         text = "没有收到内容",
                         style = MaterialTheme.typography.bodyMedium,
+                        color = colors.inkTertiary,
+                    )
+                }
+            }
+
+            if (isStreaming && isSearching && content.isNotBlank()) {
+                Row(
+                    modifier = Modifier.padding(top = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    ThinkingDots(Modifier.size(36.dp, 14.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = "正在翻阅资料…",
+                        style = MaterialTheme.typography.bodySmall,
                         color = colors.inkTertiary,
                     )
                 }
@@ -148,6 +207,16 @@ private fun AssistantMessage(
                     )
                 }
 
+                if (content.isNotBlank() && citations.isNotEmpty()) {
+                    SourcesSection(
+                        citations = citations,
+                        highlighted = highlighted,
+                        expanded = sourcesExpanded,
+                        requester = sourceRequester,
+                        onToggle = { sourcesExpanded = !sourcesExpanded },
+                    )
+                }
+
                 if (content.isNotBlank()) {
                     AssistantFooter(
                         content = content,
@@ -171,6 +240,133 @@ private fun AssistantMessage(
 }
 
 @Composable
+private fun SourcesSection(
+    citations: List<CitationEntity>,
+    highlighted: Int?,
+    expanded: Boolean,
+    requester: BringIntoViewRequester,
+    onToggle: () -> Unit,
+) {
+    val colors = PaperTheme.colors
+    val visible = if (expanded) citations else citations.take(2)
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 16.dp),
+    ) {
+        HorizontalDivider(color = colors.rule.copy(alpha = 0.75f))
+        Text(
+            text = "来源 · ${citations.size}",
+            style = MaterialTheme.typography.labelMedium,
+            color = colors.inkTertiary,
+            modifier = Modifier.padding(top = 9.dp, bottom = 5.dp),
+        )
+
+        visible.forEach { citation ->
+            SourceRow(
+                citation = citation,
+                highlighted = highlighted == citation.idx,
+                requester = requester,
+            )
+        }
+
+        if (citations.size > 2) {
+            Text(
+                text = if (expanded) {
+                    "收起来源"
+                } else {
+                    "展开其余 ${citations.size - 2} 条"
+                },
+                style = MaterialTheme.typography.labelMedium,
+                color = colors.accent.copy(alpha = 0.85f),
+                modifier = Modifier
+                    .clickable(onClick = onToggle)
+                    .padding(top = 4.dp, bottom = 2.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun SourceRow(
+    citation: CitationEntity,
+    highlighted: Boolean,
+    requester: BringIntoViewRequester,
+) {
+    val colors = PaperTheme.colors
+    val uriHandler = LocalUriHandler.current
+    val background by animateColorAsState(
+        targetValue = if (highlighted) colors.wash.copy(alpha = 0.85f) else Color.Transparent,
+        animationSpec = tween(240),
+        label = "sourceHighlight",
+    )
+    val initial = citation.domain?.firstOrNull()?.uppercase() ?: "·"
+    val bringModifier = if (highlighted) {
+        Modifier.bringIntoViewRequester(requester)
+    } else {
+        Modifier
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(bringModifier)
+            .clip(RoundedCornerShape(10.dp))
+            .background(background)
+            .clickable {
+                val url = citation.url
+                if (url.startsWith("http://") || url.startsWith("https://")) {
+                    uriHandler.openUri(url)
+                }
+            }
+            .padding(horizontal = 7.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(20.dp)
+                .clip(CircleShape)
+                .background(colors.wash),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = initial,
+                style = MaterialTheme.typography.labelMedium.copy(fontSize = 10.sp),
+                color = colors.inkSecondary,
+            )
+        }
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = "[${citation.idx}] ${citation.title}",
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.ink,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = citation.domain.orEmpty(),
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.inkTertiary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (!citation.snippet.isNullOrBlank()) {
+                Text(
+                    text = citation.snippet.orEmpty(),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.inkSecondary.copy(alpha = 0.85f),
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 2.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun AssistantFooter(
     content: String,
     onRegenerate: () -> Unit,
@@ -187,7 +383,7 @@ private fun AssistantFooter(
     }
 
     Row(
-        modifier = Modifier.padding(top = 4.dp),
+        modifier = Modifier.padding(top = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

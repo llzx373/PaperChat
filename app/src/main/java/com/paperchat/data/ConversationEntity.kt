@@ -1,5 +1,6 @@
 package com.paperchat.data
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
@@ -11,7 +12,20 @@ data class ConversationEntity(
     val title: String,
     val createdAt: Long,
     val updatedAt: Long,
+    @ColumnInfo(defaultValue = "AUTO") val searchMode: String = SearchMode.AUTO,
 )
+
+object SearchMode {
+    const val AUTO = "AUTO"
+    const val FORCE = "FORCE"
+    const val OFF = "OFF"
+
+    fun next(mode: String): String = when (mode) {
+        AUTO -> FORCE
+        FORCE -> OFF
+        else -> AUTO
+    }
+}
 
 @Entity(
     tableName = "messages",

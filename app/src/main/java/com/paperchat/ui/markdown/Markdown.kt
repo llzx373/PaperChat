@@ -46,6 +46,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.BaselineShift
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
@@ -112,6 +113,7 @@ sealed interface MdInline {
     data class Link(val url: String, val children: List<MdInline>) : MdInline
     data class Break(val hard: Boolean) : MdInline
     data class ImageRef(val url: String, val alt: String) : MdInline
+    data class Citation(val index: Int) : MdInline
 }
 
 object MarkdownParser {
@@ -197,10 +199,38 @@ object MarkdownParser {
     private fun toInlines(parent: Node): List<MdInline> = buildList {
         var child = parent.firstChild
         while (child != null) {
-            toInline(child)?.let(::add)
+            if (child is CmText) {
+                addAll(textInlines(child.literal))
+            } else {
+                toInline(child)?.let(::add)
+            }
             child = child.next
         }
     }
+
+    private fun textInlines(text: String): List<MdInline> {
+        if (text.isEmpty()) return emptyList()
+        val parts = mutableListOf<MdInline>()
+        var cursor = 0
+        citationPattern.findAll(text).forEach { match ->
+            if (match.range.first > cursor) {
+                parts += MdInline.Text(text.substring(cursor, match.range.first))
+            }
+            val index = match.groupValues[1].toIntOrNull()
+            if (index != null && index > 0) {
+                parts += MdInline.Citation(index)
+            } else {
+                parts += MdInline.Text(match.value)
+            }
+            cursor = match.range.last + 1
+        }
+        if (cursor < text.length) {
+            parts += MdInline.Text(text.substring(cursor))
+        }
+        return parts
+    }
+
+    private val citationPattern = Regex("\\[(\\d{1,3})](?!\\()")
 
     private fun toInline(node: Node): MdInline? = when (node) {
         is CmText -> MdInline.Text(node.literal)
@@ -247,6 +277,7 @@ object MarkdownParser {
 fun MarkdownView(
     content: String,
     modifier: Modifier = Modifier,
+    onCitationClick: (Int) -> Unit = {},
 ) {
     val blocks = remember(content) { MarkdownParser.parse(content) }
     Column(
@@ -257,6 +288,7 @@ fun MarkdownView(
             key(index) {
                 MarkdownBlockView(
                     block = block,
+                    onCitationClick = onCitationClick,
                     modifier = Modifier.paperFade(
                         delayMillis = (index.coerceAtMost(6)) * 30,
                     ),
@@ -267,11 +299,15 @@ fun MarkdownView(
 }
 
 @Composable
-private fun MarkdownBlockView(block: MdBlock, modifier: Modifier = Modifier) {
+private fun MarkdownBlockView(
+    block: MdBlock,
+    onCitationClick: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val colors = PaperTheme.colors
     when (block) {
         is MdBlock.Paragraph -> Text(
-            text = inlinesToAnnotatedString(block.inlines),
+            text = inlinesToAnnotatedString(block.inlines, onCitationClick),
             color = colors.ink,
             style = MaterialTheme.typography.bodyLarge,
             modifier = modifier.fillMaxWidth(),
@@ -285,7 +321,7 @@ private fun MarkdownBlockView(block: MdBlock, modifier: Modifier = Modifier) {
                 else -> MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold)
             }
             Text(
-                text = inlinesToAnnotatedString(block.inlines),
+                text = inlinesToAnnotatedString(block.inlines, onCitationClick),
                 color = colors.ink,
                 style = style,
                 modifier = modifier.fillMaxWidth(),
@@ -308,7 +344,9 @@ private fun MarkdownBlockView(block: MdBlock, modifier: Modifier = Modifier) {
                         modifier = Modifier.weight(1f),
                         verticalArrangement = Arrangement.spacedBy(7.dp),
                     ) {
-                        item.forEach { child -> MarkdownBlockView(child) }
+                        item.forEach { child ->
+                            MarkdownBlockView(child, onCitationClick)
+                        }
                     }
                 }
             }
@@ -330,7 +368,9 @@ private fun MarkdownBlockView(block: MdBlock, modifier: Modifier = Modifier) {
                         modifier = Modifier.weight(1f),
                         verticalArrangement = Arrangement.spacedBy(7.dp),
                     ) {
-                        item.forEach { child -> MarkdownBlockView(child) }
+                        item.forEach { child ->
+                            MarkdownBlockView(child, onCitationClick)
+                        }
                     }
                 }
             }
@@ -353,7 +393,9 @@ private fun MarkdownBlockView(block: MdBlock, modifier: Modifier = Modifier) {
                     .fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                block.children.forEach { child -> MarkdownBlockView(child) }
+                block.children.forEach { child ->
+                    MarkdownBlockView(child, onCitationClick)
+                }
             }
         }
 
@@ -369,7 +411,7 @@ private fun MarkdownBlockView(block: MdBlock, modifier: Modifier = Modifier) {
                 .background(colors.wash.copy(alpha = 0.55f)),
         )
 
-        is MdBlock.Table -> TableView(block, modifier)
+        is MdBlock.Table -> TableView(block, onCitationClick, modifier)
 
         MdBlock.Rule -> HorizontalDivider(
             color = colors.rule,
@@ -450,7 +492,11 @@ private fun CodeBlockView(block: MdBlock.Code, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun TableView(table: MdBlock.Table, modifier: Modifier = Modifier) {
+private fun TableView(
+    table: MdBlock.Table,
+    onCitationClick: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val colors = PaperTheme.colors
     val shape = RoundedCornerShape(10.dp)
     Column(
@@ -460,21 +506,25 @@ private fun TableView(table: MdBlock.Table, modifier: Modifier = Modifier) {
             .clip(shape)
             .border(1.dp, colors.rule, shape),
     ) {
-        TableRowView(table.header, isHeader = true)
+        TableRowView(table.header, isHeader = true, onCitationClick = onCitationClick)
         table.rows.forEach { row ->
             HorizontalDivider(color = colors.rule.copy(alpha = 0.8f))
-            TableRowView(row, isHeader = false)
+            TableRowView(row, isHeader = false, onCitationClick = onCitationClick)
         }
     }
 }
 
 @Composable
-private fun TableRowView(cells: List<List<MdInline>>, isHeader: Boolean) {
+private fun TableRowView(
+    cells: List<List<MdInline>>,
+    isHeader: Boolean,
+    onCitationClick: (Int) -> Unit,
+) {
     val colors = PaperTheme.colors
     Row(Modifier.fillMaxWidth()) {
         cells.forEach { cell ->
             Text(
-                text = inlinesToAnnotatedString(cell),
+                text = inlinesToAnnotatedString(cell, onCitationClick),
                 color = if (isHeader) colors.ink else colors.inkSecondary,
                 style = if (isHeader) {
                     MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold)
@@ -490,11 +540,14 @@ private fun TableRowView(cells: List<List<MdInline>>, isHeader: Boolean) {
 }
 
 @Composable
-private fun inlinesToAnnotatedString(inlines: List<MdInline>): AnnotatedString {
+private fun inlinesToAnnotatedString(
+    inlines: List<MdInline>,
+    onCitationClick: (Int) -> Unit,
+): AnnotatedString {
     val colors = PaperTheme.colors
-    return remember(inlines, colors.accent) {
+    return remember(inlines, colors.accent, onCitationClick) {
         buildAnnotatedString {
-            appendInlines(inlines, SpanStyle(), colors)
+            appendInlines(inlines, SpanStyle(), colors, onCitationClick)
         }
     }
 }
@@ -503,6 +556,7 @@ private fun AnnotatedString.Builder.appendInlines(
     inlines: List<MdInline>,
     style: SpanStyle,
     colors: PaperColors,
+    onCitationClick: (Int) -> Unit,
 ) {
     inlines.forEach { inline ->
         when (inline) {
@@ -518,6 +572,7 @@ private fun AnnotatedString.Builder.appendInlines(
                     ),
                 ),
                 colors,
+                onCitationClick,
             )
 
             is MdInline.Code -> withStyle(
@@ -545,13 +600,32 @@ private fun AnnotatedString.Builder.appendInlines(
                     ),
                 ),
             ) {
-                appendInlines(inline.children, style, colors)
+                appendInlines(inline.children, style, colors, onCitationClick)
             }
 
             is MdInline.Break -> append(if (inline.hard) "\n" else " ")
 
             is MdInline.ImageRef -> withStyle(style) {
                 append(inline.alt.ifBlank { "[图片]" })
+            }
+
+            is MdInline.Citation -> withLink(
+                LinkAnnotation.Clickable(
+                    tag = "citation-${inline.index}",
+                    styles = TextLinkStyles(
+                        style = style.merge(
+                            SpanStyle(
+                                color = colors.accent,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                baselineShift = BaselineShift.Superscript,
+                            ),
+                        ),
+                    ),
+                    linkInteractionListener = { onCitationClick(inline.index) },
+                ),
+            ) {
+                append("[${inline.index}]")
             }
         }
     }

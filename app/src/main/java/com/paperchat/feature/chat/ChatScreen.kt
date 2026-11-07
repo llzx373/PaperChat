@@ -132,8 +132,8 @@ fun ChatScreen(viewModel: ChatViewModel) {
                     PaperPage.Settings -> SettingsPage(
                         initial = state.settings,
                         onDismiss = { page = PaperPage.Chat },
-                        onSave = { apiKey, model, baseUrl ->
-                            viewModel.saveSettings(apiKey, model, baseUrl)
+                        onSave = { settings ->
+                            viewModel.saveSettings(settings)
                             page = PaperPage.Chat
                         },
                     )
@@ -246,6 +246,8 @@ private fun ChatPage(
                         null
                     },
                     isStreaming = state.streamingMessageId == message.id,
+                    citations = state.citations[message.id].orEmpty(),
+                    isSearching = state.streamingMessageId == message.id && state.isSearching,
                     onRegenerate = { viewModel.regenerate(message.id) },
                     modifier = Modifier.paperFade(),
                 )
@@ -268,11 +270,25 @@ private fun ChatPage(
                         )
                     }
 
+                    state.searchNotice?.let { notice ->
+                        SearchNotice(
+                            message = notice,
+                            onDismiss = viewModel::clearSearchNotice,
+                        )
+                    }
+
                     PaperComposer(
                         value = state.input,
                         onValueChange = viewModel::updateInput,
                         isStreaming = state.isStreaming,
                         hasHistory = messages.isNotEmpty(),
+                        searchMode = state.searchMode,
+                        searchProvider = state.settings.searchKind,
+                        searchCount = state.settings.searchCount,
+                        bochaConfigured = state.settings.bochaApiKey.isNotBlank(),
+                        onCycleSearchMode = viewModel::cycleSearchMode,
+                        onSelectProvider = viewModel::setSearchProvider,
+                        onSelectCount = viewModel::setSearchCount,
                         onSend = {
                             viewModel.send()
                             focusRequester.requestFocus()
@@ -382,5 +398,29 @@ private fun ErrorBanner(message: String, onDismiss: () -> Unit) {
                 modifier = Modifier.size(15.dp),
             )
         }
+    }
+}
+
+@Composable
+private fun SearchNotice(message: String, onDismiss: () -> Unit) {
+    val colors = PaperTheme.colors
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 2.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = message,
+            style = MaterialTheme.typography.bodySmall,
+            color = colors.inkTertiary,
+            modifier = Modifier.weight(1f),
+        )
+        PaperTextButton(
+            text = "知道了",
+            onClick = onDismiss,
+            color = colors.inkTertiary,
+            style = MaterialTheme.typography.labelMedium,
+        )
     }
 }

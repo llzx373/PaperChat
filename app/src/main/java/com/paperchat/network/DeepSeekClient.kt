@@ -9,14 +9,18 @@ import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
-import kotlinx.serialization.json.addJsonObject
+import kotlinx.serialization.json.putJsonObject
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -24,14 +28,29 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 
-data class ChatTurn(
-    val role: String,
-    val content: String,
+data class ToolCall(
+    val id: String,
+    val name: String,
+    val arguments: String,
 )
+
+data class ToolDefinition(
+    val name: String,
+    val description: String,
+    val parameters: JsonObject,
+)
+
+sealed interface ChatApiMessage {
+    data class Text(val role: String, val content: String) : ChatApiMessage
+    data class Assistant(val content: String?, val toolCalls: List<ToolCall>) : ChatApiMessage
+    data class Tool(val toolCallId: String, val name: String, val content: String) : ChatApiMessage
+}
 
 sealed interface ChatStreamEvent {
     data class Delta(val text: String) : ChatStreamEvent
     data class Reasoning(val text: String) : ChatStreamEvent
+    data class ToolCallsReady(val calls: List<ToolCall>) : ChatStreamEvent
+    data class Completed(val finishReason: String?) : ChatStreamEvent
     data class Failed(val message: String) : ChatStreamEvent
 }
 
@@ -52,7 +71,8 @@ class DeepSeekClient(
         apiKey: String,
         baseUrl: String,
         model: String,
-        turns: List<ChatTurn>,
+        messages: List<ChatApiMessage>,
+        tools: List<ToolDefinition> = emptyList(),
     ): Flow<ChatStreamEvent> = callbackFlow {
         val endpoint = baseUrl.trimEnd('/') + "/chat/completions"
 
@@ -62,10 +82,19 @@ class DeepSeekClient(
             put("temperature", 0.7)
             put("max_tokens", 4096)
             putJsonArray("messages") {
-                turns.forEach { turn ->
-                    addJsonObject {
-                        put("role", turn.role)
-                        put("content", turn.content)
+                messages.forEach { message -> add(message.toJson()) }
+            }
+            if (tools.isNotEmpty()) {
+                putJsonArray("tools") {
+                    tools.forEach { tool ->
+                        addJsonObject {
+                            put("type", "function")
+                            putJsonObject("function") {
+                                put("name", tool.name)
+                                put("description", tool.description)
+                                put("parameters", tool.parameters)
+                            }
+                        }
                     }
                 }
             }
@@ -76,7 +105,7 @@ class DeepSeekClient(
             .header("Authorization", "Bearer $apiKey")
             .header("Content-Type", "application/json")
             .header("Accept", "text/event-stream")
-            .header("User-Agent", "PaperChat/0.1 Android")
+            .header("User-Agent", "PaperChat/0.2 Android")
             .post(payload.toString().toRequestBody(JSON_MEDIA_TYPE))
             .build()
 
@@ -93,6 +122,9 @@ class DeepSeekClient(
                     }
 
                     val source = response.body.source()
+                    val pendingCalls = sortedMapOf<Int, PendingToolCall>()
+                    var finishReason: String? = null
+
                     while (isActive) {
                         val line = source.readUtf8Line() ?: break
                         if (line.isBlank() || !line.startsWith("data:")) continue
@@ -100,25 +132,61 @@ class DeepSeekClient(
                         if (data == "[DONE]") break
                         if (data.isEmpty()) continue
 
-                        val delta = runCatching {
+                        val choice = runCatching {
                             json.parseToJsonElement(data)
                                 .jsonObject["choices"]
                                 ?.jsonArray
                                 ?.firstOrNull()
                                 ?.jsonObject
-                                ?.get("delta")
-                                ?.jsonObject
                         }.getOrNull() ?: continue
 
-                        val content = delta["content"]?.jsonPrimitive?.contentOrNull
+                        val delta = choice["delta"]?.jsonObject
+                        val content = delta?.get("content")?.jsonPrimitive?.contentOrNull
                         if (!content.isNullOrEmpty()) {
                             trySend(ChatStreamEvent.Delta(content))
                         }
-                        val reasoning = delta["reasoning_content"]?.jsonPrimitive?.contentOrNull
+
+                        val reasoning = delta?.get("reasoning_content")?.jsonPrimitive?.contentOrNull
                         if (!reasoning.isNullOrEmpty()) {
                             trySend(ChatStreamEvent.Reasoning(reasoning))
                         }
+
+                        delta?.get("tool_calls")?.jsonArray?.forEach { element ->
+                            val item = runCatching { element.jsonObject }.getOrNull() ?: return@forEach
+                            val index = item["index"]?.jsonPrimitive?.intOrNull ?: pendingCalls.size
+                            val pending = pendingCalls.getOrPut(index) { PendingToolCall() }
+
+                            item["id"]?.jsonPrimitive?.contentOrNull
+                                ?.takeIf { it.isNotBlank() }
+                                ?.let { pending.id = it }
+
+                            item["function"]?.jsonObject?.let { function ->
+                                function["name"]?.jsonPrimitive?.contentOrNull
+                                    ?.takeIf { it.isNotBlank() }
+                                    ?.let { pending.name = it }
+                                function["arguments"]?.jsonPrimitive?.contentOrNull
+                                    ?.let { pending.arguments.append(it) }
+                            }
+                        }
+
+                        choice["finish_reason"]?.jsonPrimitive?.contentOrNull
+                            ?.takeIf { it != "null" }
+                            ?.let { finishReason = it }
                     }
+
+                    val calls = pendingCalls.values
+                        .filter { it.name.isNotBlank() }
+                        .mapIndexed { index, pending ->
+                            ToolCall(
+                                id = pending.id.ifBlank { "call_$index" },
+                                name = pending.name,
+                                arguments = pending.arguments.toString(),
+                            )
+                        }
+                    if (calls.isNotEmpty()) {
+                        trySend(ChatStreamEvent.ToolCallsReady(calls))
+                    }
+                    trySend(ChatStreamEvent.Completed(finishReason))
                     close()
                 }
             } catch (error: IOException) {
@@ -139,6 +207,47 @@ class DeepSeekClient(
             reader.cancel()
         }
     }.buffer(Channel.UNLIMITED)
+
+    private fun ChatApiMessage.toJson(): JsonObject = when (this) {
+        is ChatApiMessage.Text -> buildJsonObject {
+            put("role", role)
+            put("content", content)
+        }
+
+        is ChatApiMessage.Assistant -> buildJsonObject {
+            put("role", "assistant")
+            if (content.isNullOrBlank()) {
+                put("content", JsonNull)
+            } else {
+                put("content", content)
+            }
+            putJsonArray("tool_calls") {
+                toolCalls.forEach { call ->
+                    addJsonObject {
+                        put("id", call.id)
+                        put("type", "function")
+                        putJsonObject("function") {
+                            put("name", call.name)
+                            put("arguments", call.arguments)
+                        }
+                    }
+                }
+            }
+        }
+
+        is ChatApiMessage.Tool -> buildJsonObject {
+            put("role", "tool")
+            put("tool_call_id", toolCallId)
+            put("name", name)
+            put("content", content)
+        }
+    }
+
+    private class PendingToolCall(
+        var id: String = "",
+        var name: String = "",
+        val arguments: StringBuilder = StringBuilder(),
+    )
 
     private fun readableError(code: Int, body: String): String {
         val detail = runCatching {

@@ -24,6 +24,27 @@ interface ChatDao {
     @Query("SELECT * FROM conversations ORDER BY updatedAt DESC LIMIT 1")
     suspend fun latestConversation(): ConversationEntity?
 
+    @Query("SELECT * FROM conversations WHERE id = :id LIMIT 1")
+    suspend fun getConversation(id: String): ConversationEntity?
+
+    @Query("UPDATE conversations SET searchMode = :mode WHERE id = :id")
+    suspend fun updateSearchMode(id: String, mode: String)
+
+    @Query(
+        "SELECT c.* FROM citations c INNER JOIN messages m ON c.messageId = m.id " +
+            "WHERE m.conversationId = :conversationId ORDER BY c.idx ASC",
+    )
+    fun observeCitations(conversationId: String): Flow<List<CitationEntity>>
+
+    @Query("DELETE FROM citations WHERE messageId = :messageId")
+    suspend fun deleteCitations(messageId: String)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertCitations(citations: List<CitationEntity>)
+
+    @Query("UPDATE messages SET status = :status WHERE status = 'streaming'")
+    suspend fun updateStreamingStatus(status: String)
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertConversation(conversation: ConversationEntity)
 

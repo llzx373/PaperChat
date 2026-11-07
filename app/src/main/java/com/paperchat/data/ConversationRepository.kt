@@ -8,17 +8,23 @@ class ConversationRepository(private val dao: ChatDao) {
 
     fun observeMessages(conversationId: String) = dao.observeMessages(conversationId)
 
+    fun observeCitations(conversationId: String) = dao.observeCitations(conversationId)
+
     suspend fun latestConversation() = dao.latestConversation()
 
     suspend fun getMessages(conversationId: String) = dao.getMessages(conversationId)
 
-    suspend fun createConversation(title: String = "新纸"): ConversationEntity {
+    suspend fun createConversation(
+        title: String = "新纸",
+        searchMode: String = SearchMode.AUTO,
+    ): ConversationEntity {
         val now = System.currentTimeMillis()
         val conversation = ConversationEntity(
             id = UUID.randomUUID().toString(),
             title = title,
             createdAt = now,
             updatedAt = now,
+            searchMode = searchMode,
         )
         dao.insertConversation(conversation)
         return conversation
@@ -75,6 +81,19 @@ class ConversationRepository(private val dao: ChatDao) {
 
     suspend fun renameConversation(conversationId: String, title: String) {
         dao.renameConversation(conversationId, title, System.currentTimeMillis())
+    }
+
+    suspend fun updateSearchMode(conversationId: String, mode: String) {
+        dao.updateSearchMode(conversationId, mode)
+    }
+
+    suspend fun replaceCitations(messageId: String, citations: List<CitationEntity>) {
+        dao.deleteCitations(messageId)
+        if (citations.isNotEmpty()) dao.insertCitations(citations)
+    }
+
+    suspend fun stopStaleStreams() {
+        dao.updateStreamingStatus(MessageStatus.STOPPED)
     }
 
     suspend fun deleteMessage(messageId: String) {

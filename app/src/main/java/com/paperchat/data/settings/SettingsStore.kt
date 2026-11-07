@@ -1,6 +1,8 @@
 package com.paperchat.data.settings
 
 import android.content.Context
+import com.paperchat.data.SearchMode
+import com.paperchat.network.search.SearchKind
 
 class SettingsStore(context: Context) {
     private val prefs = context.getSharedPreferences("paperchat_settings", Context.MODE_PRIVATE)
@@ -20,23 +22,71 @@ class SettingsStore(context: Context) {
             if (value.isBlank()) secrets.remove(KEY_API_KEY) else secrets.put(KEY_API_KEY, value)
         }
 
+    var bochaApiKey: String
+        get() = secrets.get(KEY_BOCHA_API_KEY) ?: ""
+        set(value) {
+            if (value.isBlank()) secrets.remove(KEY_BOCHA_API_KEY) else secrets.put(KEY_BOCHA_API_KEY, value)
+        }
+
+    var searchProvider: String
+        get() = prefs.getString(KEY_SEARCH_PROVIDER, SearchKind.DEEPSEEK.id) ?: SearchKind.DEEPSEEK.id
+        set(value) = prefs.edit().putString(KEY_SEARCH_PROVIDER, value).apply()
+
+    var searchCount: Int
+        get() = prefs.getInt(KEY_SEARCH_COUNT, DEFAULT_SEARCH_COUNT).coerceIn(3, 10)
+        set(value) = prefs.edit().putInt(KEY_SEARCH_COUNT, value.coerceIn(3, 10)).apply()
+
+    var searchFetch: Boolean
+        get() = prefs.getBoolean(KEY_SEARCH_FETCH, true)
+        set(value) = prefs.edit().putBoolean(KEY_SEARCH_FETCH, value).apply()
+
+    var searchDefaultMode: String
+        get() = prefs.getString(KEY_SEARCH_MODE, SearchMode.AUTO) ?: SearchMode.AUTO
+        set(value) = prefs.edit().putString(KEY_SEARCH_MODE, value).apply()
+
     fun save(apiKey: String, model: String, baseUrl: String) {
         this.apiKey = apiKey.trim()
         this.model = model.trim().ifBlank { DEFAULT_MODEL }
         this.baseUrl = baseUrl.trim().trimEnd('/').ifBlank { DEFAULT_BASE_URL }
     }
 
-    fun ensureDebugKey(debugKey: String) {
-        if (debugKey.isNotBlank() && apiKey.isBlank()) {
-            secrets.put(KEY_API_KEY, debugKey)
+    fun saveSearch(
+        provider: String,
+        count: Int,
+        fetchContent: Boolean,
+        defaultMode: String,
+        bochaKey: String,
+    ) {
+        this.searchProvider = SearchKind.fromId(provider).id
+        this.searchCount = count
+        this.searchFetch = fetchContent
+        this.searchDefaultMode = when (defaultMode) {
+            SearchMode.FORCE, SearchMode.OFF -> defaultMode
+            else -> SearchMode.AUTO
+        }
+        this.bochaApiKey = bochaKey.trim()
+    }
+
+    fun ensureDebugKeys(deepSeekKey: String, bochaKey: String) {
+        if (deepSeekKey.isNotBlank() && apiKey.isBlank()) {
+            secrets.put(KEY_API_KEY, deepSeekKey)
+        }
+        if (bochaKey.isNotBlank() && bochaApiKey.isBlank()) {
+            secrets.put(KEY_BOCHA_API_KEY, bochaKey)
         }
     }
 
     companion object {
         const val DEFAULT_MODEL = "deepseek-flash"
         const val DEFAULT_BASE_URL = "https://api.deepseek.com"
+        const val DEFAULT_SEARCH_COUNT = 5
         private const val KEY_MODEL = "model"
         private const val KEY_BASE_URL = "base_url"
         private const val KEY_API_KEY = "deepseek_api_key"
+        private const val KEY_BOCHA_API_KEY = "bocha_api_key"
+        private const val KEY_SEARCH_PROVIDER = "search_provider"
+        private const val KEY_SEARCH_COUNT = "search_count"
+        private const val KEY_SEARCH_FETCH = "search_fetch"
+        private const val KEY_SEARCH_MODE = "search_default_mode"
     }
 }

@@ -7,28 +7,48 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.paperchat.AppContainer
 import com.paperchat.BuildConfig
+import com.paperchat.data.CitationEntity
 import com.paperchat.data.ConversationRepository
 import com.paperchat.data.MessageEntity
 import com.paperchat.data.MessageRole
 import com.paperchat.data.MessageStatus
+import com.paperchat.data.SearchMode
 import com.paperchat.data.settings.SettingsStore
+import com.paperchat.network.ChatApiMessage
 import com.paperchat.network.ChatStreamEvent
-import com.paperchat.network.ChatTurn
 import com.paperchat.network.DeepSeekClient
+import com.paperchat.network.ToolCall
+import com.paperchat.network.search.IndexedResult
+import com.paperchat.network.search.SearchConfig
+import com.paperchat.network.search.SearchContext
+import com.paperchat.network.search.SearchKind
+import com.paperchat.network.search.SearchOutcome
+import com.paperchat.network.search.SearchService
+import com.paperchat.network.search.WEB_SEARCH_TOOL
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import java.util.UUID
 
 class ChatViewModel(
     private val repository: ConversationRepository,
     private val settingsStore: SettingsStore,
     private val client: DeepSeekClient,
+    private val searchService: SearchService,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(ChatUiState())
@@ -36,26 +56,36 @@ class ChatViewModel(
 
     private var currentConversationId: String? = null
     private var messagesJob: Job? = null
+    private var citationsJob: Job? = null
     private var streamJob: Job? = null
 
-    init {
-        loadSettings()
-        observeConversations()
+    private val json = Json {
+        ignoreUnknownKeys = true
+        isLenient = true
     }
 
-    private fun loadSettings() {
+    init {
         viewModelScope.launch {
-            val loaded = withContext(Dispatchers.IO) {
-                settingsStore.ensureDebugKey(BuildConfig.DEEPSEEK_API_KEY)
-                ChatSettings(
-                    apiKey = settingsStore.apiKey,
-                    model = settingsStore.model,
-                    baseUrl = settingsStore.baseUrl,
-                )
+            val settings = withContext(Dispatchers.IO) {
+                settingsStore.ensureDebugKeys(BuildConfig.DEEPSEEK_API_KEY, BuildConfig.BOCHA_API_KEY)
+                repository.stopStaleStreams()
+                readSettings()
             }
-            _state.update { it.copy(settings = loaded) }
+            _state.update { it.copy(settings = settings) }
+            observeConversations()
         }
     }
+
+    private fun readSettings(): ChatSettings = ChatSettings(
+        apiKey = settingsStore.apiKey,
+        model = settingsStore.model,
+        baseUrl = settingsStore.baseUrl,
+        bochaApiKey = settingsStore.bochaApiKey,
+        searchProvider = settingsStore.searchProvider,
+        searchCount = settingsStore.searchCount,
+        fetchContent = settingsStore.searchFetch,
+        defaultSearchMode = settingsStore.searchDefaultMode,
+    )
 
     private fun observeConversations() {
         viewModelScope.launch {
@@ -64,11 +94,17 @@ class ChatViewModel(
 
                 val current = currentConversationId
                 if (current == null || conversations.none { it.id == current }) {
-                    val target = conversations.firstOrNull() ?: repository.createConversation()
+                    val target = conversations.firstOrNull()
+                        ?: repository.createConversation(searchMode = _state.value.settings.defaultSearchMode)
                     selectConversation(target.id)
                 } else {
-                    val title = conversations.first { it.id == current }.title
-                    _state.update { it.copy(title = title) }
+                    val conversation = conversations.first { it.id == current }
+                    _state.update {
+                        it.copy(
+                            title = conversation.title,
+                            searchMode = conversation.searchMode,
+                        )
+                    }
                 }
             }
         }
@@ -77,54 +113,71 @@ class ChatViewModel(
     fun selectConversation(conversationId: String) {
         if (currentConversationId == conversationId) return
         currentConversationId = conversationId
+
         messagesJob?.cancel()
+        citationsJob?.cancel()
+
+        val conversation = _state.value.conversations.firstOrNull { it.id == conversationId }
+        _state.update {
+            it.copy(
+                conversationId = conversationId,
+                title = conversation?.title ?: "新纸",
+                searchMode = conversation?.searchMode ?: SearchMode.AUTO,
+                messages = emptyList(),
+                citations = emptyMap(),
+                error = null,
+                searchNotice = null,
+            )
+        }
+
         messagesJob = viewModelScope.launch {
             repository.observeMessages(conversationId).collect { messages ->
-                val title = _state.value.conversations
-                    .firstOrNull { it.id == conversationId }
-                    ?.title
-                    ?: "新纸"
-                _state.update {
-                    it.copy(
-                        conversationId = conversationId,
-                        messages = messages,
-                        title = title,
-                    )
-                }
+                _state.update { it.copy(messages = messages) }
+            }
+        }
+
+        citationsJob = viewModelScope.launch {
+            repository.observeCitations(conversationId).collect { citations ->
+                _state.update { it.copy(citations = citations.groupBy { citation -> citation.messageId }) }
             }
         }
     }
 
     fun newConversation() {
         if (_state.value.messages.isEmpty()) {
-            _state.update { it.copy(input = "", error = null) }
+            _state.update { it.copy(input = "", error = null, searchNotice = null) }
             return
         }
         viewModelScope.launch {
-            val conversation = repository.createConversation()
+            val conversation = repository.createConversation(
+                searchMode = _state.value.settings.defaultSearchMode,
+            )
             selectConversation(conversation.id)
-            _state.update { it.copy(input = "", error = null) }
+            _state.update { it.copy(input = "", error = null, searchNotice = null) }
         }
     }
 
     fun deleteConversation(conversationId: String) {
         viewModelScope.launch {
-            repository.deleteConversation(conversationId)
             if (currentConversationId == conversationId) {
-                streamJob?.cancel()
-                currentConversationId = null
+                streamJob?.cancelAndJoin()
                 messagesJob?.cancel()
+                citationsJob?.cancel()
+                currentConversationId = null
                 _state.update {
                     it.copy(
                         conversationId = null,
                         messages = emptyList(),
+                        citations = emptyMap(),
                         title = "新纸",
                         isStreaming = false,
+                        isSearching = false,
                         streamingMessageId = null,
                         streamingContent = "",
                     )
                 }
             }
+            repository.deleteConversation(conversationId)
         }
     }
 
@@ -143,7 +196,16 @@ class ChatViewModel(
             return
         }
 
-        _state.update { it.copy(input = "", isStreaming = true, error = null) }
+        _state.update {
+            it.copy(
+                input = "",
+                isStreaming = true,
+                isSearching = false,
+                error = null,
+                searchNotice = null,
+                streamingContent = "",
+            )
+        }
 
         viewModelScope.launch {
             try {
@@ -167,11 +229,18 @@ class ChatViewModel(
                     )
                 }
 
-                startStream(conversationId, assistant.id, history)
+                startStream(
+                    assistantId = assistant.id,
+                    history = history,
+                    settings = snapshot.settings,
+                    mode = snapshot.searchMode,
+                    userQuestion = text,
+                )
             } catch (error: Exception) {
                 _state.update {
                     it.copy(
                         isStreaming = false,
+                        isSearching = false,
                         error = error.message ?: "发送失败",
                     )
                 }
@@ -180,38 +249,90 @@ class ChatViewModel(
     }
 
     private fun startStream(
-        conversationId: String,
         assistantId: String,
         history: List<MessageEntity>,
+        settings: ChatSettings,
+        mode: String,
+        userQuestion: String,
     ) {
         streamJob?.cancel()
         streamJob = viewModelScope.launch {
             val content = StringBuilder()
             val reasoning = StringBuilder()
+            val searchContext = SearchContext()
+            val apiMessages = buildApiMessages(history, mode)
             var failure: String? = null
+            var searchFailed = false
+            var toolRounds = 0
 
             try {
-                val settings = _state.value.settings
-                client.streamChat(
-                    apiKey = settings.apiKey,
-                    baseUrl = settings.baseUrl,
-                    model = settings.model,
-                    turns = buildTurns(history),
-                ).collect { event ->
-                    when (event) {
-                        is ChatStreamEvent.Delta -> {
-                            content.append(event.text)
-                            _state.update { it.copy(streamingContent = content.toString()) }
-                        }
+                if (mode == SearchMode.FORCE) {
+                    _state.update { it.copy(isSearching = true) }
+                    val forced = runForcedSearch(userQuestion, settings, searchContext)
+                    _state.update { it.copy(isSearching = false) }
+                    if (forced.failed) searchFailed = true
+                    apiMessages[0] = ChatApiMessage.Text(
+                        role = "system",
+                        content = forcedSystemPrompt(forced.resultsText),
+                    )
+                }
 
-                        is ChatStreamEvent.Reasoning -> {
-                            reasoning.append(event.text)
-                        }
+                while (true) {
+                    val allowTools = mode == SearchMode.AUTO && toolRounds < MAX_TOOL_ROUNDS
+                    val tools = if (allowTools) listOf(WEB_SEARCH_TOOL) else emptyList()
 
-                        is ChatStreamEvent.Failed -> {
-                            failure = event.message
+                    val roundContent = StringBuilder()
+                    var calls: List<ToolCall> = emptyList()
+                    var roundFailure: String? = null
+
+                    client.streamChat(
+                        apiKey = settings.apiKey,
+                        baseUrl = settings.baseUrl,
+                        model = settings.model,
+                        messages = apiMessages,
+                        tools = tools,
+                    ).collect { event ->
+                        when (event) {
+                            is ChatStreamEvent.Delta -> {
+                                content.append(event.text)
+                                roundContent.append(event.text)
+                                _state.update { it.copy(streamingContent = content.toString()) }
+                            }
+
+                            is ChatStreamEvent.Reasoning -> {
+                                reasoning.append(event.text)
+                            }
+
+                            is ChatStreamEvent.ToolCallsReady -> {
+                                calls = event.calls
+                            }
+
+                            is ChatStreamEvent.Failed -> {
+                                roundFailure = event.message
+                            }
+
+                            is ChatStreamEvent.Completed -> Unit
                         }
                     }
+
+                    if (roundFailure != null) {
+                        failure = roundFailure
+                        break
+                    }
+                    if (calls.isEmpty()) break
+
+                    apiMessages += ChatApiMessage.Assistant(
+                        content = roundContent.toString().ifBlank { null },
+                        toolCalls = calls,
+                    )
+
+                    _state.update { it.copy(isSearching = true) }
+                    val execution = executeToolCalls(calls, userQuestion, settings, searchContext)
+                    _state.update { it.copy(isSearching = false) }
+
+                    if (execution.searchFailed) searchFailed = true
+                    apiMessages += execution.messages
+                    toolRounds++
                 }
 
                 if (failure == null && content.isEmpty()) {
@@ -225,6 +346,10 @@ class ChatViewModel(
                 }
 
                 withContext(NonCancellable) {
+                    repository.replaceCitations(
+                        assistantId,
+                        buildCitations(assistantId, searchContext.cited(content.toString())),
+                    )
                     repository.updateAssistant(
                         messageId = assistantId,
                         content = content.toString(),
@@ -237,8 +362,17 @@ class ChatViewModel(
                 if (failure != null) {
                     _state.update { it.copy(error = failure) }
                 }
+                if (searchFailed) {
+                    _state.update {
+                        it.copy(searchNotice = "搜索暂时不可用，已基于已有知识回答")
+                    }
+                }
             } catch (cancel: CancellationException) {
                 withContext(NonCancellable) {
+                    repository.replaceCitations(
+                        assistantId,
+                        buildCitations(assistantId, searchContext.cited(content.toString())),
+                    )
                     repository.updateAssistant(
                         messageId = assistantId,
                         content = content.toString(),
@@ -249,6 +383,10 @@ class ChatViewModel(
                 throw cancel
             } catch (error: Exception) {
                 withContext(NonCancellable) {
+                    repository.replaceCitations(
+                        assistantId,
+                        buildCitations(assistantId, searchContext.cited(content.toString())),
+                    )
                     repository.updateAssistant(
                         messageId = assistantId,
                         content = content.toString(),
@@ -262,6 +400,7 @@ class ChatViewModel(
                 _state.update {
                     it.copy(
                         isStreaming = false,
+                        isSearching = false,
                         streamingMessageId = null,
                         streamingContent = "",
                     )
@@ -270,13 +409,123 @@ class ChatViewModel(
         }
     }
 
+    private suspend fun executeToolCalls(
+        calls: List<ToolCall>,
+        userQuestion: String,
+        settings: ChatSettings,
+        context: SearchContext,
+    ): ToolExecution {
+        val searchCalls = calls
+            .filter { it.name == WEB_SEARCH_NAME }
+            .take(MAX_QUERIES_PER_ROUND)
+
+        if (searchCalls.isEmpty()) {
+            return ToolExecution(
+                messages = calls.map {
+                    ChatApiMessage.Tool(it.id, it.name, "不支持的工具：${it.name}")
+                },
+                searchFailed = false,
+            )
+        }
+
+        val config = SearchConfig(
+            kind = settings.searchKind,
+            deepSeekApiKey = settings.apiKey,
+            deepSeekBaseUrl = settings.baseUrl,
+            bochaApiKey = settings.bochaApiKey,
+            count = settings.searchCount,
+            fetchContent = settings.fetchContent,
+        )
+
+        val queries = searchCalls.map { call ->
+            extractQuery(call.arguments) ?: userQuestion.take(120)
+        }
+
+        val outcomes = coroutineScope {
+            queries.map { query ->
+                async { searchService.search(config, query, userQuestion) }
+            }.awaitAll()
+        }
+
+        var anySuccess = false
+        val perCall = searchCalls.indices.map { index ->
+            when (val outcome = outcomes[index]) {
+                is SearchOutcome.Success -> {
+                    anySuccess = true
+                    context.register(outcome.results)
+                }
+
+                is SearchOutcome.Failed -> emptyList()
+            }
+        }
+
+        val newEntries = perCall.flatten()
+        if (newEntries.isNotEmpty()) {
+            val fetched = searchService.fetchTop(config, newEntries.map { it.result })
+            if (fetched.isNotEmpty()) context.applyContent(fetched)
+        }
+
+        val maxChars = if (settings.fetchContent) 12_000 else 6_000
+        val bodiesByCallId = searchCalls.indices.associate { index ->
+            val call = searchCalls[index]
+            val body = when (val outcome = outcomes[index]) {
+                is SearchOutcome.Failed -> "search_unavailable: ${outcome.message}"
+                is SearchOutcome.Success -> context.format(perCall[index], maxChars)
+            }
+            call.id to body
+        }
+        val executedIds = searchCalls.map { it.id }.toSet()
+
+        val messages = calls.map { call ->
+            val fallback = when {
+                call.name == WEB_SEARCH_NAME && call.id !in executedIds ->
+                    "本轮搜索次数已达上限，请基于已有结果回答。"
+
+                else -> "不支持的工具：${call.name}"
+            }
+            ChatApiMessage.Tool(
+                toolCallId = call.id,
+                name = call.name,
+                content = bodiesByCallId[call.id] ?: fallback,
+            )
+        }
+
+        return ToolExecution(messages, !anySuccess)
+    }
+
+    private fun extractQuery(arguments: String): String? = runCatching {
+        json.parseToJsonElement(arguments)
+            .jsonObject["query"]
+            ?.jsonPrimitive
+            ?.contentOrNull
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+    }.getOrNull()
+
+    private fun buildCitations(
+        messageId: String,
+        cited: List<IndexedResult>,
+    ): List<CitationEntity> = cited.map { (index, result) ->
+        CitationEntity(
+            id = UUID.randomUUID().toString(),
+            messageId = messageId,
+            idx = index,
+            title = result.title.ifBlank { result.url },
+            url = result.url,
+            domain = result.domain.ifBlank { null },
+            snippet = result.excerpt.take(320).ifBlank { null },
+            provider = result.provider.id,
+        )
+    }
+
     fun stop() {
         streamJob?.cancel()
     }
 
     fun regenerate(assistantId: String) {
-        if (_state.value.isStreaming) return
-        val conversationId = _state.value.conversationId ?: return
+        val snapshot = _state.value
+        if (snapshot.isStreaming) return
+        val conversationId = snapshot.conversationId ?: return
 
         viewModelScope.launch {
             val allMessages = repository.getMessages(conversationId)
@@ -284,6 +533,10 @@ class ChatViewModel(
             if (index <= 0) return@launch
 
             val history = allMessages.subList(0, index)
+            val userQuestion = history.lastOrNull { it.role == MessageRole.USER }
+                ?.content
+                .orEmpty()
+
             repository.deleteMessage(assistantId)
             val assistant = repository.addAssistantPlaceholder(conversationId)
 
@@ -292,32 +545,100 @@ class ChatViewModel(
                     streamingMessageId = assistant.id,
                     streamingContent = "",
                     isStreaming = true,
+                    isSearching = false,
                     error = null,
+                    searchNotice = null,
                 )
             }
-            startStream(conversationId, assistant.id, history)
+            startStream(
+                assistantId = assistant.id,
+                history = history,
+                settings = snapshot.settings,
+                mode = snapshot.searchMode,
+                userQuestion = userQuestion,
+            )
         }
     }
 
-    fun saveSettings(apiKey: String, model: String, baseUrl: String) {
-        val normalizedModel = model.trim().ifBlank { SettingsStore.DEFAULT_MODEL }
-        val normalizedBaseUrl = baseUrl.trim().trimEnd('/')
-            .ifBlank { SettingsStore.DEFAULT_BASE_URL }
+    fun cycleSearchMode() {
+        setSearchMode(SearchMode.next(_state.value.searchMode))
+    }
+
+    fun setSearchMode(mode: String) {
+        val normalized = when (mode) {
+            SearchMode.FORCE, SearchMode.OFF -> mode
+            else -> SearchMode.AUTO
+        }
+        _state.update { it.copy(searchMode = normalized) }
+        val conversationId = currentConversationId ?: return
+        viewModelScope.launch {
+            repository.updateSearchMode(conversationId, normalized)
+        }
+    }
+
+    fun setSearchProvider(kind: SearchKind) {
+        val settings = _state.value.settings
+        if (kind == SearchKind.BOCHA && settings.bochaApiKey.isBlank()) {
+            _state.update { it.copy(error = "请先在设置中填写 Bocha API Key") }
+            return
+        }
+        updateSearchPreferences(settings.copy(searchProvider = kind.id))
+    }
+
+    fun setSearchCount(count: Int) {
+        updateSearchPreferences(
+            _state.value.settings.copy(searchCount = count.coerceIn(3, 10)),
+        )
+    }
+
+    private fun updateSearchPreferences(updated: ChatSettings) {
+        _state.update { it.copy(settings = updated) }
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                settingsStore.saveSearch(
+                    provider = updated.searchProvider,
+                    count = updated.searchCount,
+                    fetchContent = updated.fetchContent,
+                    defaultMode = updated.defaultSearchMode,
+                    bochaKey = updated.bochaApiKey,
+                )
+            }
+        }
+    }
+
+    fun saveSettings(updated: ChatSettings) {
+        val normalized = updated.copy(
+            apiKey = updated.apiKey.trim(),
+            model = updated.model.trim().ifBlank { SettingsStore.DEFAULT_MODEL },
+            baseUrl = updated.baseUrl.trim().trimEnd('/').ifBlank { SettingsStore.DEFAULT_BASE_URL },
+            bochaApiKey = updated.bochaApiKey.trim(),
+            searchProvider = if (
+                SearchKind.fromId(updated.searchProvider) == SearchKind.BOCHA &&
+                updated.bochaApiKey.isBlank()
+            ) {
+                SearchKind.DEEPSEEK.id
+            } else {
+                SearchKind.fromId(updated.searchProvider).id
+            },
+            searchCount = updated.searchCount.coerceIn(3, 10),
+            defaultSearchMode = when (updated.defaultSearchMode) {
+                SearchMode.FORCE, SearchMode.OFF -> updated.defaultSearchMode
+                else -> SearchMode.AUTO
+            },
+        )
 
         viewModelScope.launch {
             withContext(Dispatchers.IO) {
-                settingsStore.save(apiKey, normalizedModel, normalizedBaseUrl)
-            }
-            _state.update {
-                it.copy(
-                    settings = ChatSettings(
-                        apiKey = apiKey.trim(),
-                        model = normalizedModel,
-                        baseUrl = normalizedBaseUrl,
-                    ),
-                    error = null,
+                settingsStore.save(normalized.apiKey, normalized.model, normalized.baseUrl)
+                settingsStore.saveSearch(
+                    provider = normalized.searchProvider,
+                    count = normalized.searchCount,
+                    fetchContent = normalized.fetchContent,
+                    defaultMode = normalized.defaultSearchMode,
+                    bochaKey = normalized.bochaApiKey,
                 )
             }
+            _state.update { it.copy(settings = normalized, error = null) }
         }
     }
 
@@ -325,23 +646,102 @@ class ChatViewModel(
         _state.update { it.copy(error = null) }
     }
 
-    private fun buildTurns(history: List<MessageEntity>): List<ChatTurn> {
-        val recent = history
+    fun clearSearchNotice() {
+        _state.update { it.copy(searchNotice = null) }
+    }
+
+    private fun buildApiMessages(
+        history: List<MessageEntity>,
+        mode: String,
+    ): MutableList<ChatApiMessage> {
+        val turns = history
             .filter {
                 (it.role == MessageRole.USER || it.role == MessageRole.ASSISTANT) &&
                     it.content.isNotBlank()
             }
             .takeLast(30)
-            .map { ChatTurn(role = it.role, content = it.content) }
 
-        return listOf(ChatTurn(role = "system", content = SYSTEM_PROMPT)) + recent
+        return mutableListOf<ChatApiMessage>().apply {
+            add(ChatApiMessage.Text("system", systemPrompt(mode)))
+            turns.forEach { add(ChatApiMessage.Text(it.role, it.content)) }
+        }
     }
 
+    private fun systemPrompt(mode: String): String = buildString {
+        append("你是 PaperChat 中的 AI 助手，运行在用户的手机上。")
+        append("请用简洁、结构化的 Markdown 回答，代码块标注语言。")
+        append("不要编造事实；不确定时直接说明。回答语言与用户一致。")
+        when (mode) {
+            SearchMode.AUTO -> append("当问题需要最新或可核查的信息时，先调用 web_search 工具检索。")
+            SearchMode.FORCE -> append("本次回答已自动检索网页。")
+            else -> Unit
+        }
+        if (mode != SearchMode.OFF) {
+            append("如果提供了搜索结果，必须基于这些结果回答，并在句末用 [1]、[2] 这样的编号标注引用。")
+            append("不要编造来源；没有依据时明确说明。")
+        }
+    }
+
+    private fun forcedSystemPrompt(resultsText: String): String = buildString {
+        append(systemPrompt(SearchMode.FORCE))
+        if (resultsText.isNotBlank()) {
+            append("\n\n以下是本次自动检索的网页结果，请优先使用并用 [n] 标注引用：\n")
+            append(resultsText)
+        } else {
+            append("\n\n本次搜索没有返回可用结果。请基于已有知识回答，并明确说明搜索不可用。")
+        }
+    }
+
+    private suspend fun runForcedSearch(
+        userQuestion: String,
+        settings: ChatSettings,
+        context: SearchContext,
+    ): ForcedSearchResult {
+        val config = SearchConfig(
+            kind = settings.searchKind,
+            deepSeekApiKey = settings.apiKey,
+            deepSeekBaseUrl = settings.baseUrl,
+            bochaApiKey = settings.bochaApiKey,
+            count = settings.searchCount,
+            fetchContent = settings.fetchContent,
+        )
+
+        return when (val outcome = searchService.search(config, userQuestion.take(120), userQuestion)) {
+            is SearchOutcome.Failed -> ForcedSearchResult(resultsText = "", failed = true)
+
+            is SearchOutcome.Success -> {
+                val entries = context.register(outcome.results)
+                if (entries.isNotEmpty()) {
+                    val fetched = searchService.fetchTop(config, entries.map { it.result })
+                    if (fetched.isNotEmpty()) context.applyContent(fetched)
+                }
+                val text = if (entries.isEmpty()) {
+                    ""
+                } else {
+                    context.format(
+                        entries = entries,
+                        maxChars = if (settings.fetchContent) 12_000 else 6_000,
+                    )
+                }
+                ForcedSearchResult(resultsText = text, failed = false)
+            }
+        }
+    }
+
+    private data class ToolExecution(
+        val messages: List<ChatApiMessage.Tool>,
+        val searchFailed: Boolean,
+    )
+
+    private data class ForcedSearchResult(
+        val resultsText: String,
+        val failed: Boolean,
+    )
+
     companion object {
-        private const val SYSTEM_PROMPT =
-            "你是 PaperChat 中的 AI 助手，运行在用户的手机上。" +
-                "请用简洁、结构化的 Markdown 回答，代码块标注语言。" +
-                "不要编造事实；不确定时直接说明。回答语言与用户一致。"
+        private const val WEB_SEARCH_NAME = "web_search"
+        private const val MAX_TOOL_ROUNDS = 3
+        private const val MAX_QUERIES_PER_ROUND = 2
 
         fun factory(container: AppContainer): ViewModelProvider.Factory = viewModelFactory {
             initializer {
@@ -349,6 +749,7 @@ class ChatViewModel(
                     repository = container.repository,
                     settingsStore = container.settingsStore,
                     client = container.deepSeekClient,
+                    searchService = container.searchService,
                 )
             }
         }
