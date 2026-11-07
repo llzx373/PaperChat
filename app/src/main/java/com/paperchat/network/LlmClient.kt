@@ -1,0 +1,50 @@
+package com.paperchat.network
+
+import kotlinx.coroutines.flow.Flow
+import kotlinx.serialization.json.JsonObject
+
+data class ToolCall(
+    val id: String,
+    val name: String,
+    val arguments: String,
+)
+
+data class ToolDefinition(
+    val name: String,
+    val description: String,
+    val parameters: JsonObject,
+)
+
+sealed interface ChatApiMessage {
+    data class Text(val role: String, val content: String) : ChatApiMessage
+    data class Assistant(
+        val content: String?,
+        val toolCalls: List<ToolCall>,
+        val reasoningItems: List<JsonObject> = emptyList(),
+    ) : ChatApiMessage
+
+    data class Tool(
+        val toolCallId: String,
+        val name: String,
+        val content: String,
+    ) : ChatApiMessage
+}
+
+sealed interface ChatStreamEvent {
+    data class Delta(val text: String) : ChatStreamEvent
+    data class Reasoning(val text: String) : ChatStreamEvent
+    data class ReasoningItem(val item: JsonObject) : ChatStreamEvent
+    data class ToolCallsReady(val calls: List<ToolCall>) : ChatStreamEvent
+    data class Completed(val finishReason: String?) : ChatStreamEvent
+    data class Failed(val message: String) : ChatStreamEvent
+}
+
+interface LlmClient {
+    fun streamChat(
+        apiKey: String,
+        baseUrl: String,
+        model: String,
+        messages: List<ChatApiMessage>,
+        tools: List<ToolDefinition> = emptyList(),
+    ): Flow<ChatStreamEvent>
+}

@@ -51,6 +51,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.paperchat.network.ProviderKind
 import com.paperchat.ui.motion.InkPageTransition
 import com.paperchat.ui.motion.PaperEase
 import com.paperchat.ui.motion.paperFade
@@ -131,6 +132,9 @@ fun ChatScreen(viewModel: ChatViewModel) {
 
                     PaperPage.Settings -> SettingsPage(
                         initial = state.settings,
+                        connectionTest = state.connectionTest,
+                        onTest = viewModel::testConnection,
+                        onClearConnectionTest = viewModel::clearConnectionTest,
                         onDismiss = { page = PaperPage.Chat },
                         onSave = { settings ->
                             viewModel.saveSettings(settings)
@@ -256,7 +260,8 @@ private fun ChatPage(
             item(key = "composer") {
                 Column {
                     AnimatedVisibility(
-                        visible = state.settings.apiKey.isBlank(),
+                        visible = state.settings.activeProvider.apiKey.isBlank() &&
+                            state.settings.activeProvider.providerKind != ProviderKind.OPENAI,
                         enter = fadeIn(tween(200, easing = PaperEase)),
                         exit = fadeOut(tween(160)),
                     ) {
@@ -364,7 +369,7 @@ private fun KeyPrompt(onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            text = "还没有配置 DeepSeek API Key · 去设置",
+            text = "还没有配置 API Key · 去设置",
             style = MaterialTheme.typography.bodySmall,
             color = colors.accent,
             modifier = Modifier.weight(1f),

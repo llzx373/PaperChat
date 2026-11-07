@@ -2,25 +2,66 @@ package com.paperchat.data.settings
 
 import android.content.Context
 import com.paperchat.data.SearchMode
+import com.paperchat.network.ProviderConfig
+import com.paperchat.network.ProviderKind
 import com.paperchat.network.search.SearchKind
 
 class SettingsStore(context: Context) {
     private val prefs = context.getSharedPreferences("paperchat_settings", Context.MODE_PRIVATE)
     private val secrets = SecretStore(context)
 
-    var model: String
-        get() = prefs.getString(KEY_MODEL, DEFAULT_MODEL) ?: DEFAULT_MODEL
-        set(value) = prefs.edit().putString(KEY_MODEL, value).apply()
+    fun loadProviders(): Map<String, ProviderConfig> = ProviderKind.entries.associate { kind ->
+        val defaults = ProviderConfig.defaultFor(kind)
+        val legacyKey = if (kind == ProviderKind.DEEPSEEK) secrets.get(KEY_LEGACY_API_KEY) else null
+        val apiKey = secrets.get(providerKeyAlias(kind.id)) ?: legacyKey.orEmpty()
 
-    var baseUrl: String
-        get() = prefs.getString(KEY_BASE_URL, DEFAULT_BASE_URL) ?: DEFAULT_BASE_URL
-        set(value) = prefs.edit().putString(KEY_BASE_URL, value).apply()
+        val model = prefs.getString(modelKey(kind.id), null)
+            ?: if (kind == ProviderKind.DEEPSEEK) {
+                prefs.getString(KEY_LEGACY_MODEL, defaults.model) ?: defaults.model
+            } else {
+                defaults.model
+            }
 
-    var apiKey: String
-        get() = secrets.get(KEY_API_KEY) ?: ""
-        set(value) {
-            if (value.isBlank()) secrets.remove(KEY_API_KEY) else secrets.put(KEY_API_KEY, value)
+        val baseUrl = prefs.getString(baseUrlKey(kind.id), null)
+            ?: if (kind == ProviderKind.DEEPSEEK) {
+                prefs.getString(KEY_LEGACY_BASE_URL, defaults.baseUrl) ?: defaults.baseUrl
+            } else {
+                defaults.baseUrl
+            }
+
+        kind.id to ProviderConfig(
+            kind = kind.id,
+            apiKey = apiKey,
+            model = model,
+            baseUrl = baseUrl,
+        )
+    }
+
+    fun activeProviderKind(): String =
+        prefs.getString(KEY_ACTIVE_PROVIDER, ProviderKind.DEEPSEEK.id) ?: ProviderKind.DEEPSEEK.id
+
+    fun saveProviders(activeKind: String, providers: Map<String, ProviderConfig>) {
+        val editor = prefs.edit()
+        editor.putString(KEY_ACTIVE_PROVIDER, ProviderKind.fromId(activeKind).id)
+
+        providers.forEach { (id, config) ->
+            val kind = ProviderKind.fromId(id)
+            editor.putString(modelKey(kind.id), config.model)
+            editor.putString(baseUrlKey(kind.id), config.baseUrl)
+            if (config.apiKey.isBlank()) {
+                secrets.remove(providerKeyAlias(kind.id))
+            } else {
+                secrets.put(providerKeyAlias(kind.id), config.apiKey)
+            }
+            if (kind == ProviderKind.DEEPSEEK) {
+                editor.remove(KEY_LEGACY_MODEL)
+                editor.remove(KEY_LEGACY_BASE_URL)
+                secrets.remove(KEY_LEGACY_API_KEY)
+            }
         }
+
+        editor.apply()
+    }
 
     var bochaApiKey: String
         get() = secrets.get(KEY_BOCHA_API_KEY) ?: ""
@@ -44,12 +85,6 @@ class SettingsStore(context: Context) {
         get() = prefs.getString(KEY_SEARCH_MODE, SearchMode.AUTO) ?: SearchMode.AUTO
         set(value) = prefs.edit().putString(KEY_SEARCH_MODE, value).apply()
 
-    fun save(apiKey: String, model: String, baseUrl: String) {
-        this.apiKey = apiKey.trim()
-        this.model = model.trim().ifBlank { DEFAULT_MODEL }
-        this.baseUrl = baseUrl.trim().trimEnd('/').ifBlank { DEFAULT_BASE_URL }
-    }
-
     fun saveSearch(
         provider: String,
         count: Int,
@@ -68,21 +103,29 @@ class SettingsStore(context: Context) {
     }
 
     fun ensureDebugKeys(deepSeekKey: String, bochaKey: String) {
-        if (deepSeekKey.isNotBlank() && apiKey.isBlank()) {
-            secrets.put(KEY_API_KEY, deepSeekKey)
+        val deepSeekAlias = providerKeyAlias(ProviderKind.DEEPSEEK.id)
+        if (
+            deepSeekKey.isNotBlank() &&
+            secrets.get(deepSeekAlias).isNullOrBlank() &&
+            secrets.get(KEY_LEGACY_API_KEY).isNullOrBlank()
+        ) {
+            secrets.put(deepSeekAlias, deepSeekKey)
         }
         if (bochaKey.isNotBlank() && bochaApiKey.isBlank()) {
             secrets.put(KEY_BOCHA_API_KEY, bochaKey)
         }
     }
 
+    private fun providerKeyAlias(kindId: String) = "provider_key_$kindId"
+    private fun modelKey(kindId: String) = "provider_model_$kindId"
+    private fun baseUrlKey(kindId: String) = "provider_base_$kindId"
+
     companion object {
-        const val DEFAULT_MODEL = "deepseek-flash"
-        const val DEFAULT_BASE_URL = "https://api.deepseek.com"
         const val DEFAULT_SEARCH_COUNT = 5
-        private const val KEY_MODEL = "model"
-        private const val KEY_BASE_URL = "base_url"
-        private const val KEY_API_KEY = "deepseek_api_key"
+        private const val KEY_ACTIVE_PROVIDER = "active_provider"
+        private const val KEY_LEGACY_MODEL = "model"
+        private const val KEY_LEGACY_BASE_URL = "base_url"
+        private const val KEY_LEGACY_API_KEY = "deepseek_api_key"
         private const val KEY_BOCHA_API_KEY = "bocha_api_key"
         private const val KEY_SEARCH_PROVIDER = "search_provider"
         private const val KEY_SEARCH_COUNT = "search_count"

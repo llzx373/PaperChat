@@ -7,7 +7,8 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import com.paperchat.data.ConversationRepository
 import com.paperchat.data.PaperChatDatabase
 import com.paperchat.data.settings.SettingsStore
-import com.paperchat.network.DeepSeekClient
+import com.paperchat.network.ConnectionTester
+import com.paperchat.network.LlmClientFactory
 import com.paperchat.network.search.SearchService
 
 class AppContainer(context: Context) {
@@ -21,7 +22,8 @@ class AppContainer(context: Context) {
 
     val repository: ConversationRepository = ConversationRepository(database.chatDao())
     val settingsStore: SettingsStore = SettingsStore(appContext)
-    val deepSeekClient: DeepSeekClient = DeepSeekClient()
+    val llmClientFactory: LlmClientFactory = LlmClientFactory()
+    val connectionTester: ConnectionTester = ConnectionTester(llmClientFactory)
     val searchService: SearchService = SearchService()
 
     private companion object {

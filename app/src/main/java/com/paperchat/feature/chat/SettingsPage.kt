@@ -5,6 +5,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -39,6 +40,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -46,12 +48,17 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.paperchat.data.SearchMode
+import com.paperchat.network.ProviderConfig
+import com.paperchat.network.ProviderKind
 import com.paperchat.network.search.SearchKind
 import com.paperchat.ui.theme.PaperTheme
 
 @Composable
 fun SettingsPage(
     initial: ChatSettings,
+    connectionTest: ConnectionTestState,
+    onTest: (ProviderConfig) -> Unit,
+    onClearConnectionTest: () -> Unit,
     onDismiss: () -> Unit,
     onSave: (ChatSettings) -> Unit,
 ) {
@@ -60,6 +67,19 @@ fun SettingsPage(
     var draft by remember(initial) { mutableStateOf(initial) }
     var revealKey by remember { mutableStateOf(false) }
     var revealBochaKey by remember { mutableStateOf(false) }
+
+    val active = draft.activeProvider
+
+    fun updateActive(transform: (ProviderConfig) -> ProviderConfig) {
+        val current = draft.activeProvider
+        draft = draft.copy(providers = draft.providers + (current.kind to transform(current)))
+        onClearConnectionTest()
+    }
+
+    fun switchProvider(kind: ProviderKind) {
+        draft = draft.copy(providerKind = kind.id)
+        onClearConnectionTest()
+    }
 
     Column(
         modifier = Modifier
@@ -77,17 +97,7 @@ fun SettingsPage(
             end = {
                 PaperTextButton(
                     text = "保存",
-                    onClick = {
-                        val safe = if (
-                            draft.searchKind == SearchKind.BOCHA &&
-                            draft.bochaApiKey.isBlank()
-                        ) {
-                            draft.copy(searchProvider = SearchKind.DEEPSEEK.id)
-                        } else {
-                            draft
-                        }
-                        onSave(safe)
-                    },
+                    onClick = { onSave(draft) },
                     color = colors.accent,
                 )
             },
@@ -104,11 +114,27 @@ fun SettingsPage(
         ) {
             SectionTitle("AI 服务")
 
-            FieldLabel("DeepSeek API Key")
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                ProviderKind.entries.forEach { kind ->
+                    OptionChip(
+                        label = kind.label,
+                        selected = draft.providerKind == kind.id,
+                        onClick = { switchProvider(kind) },
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(20.dp))
+            FieldLabel("${active.providerKind.label} API Key")
             Spacer(Modifier.height(7.dp))
             PaperTextField(
-                value = draft.apiKey,
-                onValueChange = { draft = draft.copy(apiKey = it) },
+                value = active.apiKey,
+                onValueChange = { value -> updateActive { it.copy(apiKey = value) } },
                 placeholder = "sk-…",
                 visualTransformation = if (revealKey) {
                     VisualTransformation.None
@@ -133,17 +159,56 @@ fun SettingsPage(
             FieldLabel("模型")
             Spacer(Modifier.height(7.dp))
             PaperTextField(
-                value = draft.model,
-                onValueChange = { draft = draft.copy(model = it) },
+                value = active.model,
+                onValueChange = { value -> updateActive { it.copy(model = value) } },
             )
 
             Spacer(Modifier.height(22.dp))
             FieldLabel("Base URL")
             Spacer(Modifier.height(7.dp))
             PaperTextField(
-                value = draft.baseUrl,
-                onValueChange = { draft = draft.copy(baseUrl = it) },
+                value = active.baseUrl,
+                onValueChange = { value -> updateActive { it.copy(baseUrl = value) } },
             )
+
+            Spacer(Modifier.height(22.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                PaperTextButton(
+                    text = if (connectionTest is ConnectionTestState.Testing) "正在测试…" else "测试连接",
+                    onClick = { onTest(draft.activeProvider) },
+                    color = colors.accent,
+                    style = MaterialTheme.typography.labelLarge,
+                )
+                Spacer(Modifier.weight(1f))
+                if (connectionTest is ConnectionTestState.Testing) {
+                    Text(
+                        text = "请稍候",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.inkTertiary,
+                    )
+                }
+            }
+
+            if (connectionTest is ConnectionTestState.Finished) {
+                Text(
+                    text = connectionTest.result.message,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (connectionTest.result.ok) colors.success else colors.danger,
+                    modifier = Modifier.padding(start = 2.dp, top = 2.dp),
+                )
+            }
+
+            if (active.providerKind == ProviderKind.DEEPSEEK) {
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    text = "DeepSeek 默认使用 Responses API，支持工具调用与网页搜索。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.inkTertiary,
+                )
+            }
 
             Spacer(Modifier.height(34.dp))
             SectionTitle("搜索服务")
@@ -268,7 +333,7 @@ fun SettingsPage(
 
             Spacer(Modifier.height(18.dp))
             Text(
-                text = "Debug 构建会从仓库根目录 .env 读取 DEEPSEEK_API_KEY 与 BOCHA_API_KEY；Release 构建需要在这里手动填写。",
+                text = "Debug 构建会从仓库根目录 .env 读取 DEEPSEEK_API_KEY 与 BOCHA_API_KEY；其他服务商需要在这里手动填写。",
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.inkTertiary,
             )
@@ -305,7 +370,7 @@ private fun OptionChip(
         },
         modifier = Modifier
             .clip(shape)
-            .background(if (selected && enabled) colors.accent else androidx.compose.ui.graphics.Color.Transparent)
+            .background(if (selected && enabled) colors.accent else Color.Transparent)
             .border(1.dp, if (selected && enabled) colors.accent else colors.rule, shape)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(horizontal = 13.dp, vertical = 7.dp),

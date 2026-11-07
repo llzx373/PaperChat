@@ -16,7 +16,10 @@ import com.paperchat.data.SearchMode
 import com.paperchat.data.settings.SettingsStore
 import com.paperchat.network.ChatApiMessage
 import com.paperchat.network.ChatStreamEvent
-import com.paperchat.network.DeepSeekClient
+import com.paperchat.network.ConnectionTester
+import com.paperchat.network.LlmClientFactory
+import com.paperchat.network.ProviderConfig
+import com.paperchat.network.ProviderKind
 import com.paperchat.network.ToolCall
 import com.paperchat.network.search.IndexedResult
 import com.paperchat.network.search.SearchConfig
@@ -39,6 +42,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -47,7 +51,8 @@ import java.util.UUID
 class ChatViewModel(
     private val repository: ConversationRepository,
     private val settingsStore: SettingsStore,
-    private val client: DeepSeekClient,
+    private val clientFactory: LlmClientFactory,
+    private val connectionTester: ConnectionTester,
     private val searchService: SearchService,
 ) : ViewModel() {
 
@@ -77,9 +82,8 @@ class ChatViewModel(
     }
 
     private fun readSettings(): ChatSettings = ChatSettings(
-        apiKey = settingsStore.apiKey,
-        model = settingsStore.model,
-        baseUrl = settingsStore.baseUrl,
+        providerKind = settingsStore.activeProviderKind(),
+        providers = settingsStore.loadProviders(),
         bochaApiKey = settingsStore.bochaApiKey,
         searchProvider = settingsStore.searchProvider,
         searchCount = settingsStore.searchCount,
@@ -191,8 +195,11 @@ class ChatViewModel(
         if (text.isEmpty() || snapshot.isStreaming) return
 
         val conversationId = snapshot.conversationId ?: return
-        if (snapshot.settings.apiKey.isBlank()) {
-            _state.update { it.copy(error = "请先在设置中填写 DeepSeek API Key") }
+        if (
+            snapshot.settings.activeProvider.apiKey.isBlank() &&
+            snapshot.settings.activeProvider.providerKind != ProviderKind.OPENAI
+        ) {
+            _state.update { it.copy(error = "请先在设置中填写 API Key") }
             return
         }
 
@@ -280,15 +287,18 @@ class ChatViewModel(
                 while (true) {
                     val allowTools = mode == SearchMode.AUTO && toolRounds < MAX_TOOL_ROUNDS
                     val tools = if (allowTools) listOf(WEB_SEARCH_TOOL) else emptyList()
+                    val provider = settings.activeProvider
+                    val client = clientFactory.clientFor(provider.kind)
 
                     val roundContent = StringBuilder()
+                    val roundReasoningItems = mutableListOf<JsonObject>()
                     var calls: List<ToolCall> = emptyList()
                     var roundFailure: String? = null
 
                     client.streamChat(
-                        apiKey = settings.apiKey,
-                        baseUrl = settings.baseUrl,
-                        model = settings.model,
+                        apiKey = provider.apiKey,
+                        baseUrl = provider.baseUrl,
+                        model = provider.model,
                         messages = apiMessages,
                         tools = tools,
                     ).collect { event ->
@@ -301,6 +311,10 @@ class ChatViewModel(
 
                             is ChatStreamEvent.Reasoning -> {
                                 reasoning.append(event.text)
+                            }
+
+                            is ChatStreamEvent.ReasoningItem -> {
+                                roundReasoningItems += event.item
                             }
 
                             is ChatStreamEvent.ToolCallsReady -> {
@@ -324,6 +338,7 @@ class ChatViewModel(
                     apiMessages += ChatApiMessage.Assistant(
                         content = roundContent.toString().ifBlank { null },
                         toolCalls = calls,
+                        reasoningItems = roundReasoningItems,
                     )
 
                     _state.update { it.copy(isSearching = true) }
@@ -430,8 +445,8 @@ class ChatViewModel(
 
         val config = SearchConfig(
             kind = settings.searchKind,
-            deepSeekApiKey = settings.apiKey,
-            deepSeekBaseUrl = settings.baseUrl,
+            deepSeekApiKey = settings.deepSeekProvider.apiKey,
+            deepSeekBaseUrl = settings.deepSeekProvider.baseUrl,
             bochaApiKey = settings.bochaApiKey,
             count = settings.searchCount,
             fetchContent = settings.fetchContent,
@@ -607,10 +622,19 @@ class ChatViewModel(
     }
 
     fun saveSettings(updated: ChatSettings) {
+        val providers = ProviderKind.entries.associate { kind ->
+            val incoming = updated.providers[kind.id] ?: ProviderConfig.defaultFor(kind)
+            kind.id to ProviderConfig(
+                kind = kind.id,
+                apiKey = incoming.apiKey.trim(),
+                model = incoming.model.trim().ifBlank { kind.defaultModel },
+                baseUrl = incoming.baseUrl.trim().trimEnd('/').ifBlank { kind.defaultBaseUrl },
+            )
+        }
+
         val normalized = updated.copy(
-            apiKey = updated.apiKey.trim(),
-            model = updated.model.trim().ifBlank { SettingsStore.DEFAULT_MODEL },
-            baseUrl = updated.baseUrl.trim().trimEnd('/').ifBlank { SettingsStore.DEFAULT_BASE_URL },
+            providerKind = ProviderKind.fromId(updated.providerKind).id,
+            providers = providers,
             bochaApiKey = updated.bochaApiKey.trim(),
             searchProvider = if (
                 SearchKind.fromId(updated.searchProvider) == SearchKind.BOCHA &&
@@ -629,7 +653,7 @@ class ChatViewModel(
 
         viewModelScope.launch {
             withContext(Dispatchers.IO) {
-                settingsStore.save(normalized.apiKey, normalized.model, normalized.baseUrl)
+                settingsStore.saveProviders(normalized.providerKind, normalized.providers)
                 settingsStore.saveSearch(
                     provider = normalized.searchProvider,
                     count = normalized.searchCount,
@@ -638,8 +662,26 @@ class ChatViewModel(
                     bochaKey = normalized.bochaApiKey,
                 )
             }
-            _state.update { it.copy(settings = normalized, error = null) }
+            _state.update {
+                it.copy(
+                    settings = normalized,
+                    connectionTest = ConnectionTestState.Idle,
+                    error = null,
+                )
+            }
         }
+    }
+
+    fun testConnection(config: ProviderConfig) {
+        _state.update { it.copy(connectionTest = ConnectionTestState.Testing, error = null) }
+        viewModelScope.launch {
+            val result = connectionTester.test(config)
+            _state.update { it.copy(connectionTest = ConnectionTestState.Finished(result)) }
+        }
+    }
+
+    fun clearConnectionTest() {
+        _state.update { it.copy(connectionTest = ConnectionTestState.Idle) }
     }
 
     fun clearError() {
@@ -699,8 +741,8 @@ class ChatViewModel(
     ): ForcedSearchResult {
         val config = SearchConfig(
             kind = settings.searchKind,
-            deepSeekApiKey = settings.apiKey,
-            deepSeekBaseUrl = settings.baseUrl,
+            deepSeekApiKey = settings.deepSeekProvider.apiKey,
+            deepSeekBaseUrl = settings.deepSeekProvider.baseUrl,
             bochaApiKey = settings.bochaApiKey,
             count = settings.searchCount,
             fetchContent = settings.fetchContent,
@@ -748,7 +790,8 @@ class ChatViewModel(
                 ChatViewModel(
                     repository = container.repository,
                     settingsStore = container.settingsStore,
-                    client = container.deepSeekClient,
+                    clientFactory = container.llmClientFactory,
+                    connectionTester = container.connectionTester,
                     searchService = container.searchService,
                 )
             }

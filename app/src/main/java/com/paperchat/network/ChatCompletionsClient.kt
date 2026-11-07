@@ -28,51 +28,25 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 
-data class ToolCall(
-    val id: String,
-    val name: String,
-    val arguments: String,
-)
-
-data class ToolDefinition(
-    val name: String,
-    val description: String,
-    val parameters: JsonObject,
-)
-
-sealed interface ChatApiMessage {
-    data class Text(val role: String, val content: String) : ChatApiMessage
-    data class Assistant(val content: String?, val toolCalls: List<ToolCall>) : ChatApiMessage
-    data class Tool(val toolCallId: String, val name: String, val content: String) : ChatApiMessage
-}
-
-sealed interface ChatStreamEvent {
-    data class Delta(val text: String) : ChatStreamEvent
-    data class Reasoning(val text: String) : ChatStreamEvent
-    data class ToolCallsReady(val calls: List<ToolCall>) : ChatStreamEvent
-    data class Completed(val finishReason: String?) : ChatStreamEvent
-    data class Failed(val message: String) : ChatStreamEvent
-}
-
-class DeepSeekClient(
+class ChatCompletionsClient(
     private val client: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(20, TimeUnit.SECONDS)
         .writeTimeout(30, TimeUnit.SECONDS)
         .readTimeout(180, TimeUnit.SECONDS)
         .retryOnConnectionFailure(true)
         .build(),
-) {
+) : LlmClient {
     private val json = Json {
         ignoreUnknownKeys = true
         isLenient = true
     }
 
-    fun streamChat(
+    override fun streamChat(
         apiKey: String,
         baseUrl: String,
         model: String,
         messages: List<ChatApiMessage>,
-        tools: List<ToolDefinition> = emptyList(),
+        tools: List<ToolDefinition>,
     ): Flow<ChatStreamEvent> = callbackFlow {
         val endpoint = baseUrl.trimEnd('/') + "/chat/completions"
 
@@ -261,9 +235,9 @@ class DeepSeekClient(
 
         return when (code) {
             401, 403 -> "密钥无效或没有权限，请检查设置"
-            402 -> "账户余额不足，请前往 DeepSeek 充值"
+            402 -> "账户余额不足，请前往服务商充值"
             429 -> "请求过于频繁，请稍后再试"
-            in 500..599 -> "DeepSeek 服务暂时不可用，请稍后重试"
+            in 500..599 -> "服务暂时不可用，请稍后重试"
             else -> detail?.take(200) ?: "请求失败（HTTP $code）"
         }
     }

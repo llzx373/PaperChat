@@ -2,19 +2,21 @@
 
 把 AI 对话放回纸上的 Android 助手。
 
-当前是 **v0.2.0 搜索版**：打开应用是一页纸，内容从纸面浮现；已经可以真实连接 DeepSeek 进行流式对话，并使用 DeepSeek Search / Bocha 检索网页、在回答中标注引用来源。
+当前是 **v0.3.0 多服务商版**：打开应用是一页纸，内容从纸面浮现；DeepSeek 默认使用 Responses API，支持流式对话、网页搜索与引用来源，也可以切换到 OpenAI 兼容、Anthropic 与 Gemini。
 
 ## 已实现
 
 - 纸面视觉：暖白纸色、纸纹、桌面阴影、启动纸面展开
-- DeepSeek 流式对话（`deepseek-flash`），支持停止、重试、重写、复制
+- DeepSeek 流式对话（Responses API，默认 `deepseek-flash`），支持停止、重试、重写、复制
+- 多服务商：DeepSeek / OpenAI 兼容 / Anthropic / Gemini，各服务商独立保存密钥、模型与 Base URL
+- 服务商连接测试：显示延迟与可读错误
 - 自研块级 Markdown 渲染：标题、段落、列表、引用、代码块、表格、图片
 - 网页搜索：DeepSeek Search（默认）与 Bocha，可在输入栏长按 chip 切换
 - 搜索模式：自动 / 强制 / 关闭，按会话记忆；新会话默认模式可在设置中修改
 - 搜索参数：返回条目数 3–10、DeepSeek 正文抓取（前 3 条，默认开启）
 - 引用与来源：回答中的 `[n]` 上标可点击，自动滚动并高亮对应来源，来源随消息持久化
 - 本地会话持久化（Room），会话列表、重命名、新建、删除
-- 设置页：AI Key、模型、Base URL；搜索服务商、Bocha Key、条目数、正文抓取、默认搜索模式
+- 设置页：服务商切换与连接测试、搜索服务商、Bocha Key、条目数、正文抓取、默认搜索模式
 - 密钥使用 Android Keystore 加密存储
 - 页面墨散转场：同一张纸上墨滴扩散侵蚀、从墨点聚现（`InkPageTransition`）
 - 深色「夜纸」模式
@@ -22,7 +24,7 @@
 
 ## 本版暂未包含
 
-图片/PDF 输入、Anthropic / Gemini 服务商、Ollama / LM Studio、语音、公式、备份、分享。它们对应设计文档里的后续里程碑。
+图片/PDF 输入、Ollama / LM Studio 本地模型与 HTTP/自签名证书选项、语音、公式、备份、分享。它们对应设计文档里的后续里程碑。
 
 ## 开发约定
 
@@ -46,10 +48,10 @@ $env:JAVA_HOME='F:\SDK\jdk-21'
 .\gradlew.bat :app:assembleDebug
 
 # 3. 安装
-adb install -r app\build\outputs\apk\debug\PaperChat-0.2.0-debug.apk
+adb install -r app\build\outputs\apk\debug\PaperChat-0.3.0-debug.apk
 ```
 
-APK 路径：`app/build/outputs/apk/debug/PaperChat-0.2.0-debug.apk`
+APK 路径：`app/build/outputs/apk/debug/PaperChat-0.3.0-debug.apk`
 
 ## 说明
 
