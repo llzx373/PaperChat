@@ -1,0 +1,106 @@
+package com.paperchat.feature.chat
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.dp
+import com.paperchat.ui.theme.PaperTheme
+
+@Composable
+fun PaperTopBar(
+    modifier: Modifier = Modifier,
+    start: @Composable RowScope.() -> Unit,
+    end: @Composable RowScope.() -> Unit,
+) {
+    val statusTop = WindowInsets.statusBars
+        .asPaddingValues()
+        .calculateTopPadding()
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(top = statusTop + 4.dp, start = 6.dp, end = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        start()
+        Spacer(Modifier.weight(1f))
+        end()
+    }
+}
+
+@Composable
+fun PaperIcon(
+    icon: ImageVector,
+    contentDescription: String,
+    onClick: () -> Unit,
+    tint: Color = PaperTheme.colors.inkSecondary.copy(alpha = 0.75f),
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+
+    Box(
+        modifier = Modifier
+            .size(48.dp)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                role = Role.Button,
+                onClick = onClick,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            tint = tint.copy(alpha = if (pressed) 0.45f else 1f),
+            modifier = Modifier.size(19.dp),
+        )
+    }
+}
+
+@Composable
+fun PaperTextButton(
+    text: String,
+    onClick: () -> Unit,
+    color: Color = PaperTheme.colors.inkSecondary,
+    style: TextStyle = MaterialTheme.typography.labelLarge,
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+
+    Text(
+        text = text,
+        style = style,
+        color = color.copy(alpha = if (pressed) 0.5f else 1f),
+        modifier = Modifier
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                role = Role.Button,
+                onClick = onClick,
+            )
+            .padding(horizontal = 10.dp, vertical = 12.dp),
+    )
+}

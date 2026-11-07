@@ -11,9 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Refresh
@@ -28,7 +26,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
@@ -36,7 +33,7 @@ import androidx.compose.ui.unit.sp
 import com.paperchat.data.MessageEntity
 import com.paperchat.data.MessageRole
 import com.paperchat.data.MessageStatus
-import com.paperchat.ui.component.InkCursor
+import com.paperchat.ui.component.InkTextCursor
 import com.paperchat.ui.component.ThinkingDots
 import com.paperchat.ui.markdown.MarkdownView
 import com.paperchat.ui.theme.PaperTheme
@@ -67,31 +64,12 @@ fun MessageItem(
 @Composable
 private fun UserMessage(message: MessageEntity, modifier: Modifier = Modifier) {
     val colors = PaperTheme.colors
-    Row(
+    Text(
+        text = message.content,
+        style = MaterialTheme.typography.bodyLarge,
+        color = colors.inkSecondary,
         modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.End,
-    ) {
-        Box(
-            modifier = Modifier
-                .widthIn(max = 330.dp)
-                .clip(
-                    RoundedCornerShape(
-                        topStart = 20.dp,
-                        topEnd = 20.dp,
-                        bottomStart = 20.dp,
-                        bottomEnd = 7.dp,
-                    ),
-                )
-                .background(colors.wash.copy(alpha = 0.9f))
-                .padding(horizontal = 15.dp, vertical = 11.dp),
-        ) {
-            Text(
-                text = message.content,
-                style = MaterialTheme.typography.bodyLarge,
-                color = colors.ink,
-            )
-        }
-    }
+    )
 }
 
 @Composable
@@ -144,10 +122,10 @@ private fun AssistantMessage(
             }
 
             if (isStreaming) {
-                InkCursor(
+                InkTextCursor(
                     Modifier
-                        .padding(top = 7.dp)
-                        .size(8.dp),
+                        .padding(top = 1.dp)
+                        .size(width = 2.dp, height = 18.dp),
                 )
             }
 
@@ -157,7 +135,7 @@ private fun AssistantMessage(
                         text = "已停止",
                         style = MaterialTheme.typography.labelMedium,
                         color = colors.inkTertiary,
-                        modifier = Modifier.padding(top = 7.dp),
+                        modifier = Modifier.padding(top = 5.dp),
                     )
                 }
 
@@ -166,7 +144,7 @@ private fun AssistantMessage(
                         text = message.error.orEmpty(),
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.danger,
-                        modifier = Modifier.padding(top = 7.dp),
+                        modifier = Modifier.padding(top = 5.dp),
                     )
                 }
 
@@ -183,7 +161,7 @@ private fun AssistantMessage(
                         style = MaterialTheme.typography.labelMedium,
                         color = colors.accent,
                         modifier = Modifier
-                            .padding(top = 7.dp)
+                            .padding(top = 5.dp)
                             .clickable(onClick = onRegenerate),
                     )
                 }
@@ -209,8 +187,8 @@ private fun AssistantFooter(
     }
 
     Row(
-        modifier = Modifier.padding(top = 9.dp),
-        horizontalArrangement = Arrangement.spacedBy(18.dp),
+        modifier = Modifier.padding(top = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         FooterAction(
@@ -243,14 +221,14 @@ private fun FooterAction(
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = colors.inkTertiary,
-            modifier = Modifier.size(13.dp),
+            tint = colors.inkTertiary.copy(alpha = 0.8f),
+            modifier = Modifier.size(12.dp),
         )
         Spacer(Modifier.width(4.dp))
         Text(
             text = label,
-            style = MaterialTheme.typography.labelMedium.copy(fontSize = 11.5.sp),
-            color = colors.inkTertiary,
+            style = MaterialTheme.typography.labelMedium.copy(fontSize = 11.sp),
+            color = colors.inkTertiary.copy(alpha = 0.8f),
         )
     }
 }

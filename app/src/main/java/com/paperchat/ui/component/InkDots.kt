@@ -10,6 +10,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.dp
 import com.paperchat.ui.theme.PaperTheme
@@ -49,24 +50,23 @@ fun ThinkingDots(modifier: Modifier = Modifier) {
 }
 
 @Composable
-fun InkCursor(modifier: Modifier = Modifier) {
+fun InkTextCursor(modifier: Modifier = Modifier) {
     val colors = PaperTheme.colors
-    val transition = rememberInfiniteTransition(label = "cursor")
+    val transition = rememberInfiniteTransition(label = "textCursor")
     val alpha by transition.animateFloat(
         initialValue = 1f,
-        targetValue = 0.15f,
+        targetValue = 0.2f,
         animationSpec = infiniteRepeatable(
             animation = tween(680, easing = LinearEasing),
             repeatMode = RepeatMode.Reverse,
         ),
-        label = "cursorAlpha",
+        label = "textCursorAlpha",
     )
 
     Canvas(modifier) {
-        drawCircle(
+        drawRoundRect(
             color = colors.ink.copy(alpha = alpha),
-            radius = 2.2.dp.toPx(),
-            center = Offset(size.width / 2f, size.height / 2f),
+            cornerRadius = CornerRadius(1.dp.toPx()),
         )
     }
 }
