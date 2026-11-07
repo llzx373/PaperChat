@@ -133,6 +133,18 @@ private fun ProviderCardRow(
                             .padding(horizontal = 7.dp, vertical = 2.dp),
                     )
                 }
+                if (!provider.enabled) {
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = "已停用",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = colors.inkTertiary,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(colors.inkTertiary.copy(alpha = 0.08f))
+                            .padding(horizontal = 7.dp, vertical = 2.dp),
+                    )
+                }
             }
             Spacer(Modifier.height(3.dp))
             Text(

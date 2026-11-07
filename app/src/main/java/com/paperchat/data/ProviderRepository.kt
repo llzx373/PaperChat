@@ -200,6 +200,37 @@ class ProviderRepository(
         }
     }
 
+    suspend fun setProviderEnabled(providerId: String, enabled: Boolean) = database.withTransaction {
+        val provider = dao.getProvider(providerId) ?: return@withTransaction
+        if (provider.isLocked && !enabled) return@withTransaction
+
+        dao.updateProvider(
+            provider.copy(
+                enabled = enabled,
+                updatedAt = System.currentTimeMillis(),
+            ),
+        )
+
+        if (!enabled && provider.isDefault) {
+            val fallback = dao.getProviders()
+                .filter { it.id != providerId && it.enabled }
+                .sortedWith(
+                    compareByDescending<ProviderEntity> { it.isDefault }
+                        .thenBy { it.sortOrder },
+                )
+                .firstOrNull()
+            if (fallback != null) {
+                dao.setDefaultProvider(fallback.id)
+            } else {
+                dao.clearDefaultProviders()
+            }
+        }
+
+        if (enabled && dao.getDefaultProvider() == null) {
+            dao.setDefaultProvider(providerId)
+        }
+    }
+
     suspend fun updateProviderTest(providerId: String, ok: Boolean, message: String?) {
         dao.updateProviderTest(providerId, System.currentTimeMillis(), ok, message)
     }

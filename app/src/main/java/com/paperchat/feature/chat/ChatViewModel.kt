@@ -19,6 +19,8 @@ import com.paperchat.data.ProviderEntity
 import com.paperchat.data.ProviderRepository
 import com.paperchat.data.SearchCredentials
 import com.paperchat.data.SearchMode
+import com.paperchat.data.context.ContextBudget
+import com.paperchat.data.context.TokenEstimator
 import com.paperchat.data.settings.SettingsStore
 import com.paperchat.network.ChatApiMessage
 import com.paperchat.network.ChatStreamEvent
@@ -51,6 +53,8 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
 import java.util.UUID
 
 class ChatViewModel(
@@ -100,10 +104,15 @@ class ChatViewModel(
 
     private fun readSettings(): ChatSettings = ChatSettings(
         bochaApiKey = settingsStore.bochaApiKey,
+        deepSeekSearchKey = settingsStore.deepSeekSearchApiKey,
+        deepSeekSearchBaseUrl = settingsStore.deepSeekSearchBaseUrl,
+        bochaBaseUrl = settingsStore.bochaBaseUrl,
         searchProvider = settingsStore.searchProvider,
         searchCount = settingsStore.searchCount,
         fetchContent = settingsStore.searchFetch,
-        defaultSearchMode = settingsStore.searchDefaultMode,
+        searchTimeoutMs = settingsStore.searchTimeoutMs,
+        bochaFreshness = settingsStore.bochaFreshness,
+        defaultSearchMode = SearchMode.normalize(settingsStore.searchDefaultMode),
     )
 
     private fun observeProviders() {
@@ -178,6 +187,7 @@ class ChatViewModel(
                 citations = emptyMap(),
                 error = null,
                 searchNotice = null,
+                omittedMessages = 0,
             )
         }
 
@@ -231,6 +241,7 @@ class ChatViewModel(
                         isSearching = false,
                         streamingMessageId = null,
                         streamingContent = "",
+                        omittedMessages = 0,
                     )
                 }
             }
@@ -257,6 +268,7 @@ class ChatViewModel(
                 error = null,
                 searchNotice = null,
                 streamingContent = "",
+                omittedMessages = 0,
             )
         }
 
@@ -350,30 +362,17 @@ class ChatViewModel(
             val reasoning = StringBuilder()
             val searchContext = SearchContext()
             val searchCredentials = providerRepository.deepSeekSearchCredentials()
-            val apiMessages = buildApiMessages(history, mode)
+            val built = buildApiMessages(history, mode, active.model.contextWindow)
+            val apiMessages = built.messages
             var failure: String? = null
             var searchFailed = false
             var toolRounds = 0
 
-            try {
-                if (mode == SearchMode.FORCE) {
-                    _state.update { it.copy(isSearching = true) }
-                    val forced = runForcedSearch(
-                        userQuestion = userQuestion,
-                        settings = settings,
-                        credentials = searchCredentials,
-                        context = searchContext,
-                    )
-                    _state.update { it.copy(isSearching = false) }
-                    if (forced.failed) searchFailed = true
-                    apiMessages[0] = ChatApiMessage.Text(
-                        role = "system",
-                        content = forcedSystemPrompt(forced.resultsText),
-                    )
-                }
+            _state.update { it.copy(omittedMessages = built.omitted) }
 
+            try {
                 while (true) {
-                    val allowTools = mode == SearchMode.AUTO &&
+                    val allowTools = SearchMode.isOn(mode) &&
                         active.model.supportsTools &&
                         toolRounds < MAX_TOOL_ROUNDS
                     val tools = if (allowTools) listOf(WEB_SEARCH_TOOL) else emptyList()
@@ -542,11 +541,14 @@ class ChatViewModel(
 
         val config = SearchConfig(
             kind = settings.searchKind,
-            deepSeekApiKey = credentials.apiKey,
-            deepSeekBaseUrl = credentials.baseUrl,
+            deepSeekApiKey = settings.deepSeekSearchKey.ifBlank { credentials.apiKey },
+            deepSeekBaseUrl = settings.deepSeekSearchBaseUrl.ifBlank { credentials.baseUrl },
             bochaApiKey = settings.bochaApiKey,
+            bochaBaseUrl = settings.bochaBaseUrl,
             count = settings.searchCount,
             fetchContent = settings.fetchContent,
+            timeoutMs = settings.searchTimeoutMs.toLong(),
+            freshness = settings.bochaFreshness,
         )
 
         val queries = searchCalls.map { call ->
@@ -677,6 +679,7 @@ class ChatViewModel(
                     searchNotice = null,
                     activeProvider = active.provider,
                     activeModel = active.model,
+                    omittedMessages = 0,
                 )
             }
             startStream(
@@ -690,15 +693,12 @@ class ChatViewModel(
         }
     }
 
-    fun cycleSearchMode() {
+    fun toggleSearch() {
         setSearchMode(SearchMode.next(_state.value.searchMode))
     }
 
     fun setSearchMode(mode: String) {
-        val normalized = when (mode) {
-            SearchMode.FORCE, SearchMode.OFF -> mode
-            else -> SearchMode.AUTO
-        }
+        val normalized = SearchMode.normalize(mode)
         _state.update { it.copy(searchMode = normalized) }
         val conversationId = currentConversationId ?: return
         viewModelScope.launch {
@@ -731,6 +731,11 @@ class ChatViewModel(
                     fetchContent = updated.fetchContent,
                     defaultMode = updated.defaultSearchMode,
                     bochaKey = updated.bochaApiKey,
+                    deepSeekKey = updated.deepSeekSearchKey,
+                    deepSeekBaseUrl = updated.deepSeekSearchBaseUrl,
+                    bochaBaseUrl = updated.bochaBaseUrl,
+                    timeoutMs = updated.searchTimeoutMs,
+                    freshness = updated.bochaFreshness,
                 )
             }
         }
@@ -755,8 +760,16 @@ class ChatViewModel(
     }
 
     fun saveSettings(updated: ChatSettings) {
+        val freshness = when (updated.bochaFreshness) {
+            "oneDay", "oneWeek", "oneMonth", "oneYear" -> updated.bochaFreshness
+            else -> SettingsStore.DEFAULT_FRESHNESS
+        }
         val normalized = updated.copy(
             bochaApiKey = updated.bochaApiKey.trim(),
+            deepSeekSearchKey = updated.deepSeekSearchKey.trim(),
+            deepSeekSearchBaseUrl = updated.deepSeekSearchBaseUrl.trim(),
+            bochaBaseUrl = updated.bochaBaseUrl.trim()
+                .ifBlank { SettingsStore.DEFAULT_BOCHA_BASE_URL },
             searchProvider = if (
                 SearchKind.fromId(updated.searchProvider) == SearchKind.BOCHA &&
                 updated.bochaApiKey.isBlank()
@@ -766,10 +779,12 @@ class ChatViewModel(
                 SearchKind.fromId(updated.searchProvider).id
             },
             searchCount = updated.searchCount.coerceIn(3, 10),
-            defaultSearchMode = when (updated.defaultSearchMode) {
-                SearchMode.FORCE, SearchMode.OFF -> updated.defaultSearchMode
-                else -> SearchMode.AUTO
-            },
+            searchTimeoutMs = updated.searchTimeoutMs.coerceIn(
+                SettingsStore.MIN_SEARCH_TIMEOUT_MS,
+                SettingsStore.MAX_SEARCH_TIMEOUT_MS,
+            ),
+            bochaFreshness = freshness,
+            defaultSearchMode = SearchMode.normalize(updated.defaultSearchMode),
         )
 
         viewModelScope.launch {
@@ -780,10 +795,59 @@ class ChatViewModel(
                     fetchContent = normalized.fetchContent,
                     defaultMode = normalized.defaultSearchMode,
                     bochaKey = normalized.bochaApiKey,
+                    deepSeekKey = normalized.deepSeekSearchKey,
+                    deepSeekBaseUrl = normalized.deepSeekSearchBaseUrl,
+                    bochaBaseUrl = normalized.bochaBaseUrl,
+                    timeoutMs = normalized.searchTimeoutMs,
+                    freshness = normalized.bochaFreshness,
                 )
             }
             _state.update { it.copy(settings = normalized, error = null) }
         }
+    }
+
+    fun testSearch(draft: ChatSettings) {
+        _state.update { it.copy(searchTest = SearchTestState.Testing(draft.searchKind)) }
+        viewModelScope.launch {
+            val credentials = withContext(Dispatchers.IO) {
+                providerRepository.deepSeekSearchCredentials()
+            }
+            val config = SearchConfig(
+                kind = draft.searchKind,
+                deepSeekApiKey = draft.deepSeekSearchKey.ifBlank { credentials.apiKey },
+                deepSeekBaseUrl = draft.deepSeekSearchBaseUrl.ifBlank { credentials.baseUrl },
+                bochaApiKey = draft.bochaApiKey,
+                bochaBaseUrl = draft.bochaBaseUrl,
+                count = draft.searchCount,
+                fetchContent = false,
+                timeoutMs = draft.searchTimeoutMs.toLong(),
+                freshness = draft.bochaFreshness,
+            )
+            val result = when (
+                val outcome = searchService.search(
+                    config = config,
+                    query = "PaperChat 搜索连接测试",
+                    originalQuestion = "PaperChat 搜索连接测试",
+                )
+            ) {
+                is SearchOutcome.Success -> SearchTestState.Finished(
+                    kind = draft.searchKind,
+                    ok = true,
+                    message = "连接成功 · 返回 ${outcome.results.size} 条结果",
+                )
+
+                is SearchOutcome.Failed -> SearchTestState.Finished(
+                    kind = draft.searchKind,
+                    ok = false,
+                    message = outcome.message,
+                )
+            }
+            _state.update { it.copy(searchTest = result) }
+        }
+    }
+
+    fun clearSearchTest() {
+        _state.update { it.copy(searchTest = SearchTestState.Idle) }
     }
 
     fun clearError() {
@@ -794,99 +858,87 @@ class ChatViewModel(
         _state.update { it.copy(searchNotice = null) }
     }
 
+    fun retryLast() {
+        if (_state.value.isStreaming) return
+        val assistant = _state.value.messages.lastOrNull { it.role == MessageRole.ASSISTANT }
+        if (assistant != null) {
+            regenerate(assistant.id)
+        } else {
+            _state.update { it.copy(error = null) }
+        }
+    }
+
     private fun buildApiMessages(
         history: List<MessageEntity>,
         mode: String,
-    ): MutableList<ChatApiMessage> {
-        val turns = history
-            .filter {
-                (it.role == MessageRole.USER || it.role == MessageRole.ASSISTANT) &&
-                    it.content.isNotBlank()
-            }
-            .takeLast(30)
-
-        return mutableListOf<ChatApiMessage>().apply {
-            add(ChatApiMessage.Text("system", systemPrompt(mode)))
-            turns.forEach { add(ChatApiMessage.Text(it.role, it.content)) }
+        contextWindow: Int,
+    ): BuiltContext {
+        val turns = history.filter {
+            (it.role == MessageRole.USER || it.role == MessageRole.ASSISTANT) &&
+                it.content.isNotBlank()
         }
+        val system = systemPrompt(mode)
+        val reserve = TokenEstimator.estimate(system) +
+            if (SearchMode.isOn(mode)) TOOL_PROMPT_RESERVE_TOKENS else 0
+        val budget = ContextBudget.budgetFor(contextWindow) - reserve
+        val selection = ContextBudget.selectNewest(
+            items = turns,
+            budget = budget.coerceAtLeast(1),
+            minKeep = MIN_KEEP_MESSAGES,
+            estimate = { TokenEstimator.estimate(it.content) + MESSAGE_OVERHEAD_TOKENS },
+        )
+
+        return BuiltContext(
+            messages = mutableListOf<ChatApiMessage>().apply {
+                add(ChatApiMessage.Text("system", system))
+                selection.kept.forEach { add(ChatApiMessage.Text(it.role, it.content)) }
+            },
+            omitted = selection.omitted,
+        )
     }
 
     private fun systemPrompt(mode: String): String = buildString {
         append("你是 PaperChat 中的 AI 助手，运行在用户的手机上。")
         append("请用简洁、结构化的 Markdown 回答，代码块标注语言。")
         append("不要编造事实；不确定时直接说明。回答语言与用户一致。")
-        when (mode) {
-            SearchMode.AUTO -> append("当问题需要最新或可核查的信息时，先调用 web_search 工具检索。")
-            SearchMode.FORCE -> append("本次回答已自动检索网页。")
-            else -> Unit
-        }
-        if (mode != SearchMode.OFF) {
+        if (SearchMode.isOn(mode)) {
+            append("当问题需要最新或可核查的信息时，调用 web_search 工具检索。")
             append("如果提供了搜索结果，必须基于这些结果回答，并在句末用 [1]、[2] 这样的编号标注引用。")
             append("不要编造来源；没有依据时明确说明。")
+            append("\n\n")
+            append(currentTimePrompt())
         }
     }
 
-    private fun forcedSystemPrompt(resultsText: String): String = buildString {
-        append(systemPrompt(SearchMode.FORCE))
-        if (resultsText.isNotBlank()) {
-            append("\n\n以下是本次自动检索的网页结果，请优先使用并用 [n] 标注引用：\n")
-            append(resultsText)
-        } else {
-            append("\n\n本次搜索没有返回可用结果。请基于已有知识回答，并明确说明搜索不可用。")
+    private fun currentTimePrompt(): String {
+        val now = ZonedDateTime.now()
+        val time = now.format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))
+        val offset = now.offset.id
+        return buildString {
+            append("当前时间：$time\n")
+            append("时区：${now.zone.id}（UTC$offset）\n")
+            append("涉及「今天 / 昨天 / 本周 / 最近 / 最新」等相对时间时，以该时间为准；")
+            append("生成搜索查询时，把相对时间转换为明确日期。")
         }
     }
 
-    private suspend fun runForcedSearch(
-        userQuestion: String,
-        settings: ChatSettings,
-        credentials: SearchCredentials,
-        context: SearchContext,
-    ): ForcedSearchResult {
-        val config = SearchConfig(
-            kind = settings.searchKind,
-            deepSeekApiKey = credentials.apiKey,
-            deepSeekBaseUrl = credentials.baseUrl,
-            bochaApiKey = settings.bochaApiKey,
-            count = settings.searchCount,
-            fetchContent = settings.fetchContent,
-        )
-
-        return when (val outcome = searchService.search(config, userQuestion.take(120), userQuestion)) {
-            is SearchOutcome.Failed -> ForcedSearchResult(resultsText = "", failed = true)
-
-            is SearchOutcome.Success -> {
-                val entries = context.register(outcome.results)
-                if (entries.isNotEmpty()) {
-                    val fetched = searchService.fetchTop(config, entries.map { it.result })
-                    if (fetched.isNotEmpty()) context.applyContent(fetched)
-                }
-                val text = if (entries.isEmpty()) {
-                    ""
-                } else {
-                    context.format(
-                        entries = entries,
-                        maxChars = if (settings.fetchContent) 12_000 else 6_000,
-                    )
-                }
-                ForcedSearchResult(resultsText = text, failed = false)
-            }
-        }
-    }
+    private data class BuiltContext(
+        val messages: MutableList<ChatApiMessage>,
+        val omitted: Int,
+    )
 
     private data class ToolExecution(
         val messages: List<ChatApiMessage.Tool>,
         val searchFailed: Boolean,
     )
 
-    private data class ForcedSearchResult(
-        val resultsText: String,
-        val failed: Boolean,
-    )
-
     companion object {
         private const val WEB_SEARCH_NAME = "web_search"
         private const val MAX_TOOL_ROUNDS = 3
         private const val MAX_QUERIES_PER_ROUND = 2
+        private const val MIN_KEEP_MESSAGES = 4
+        private const val MESSAGE_OVERHEAD_TOKENS = 4
+        private const val TOOL_PROMPT_RESERVE_TOKENS = 800
 
         fun factory(container: AppContainer): ViewModelProvider.Factory = viewModelFactory {
             initializer {

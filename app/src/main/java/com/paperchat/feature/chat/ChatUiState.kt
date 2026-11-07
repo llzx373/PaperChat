@@ -7,17 +7,33 @@ import com.paperchat.data.MessageEntity
 import com.paperchat.data.ModelEntity
 import com.paperchat.data.ProviderEntity
 import com.paperchat.data.SearchMode
+import com.paperchat.data.settings.SettingsStore
 import com.paperchat.network.search.SearchKind
 
 data class ChatSettings(
     val bochaApiKey: String = "",
+    val deepSeekSearchKey: String = "",
+    val deepSeekSearchBaseUrl: String = "",
+    val bochaBaseUrl: String = SettingsStore.DEFAULT_BOCHA_BASE_URL,
     val searchProvider: String = SearchKind.DEEPSEEK.id,
     val searchCount: Int = 5,
     val fetchContent: Boolean = true,
+    val searchTimeoutMs: Int = SettingsStore.DEFAULT_SEARCH_TIMEOUT_MS,
+    val bochaFreshness: String = SettingsStore.DEFAULT_FRESHNESS,
     val defaultSearchMode: String = SearchMode.AUTO,
 ) {
     val searchKind: SearchKind
         get() = SearchKind.fromId(searchProvider)
+}
+
+sealed interface SearchTestState {
+    data object Idle : SearchTestState
+    data class Testing(val kind: SearchKind) : SearchTestState
+    data class Finished(
+        val kind: SearchKind,
+        val ok: Boolean,
+        val message: String,
+    ) : SearchTestState
 }
 
 data class ChatUiState(
@@ -35,8 +51,10 @@ data class ChatUiState(
     val isSearching: Boolean = false,
     val streamingMessageId: String? = null,
     val streamingContent: String = "",
+    val omittedMessages: Int = 0,
     val searchMode: String = SearchMode.AUTO,
     val settings: ChatSettings = ChatSettings(),
+    val searchTest: SearchTestState = SearchTestState.Idle,
     val error: String? = null,
     val searchNotice: String? = null,
 )

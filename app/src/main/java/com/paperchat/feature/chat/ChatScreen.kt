@@ -22,12 +22,15 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.Tune
@@ -41,9 +44,11 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.graphicsLayer
@@ -59,11 +64,13 @@ import com.paperchat.ui.motion.PaperEase
 import com.paperchat.ui.motion.paperFade
 import com.paperchat.ui.paper.PaperSurface
 import com.paperchat.ui.theme.PaperTheme
+import kotlinx.coroutines.launch
 
 private sealed interface PaperPage {
     data object Chat : PaperPage
     data object Conversations : PaperPage
     data object Settings : PaperPage
+    data object SearchProviders : PaperPage
     data object Providers : PaperPage
     data class ProviderDetail(val providerId: String) : PaperPage
     data object AddProvider : PaperPage
@@ -93,6 +100,7 @@ fun ChatScreen(
 
             PaperPage.AddProvider -> PaperPage.Providers
             PaperPage.Providers -> PaperPage.Settings
+            PaperPage.SearchProviders -> PaperPage.Settings
             PaperPage.Settings -> PaperPage.Chat
             PaperPage.Conversations -> PaperPage.Chat
             else -> PaperPage.Chat
@@ -159,11 +167,27 @@ fun ChatScreen(
                         activeProvider = state.activeProvider,
                         activeModel = state.activeModel,
                         onOpenProviders = { page = PaperPage.Providers },
+                        onOpenSearchProviders = { page = PaperPage.SearchProviders },
                         onDismiss = { page = PaperPage.Chat },
                         onSave = { settings ->
                             viewModel.saveSettings(settings)
                             page = PaperPage.Chat
                         },
+                    )
+
+                    PaperPage.SearchProviders -> SearchProvidersPage(
+                        initial = state.settings,
+                        testState = state.searchTest,
+                        onBack = {
+                            viewModel.clearSearchTest()
+                            page = PaperPage.Settings
+                        },
+                        onSave = { settings ->
+                            viewModel.saveSettings(settings)
+                            viewModel.clearSearchTest()
+                            page = PaperPage.Settings
+                        },
+                        onTest = viewModel::testSearch,
                     )
 
                     PaperPage.Providers -> ProvidersPage(
@@ -190,7 +214,17 @@ fun ChatScreen(
                         },
                         onSave = providersViewModel::updateProvider,
                         onTest = providersViewModel::testConnection,
-                        onRefreshModels = { providersViewModel.refreshModels(current.providerId) },
+                        onRefreshModels = { protocol, baseUrl, key ->
+                            providersViewModel.refreshModels(
+                                providerId = current.providerId,
+                                protocol = protocol,
+                                baseUrl = baseUrl,
+                                apiKey = key,
+                            )
+                        },
+                        onSetProviderEnabled = { enabled ->
+                            providersViewModel.setProviderEnabled(current.providerId, enabled)
+                        },
                         onAddCustomModel = providersViewModel::addCustomModel,
                         onUpdateModel = providersViewModel::updateModel,
                         onDeleteModel = providersViewModel::deleteModel,
@@ -239,10 +273,15 @@ private fun ChatPage(
 ) {
     val focusRequester = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
+    val scope = rememberCoroutineScope()
+    val colors = PaperTheme.colors
     val messages = state.messages
-    val headerCount = if (messages.isEmpty()) 1 else 0
+    val hasOmitted = state.omittedMessages > 0 && messages.isNotEmpty()
+    val headerCount = (if (messages.isEmpty()) 1 else 0) + (if (hasOmitted) 1 else 0)
     val composerIndex = headerCount + messages.size
     var composerFocused by remember { mutableStateOf(false) }
+    var unreadCount by remember { mutableStateOf(0) }
+    var lastMessageCount by remember { mutableStateOf(messages.size) }
 
     val nearBottom by remember {
         derivedStateOf {
@@ -254,6 +293,20 @@ private fun ChatPage(
 
     val firstMessageId = messages.firstOrNull()?.id
     val lastMessageId = messages.lastOrNull()?.id
+
+    LaunchedEffect(state.conversationId) {
+        lastMessageCount = messages.size
+        unreadCount = 0
+    }
+
+    LaunchedEffect(messages.size, nearBottom) {
+        if (nearBottom) {
+            unreadCount = 0
+        } else if (messages.size > lastMessageCount) {
+            unreadCount += messages.size - lastMessageCount
+        }
+        lastMessageCount = messages.size
+    }
 
     LaunchedEffect(state.conversationId, firstMessageId, lastMessageId) {
         listState.scrollToItem(composerIndex)
@@ -299,95 +352,128 @@ private fun ChatPage(
             },
         )
 
-        LazyColumn(
-            state = listState,
+        Box(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth(),
-            contentPadding = PaddingValues(start = 22.dp, end = 22.dp, top = 8.dp, bottom = 0.dp),
-            verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
-            if (messages.isEmpty()) {
-                item(key = "empty") {
-                    EmptyChatHeader(
-                        onSuggestion = { suggestion ->
-                            viewModel.updateInput(suggestion)
-                            focusRequester.requestFocus()
-                            keyboard?.show()
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(start = 22.dp, end = 22.dp, top = 8.dp, bottom = 0.dp),
+                verticalArrangement = Arrangement.spacedBy(18.dp),
+            ) {
+                if (messages.isEmpty()) {
+                    item(key = "empty") {
+                        EmptyChatHeader(
+                            onSuggestion = { suggestion ->
+                                viewModel.updateInput(suggestion)
+                                focusRequester.requestFocus()
+                                keyboard?.show()
+                            },
+                        )
+                    }
+                }
+
+                if (hasOmitted) {
+                    item(key = "omitted") {
+                        Text(
+                            text = "已省略较早的 ${state.omittedMessages} 条消息",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = colors.inkTertiary,
+                            modifier = Modifier.padding(vertical = 2.dp),
+                        )
+                    }
+                }
+
+                items(
+                    items = messages,
+                    key = { message -> message.id },
+                ) { message ->
+                    MessageItem(
+                        message = message,
+                        streamingContent = if (state.streamingMessageId == message.id) {
+                            state.streamingContent
+                        } else {
+                            null
                         },
+                        isStreaming = state.streamingMessageId == message.id,
+                        citations = state.citations[message.id].orEmpty(),
+                        isSearching = state.streamingMessageId == message.id && state.isSearching,
+                        onRegenerate = { viewModel.regenerate(message.id) },
+                        modifier = Modifier.paperFade(),
                     )
+                }
+
+                item(key = "composer") {
+                    Column {
+                        AnimatedVisibility(
+                            visible = state.activeProvider == null || state.activeModel == null,
+                            enter = fadeIn(tween(200, easing = PaperEase)),
+                            exit = fadeOut(tween(160)),
+                        ) {
+                            KeyPrompt(onClick = onOpenSettings)
+                        }
+
+                        state.error?.let { error ->
+                            ErrorBanner(
+                                message = error,
+                                onDismiss = viewModel::clearError,
+                                onRetry = viewModel::retryLast,
+                                onOpenSettings = {
+                                    viewModel.clearError()
+                                    onOpenSettings()
+                                },
+                            )
+                        }
+
+                        state.searchNotice?.let { notice ->
+                            SearchNotice(
+                                message = notice,
+                                onDismiss = viewModel::clearSearchNotice,
+                            )
+                        }
+
+                        PaperComposer(
+                            value = state.input,
+                            onValueChange = viewModel::updateInput,
+                            isStreaming = state.isStreaming,
+                            hasHistory = messages.isNotEmpty(),
+                            searchMode = state.searchMode,
+                            searchProvider = state.settings.searchKind,
+                            searchCount = state.settings.searchCount,
+                            bochaConfigured = state.settings.bochaApiKey.isNotBlank(),
+                            activeModelName = state.activeModel?.displayName ?: "",
+                            activeModelId = state.activeModel?.id,
+                            modelOptions = state.enabledModels,
+                            onToggleSearch = viewModel::toggleSearch,
+                            onSelectProvider = viewModel::setSearchProvider,
+                            onSelectCount = viewModel::setSearchCount,
+                            onSelectModel = viewModel::selectModel,
+                            onSend = {
+                                viewModel.send()
+                                focusRequester.requestFocus()
+                                keyboard?.show()
+                            },
+                            onStop = viewModel::stop,
+                            focusRequester = focusRequester,
+                            onFocusStateChanged = { composerFocused = it },
+                        )
+                    }
                 }
             }
 
-            items(
-                items = messages,
-                key = { message -> message.id },
-            ) { message ->
-                MessageItem(
-                    message = message,
-                    streamingContent = if (state.streamingMessageId == message.id) {
-                        state.streamingContent
-                    } else {
-                        null
+            if (!nearBottom && messages.isNotEmpty()) {
+                JumpToLatest(
+                    count = unreadCount,
+                    onClick = {
+                        unreadCount = 0
+                        scope.launch { listState.animateScrollToItem(composerIndex) }
                     },
-                    isStreaming = state.streamingMessageId == message.id,
-                    citations = state.citations[message.id].orEmpty(),
-                    isSearching = state.streamingMessageId == message.id && state.isSearching,
-                    onRegenerate = { viewModel.regenerate(message.id) },
-                    modifier = Modifier.paperFade(),
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(end = 22.dp, bottom = 10.dp),
                 )
-            }
-
-            item(key = "composer") {
-                Column {
-                    AnimatedVisibility(
-                        visible = state.activeProvider == null || state.activeModel == null,
-                        enter = fadeIn(tween(200, easing = PaperEase)),
-                        exit = fadeOut(tween(160)),
-                    ) {
-                        KeyPrompt(onClick = onOpenSettings)
-                    }
-
-                    state.error?.let { error ->
-                        ErrorBanner(
-                            message = error,
-                            onDismiss = viewModel::clearError,
-                        )
-                    }
-
-                    state.searchNotice?.let { notice ->
-                        SearchNotice(
-                            message = notice,
-                            onDismiss = viewModel::clearSearchNotice,
-                        )
-                    }
-
-                    PaperComposer(
-                        value = state.input,
-                        onValueChange = viewModel::updateInput,
-                        isStreaming = state.isStreaming,
-                        hasHistory = messages.isNotEmpty(),
-                        searchMode = state.searchMode,
-                        searchProvider = state.settings.searchKind,
-                        searchCount = state.settings.searchCount,
-                        bochaConfigured = state.settings.bochaApiKey.isNotBlank(),
-                        activeModelName = state.activeModel?.displayName ?: "",
-                        activeModelId = state.activeModel?.id,
-                        modelOptions = state.enabledModels,
-                        onCycleSearchMode = viewModel::cycleSearchMode,
-                        onSelectProvider = viewModel::setSearchProvider,
-                        onSelectCount = viewModel::setSearchCount,
-                        onSelectModel = viewModel::selectModel,
-                        onSend = {
-                            viewModel.send()
-                            focusRequester.requestFocus()
-                            keyboard?.show()
-                        },
-                        onStop = viewModel::stop,
-                        focusRequester = focusRequester,
-                        onFocusStateChanged = { composerFocused = it },
-                    )
-                }
             }
         }
     }
@@ -462,31 +548,91 @@ private fun KeyPrompt(onClick: () -> Unit) {
 }
 
 @Composable
-private fun ErrorBanner(message: String, onDismiss: () -> Unit) {
+private fun ErrorBanner(
+    message: String,
+    onDismiss: () -> Unit,
+    onRetry: () -> Unit,
+    onOpenSettings: () -> Unit,
+) {
     val colors = PaperTheme.colors
-    Row(
+    val showSettings = message.contains("密钥") ||
+        message.contains("API Key") ||
+        message.contains("服务商") ||
+        message.contains("设置")
+
+    Column(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 2.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            text = message,
-            style = MaterialTheme.typography.bodySmall,
-            color = colors.danger,
-            modifier = Modifier.weight(1f),
-        )
-        IconButton(
-            onClick = onDismiss,
-            modifier = Modifier.size(28.dp),
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.danger,
+                modifier = Modifier.weight(1f),
+            )
+            IconButton(
+                onClick = onDismiss,
+                modifier = Modifier.size(28.dp),
+            ) {
+                Icon(
+                    Icons.Rounded.Close,
+                    contentDescription = "关闭",
+                    tint = colors.inkTertiary,
+                    modifier = Modifier.size(15.dp),
+                )
+            }
+        }
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(
-                Icons.Rounded.Close,
-                contentDescription = "关闭",
-                tint = colors.inkTertiary,
-                modifier = Modifier.size(15.dp),
+            if (showSettings) {
+                PaperTextButton(
+                    text = "去设置",
+                    onClick = onOpenSettings,
+                    color = colors.accent,
+                    style = MaterialTheme.typography.labelMedium,
+                )
+            }
+            PaperTextButton(
+                text = "重试",
+                onClick = onRetry,
+                color = colors.accent,
+                style = MaterialTheme.typography.labelMedium,
             )
         }
+    }
+}
+
+@Composable
+private fun JumpToLatest(
+    count: Int,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = PaperTheme.colors
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(50))
+            .background(colors.paperElevated)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.ArrowDownward,
+            contentDescription = null,
+            tint = colors.accent,
+            modifier = Modifier.size(13.dp),
+        )
+        Spacer(Modifier.width(5.dp))
+        Text(
+            text = if (count > 0) "回到最新 · $count" else "回到最新",
+            style = MaterialTheme.typography.labelMedium,
+            color = colors.accent,
+        )
     }
 }
 

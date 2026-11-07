@@ -19,14 +19,13 @@ data class ConversationEntity(
 
 object SearchMode {
     const val AUTO = "AUTO"
-    const val FORCE = "FORCE"
     const val OFF = "OFF"
 
-    fun next(mode: String): String = when (mode) {
-        AUTO -> FORCE
-        FORCE -> OFF
-        else -> AUTO
-    }
+    fun isOn(mode: String): Boolean = mode != OFF
+
+    fun next(mode: String): String = if (isOn(mode)) OFF else AUTO
+
+    fun normalize(mode: String): String = if (mode == OFF) OFF else AUTO
 }
 
 @Entity(

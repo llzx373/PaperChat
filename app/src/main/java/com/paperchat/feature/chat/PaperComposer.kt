@@ -84,7 +84,7 @@ fun PaperComposer(
     activeModelName: String,
     activeModelId: String?,
     modelOptions: List<EnabledModel>,
-    onCycleSearchMode: () -> Unit,
+    onToggleSearch: () -> Unit,
     onSelectProvider: (SearchKind) -> Unit,
     onSelectCount: (Int) -> Unit,
     onSelectModel: (String, String) -> Unit,
@@ -147,7 +147,7 @@ fun PaperComposer(
                     SearchChip(
                         mode = searchMode,
                         provider = searchProvider,
-                        onClick = onCycleSearchMode,
+                        onClick = onToggleSearch,
                         onLongClick = { menuOpen = true },
                     )
 
@@ -403,25 +403,11 @@ private fun SearchChip(
 ) {
     val colors = PaperTheme.colors
     val shape = RoundedCornerShape(50)
-    val background = when (mode) {
-        SearchMode.FORCE -> colors.accent
-        else -> Color.Transparent
-    }
-    val border = when (mode) {
-        SearchMode.AUTO -> colors.accent.copy(alpha = 0.5f)
-        SearchMode.FORCE -> colors.accent
-        else -> colors.rule
-    }
-    val textColor = when (mode) {
-        SearchMode.FORCE -> colors.paper
-        SearchMode.AUTO -> colors.accent
-        else -> colors.inkTertiary
-    }
-    val label = when (mode) {
-        SearchMode.FORCE -> "强制搜索"
-        SearchMode.OFF -> "不搜索"
-        else -> provider.label
-    }
+    val searchOn = SearchMode.isOn(mode)
+    val background = Color.Transparent
+    val border = if (searchOn) colors.accent.copy(alpha = 0.7f) else colors.rule
+    val textColor = if (searchOn) colors.accent else colors.inkTertiary
+    val label = if (searchOn) provider.label else "不搜索"
 
     Row(
         modifier = Modifier

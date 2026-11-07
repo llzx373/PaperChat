@@ -77,7 +77,8 @@ fun ProviderDetailPage(
     onBack: () -> Unit,
     onSave: (ProviderEntity, String) -> Unit,
     onTest: (ProviderEntity, String) -> Unit,
-    onRefreshModels: () -> Unit,
+    onRefreshModels: (ProviderProtocol, String, String) -> Unit,
+    onSetProviderEnabled: (Boolean) -> Unit,
     onAddCustomModel: (String, String) -> Unit,
     onUpdateModel: (ModelEntity) -> Unit,
     onDeleteModel: (String) -> Unit,
@@ -274,6 +275,41 @@ fun ProviderDetailPage(
                         },
                     )
 
+                    Spacer(Modifier.height(16.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                text = "启用供应商",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = colors.ink,
+                            )
+                            Text(
+                                text = if (provider.isLocked) {
+                                    "DeepSeek 供应商始终启用"
+                                } else {
+                                    "禁用后不会出现在模型选择与会话默认中"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.inkTertiary,
+                            )
+                        }
+                        if (provider.isLocked) {
+                            Text(
+                                text = "始终启用",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = colors.inkTertiary,
+                            )
+                        } else {
+                            PaperSwitch(
+                                checked = provider.enabled,
+                                onCheckedChange = onSetProviderEnabled,
+                            )
+                        }
+                    }
+
                     Spacer(Modifier.height(14.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -348,7 +384,7 @@ fun ProviderDetailPage(
                         Spacer(Modifier.weight(1f))
                         PaperTextButton(
                             text = "刷新",
-                            onClick = onRefreshModels,
+                            onClick = { onRefreshModels(protocol, baseUrl.trim(), key) },
                             color = colors.accent,
                             style = MaterialTheme.typography.labelMedium,
                         )
@@ -392,12 +428,25 @@ fun ProviderDetailPage(
                     }
 
                     if (modelError != null) {
-                        Text(
-                            text = modelError,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.danger,
-                            modifier = Modifier.padding(vertical = 6.dp),
-                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = modelError,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.danger,
+                                modifier = Modifier.weight(1f),
+                            )
+                            PaperTextButton(
+                                text = "重试",
+                                onClick = { onRefreshModels(protocol, baseUrl.trim(), key) },
+                                color = colors.accent,
+                                style = MaterialTheme.typography.labelMedium,
+                            )
+                        }
                     }
 
                     if (models.isEmpty() && !loadingModels) {

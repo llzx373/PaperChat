@@ -52,6 +52,7 @@ fun AddProviderPage(
     var baseUrl by remember { mutableStateOf(ProviderProtocol.OPENAI.endpointHint) }
     var apiKey by remember { mutableStateOf("") }
     var revealKey by remember { mutableStateOf(false) }
+    var preset by remember { mutableStateOf("custom") }
 
     fun applyProtocol(next: ProviderProtocol) {
         if (baseUrl.isBlank() || baseUrl == protocol.endpointHint) {
@@ -101,8 +102,9 @@ fun AddProviderPage(
             ) {
                 PaperChoiceChip(
                     label = "SiliconFlow",
-                    selected = name == "SiliconFlow" && protocol == ProviderProtocol.OPENAI,
+                    selected = preset == "siliconflow",
                     onClick = {
+                        preset = "siliconflow"
                         name = "SiliconFlow"
                         protocol = ProviderProtocol.OPENAI
                         baseUrl = "https://api.siliconflow.cn/v1"
@@ -110,8 +112,9 @@ fun AddProviderPage(
                 )
                 PaperChoiceChip(
                     label = "自定义",
-                    selected = false,
+                    selected = preset == "custom",
                     onClick = {
+                        preset = "custom"
                         if (name == "SiliconFlow") name = ""
                     },
                 )

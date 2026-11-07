@@ -23,6 +23,37 @@ class SettingsStore(
             if (value.isBlank()) secrets.remove(KEY_BOCHA_API_KEY) else secrets.put(KEY_BOCHA_API_KEY, value)
         }
 
+    var deepSeekSearchApiKey: String
+        get() = secrets.get(KEY_DEEPSEEK_SEARCH_API_KEY) ?: ""
+        set(value) {
+            if (value.isBlank()) {
+                secrets.remove(KEY_DEEPSEEK_SEARCH_API_KEY)
+            } else {
+                secrets.put(KEY_DEEPSEEK_SEARCH_API_KEY, value)
+            }
+        }
+
+    var deepSeekSearchBaseUrl: String
+        get() = prefs.getString(KEY_DEEPSEEK_SEARCH_BASE_URL, "") ?: ""
+        set(value) = prefs.edit().putString(KEY_DEEPSEEK_SEARCH_BASE_URL, value.trim()).apply()
+
+    var bochaBaseUrl: String
+        get() = prefs.getString(KEY_BOCHA_BASE_URL, DEFAULT_BOCHA_BASE_URL) ?: DEFAULT_BOCHA_BASE_URL
+        set(value) = prefs.edit()
+            .putString(KEY_BOCHA_BASE_URL, value.trim().ifBlank { DEFAULT_BOCHA_BASE_URL })
+            .apply()
+
+    var searchTimeoutMs: Int
+        get() = prefs.getInt(KEY_SEARCH_TIMEOUT_MS, DEFAULT_SEARCH_TIMEOUT_MS)
+            .coerceIn(MIN_SEARCH_TIMEOUT_MS, MAX_SEARCH_TIMEOUT_MS)
+        set(value) = prefs.edit()
+            .putInt(KEY_SEARCH_TIMEOUT_MS, value.coerceIn(MIN_SEARCH_TIMEOUT_MS, MAX_SEARCH_TIMEOUT_MS))
+            .apply()
+
+    var bochaFreshness: String
+        get() = prefs.getString(KEY_BOCHA_FRESHNESS, DEFAULT_FRESHNESS) ?: DEFAULT_FRESHNESS
+        set(value) = prefs.edit().putString(KEY_BOCHA_FRESHNESS, value).apply()
+
     var searchProvider: String
         get() = prefs.getString(KEY_SEARCH_PROVIDER, SearchKind.DEEPSEEK.id) ?: SearchKind.DEEPSEEK.id
         set(value) = prefs.edit().putString(KEY_SEARCH_PROVIDER, value).apply()
@@ -49,15 +80,22 @@ class SettingsStore(
         fetchContent: Boolean,
         defaultMode: String,
         bochaKey: String,
+        deepSeekKey: String? = null,
+        deepSeekBaseUrl: String? = null,
+        bochaBaseUrl: String? = null,
+        timeoutMs: Int? = null,
+        freshness: String? = null,
     ) {
         this.searchProvider = SearchKind.fromId(provider).id
         this.searchCount = count
         this.searchFetch = fetchContent
-        this.searchDefaultMode = when (defaultMode) {
-            SearchMode.FORCE, SearchMode.OFF -> defaultMode
-            else -> SearchMode.AUTO
-        }
+        this.searchDefaultMode = SearchMode.normalize(defaultMode)
         this.bochaApiKey = bochaKey.trim()
+        if (deepSeekKey != null) this.deepSeekSearchApiKey = deepSeekKey.trim()
+        if (deepSeekBaseUrl != null) this.deepSeekSearchBaseUrl = deepSeekBaseUrl
+        if (bochaBaseUrl != null) this.bochaBaseUrl = bochaBaseUrl
+        if (timeoutMs != null) this.searchTimeoutMs = timeoutMs
+        if (freshness != null) this.bochaFreshness = freshness
     }
 
     fun ensureBochaDebugKey(bochaKey: String) {
@@ -95,10 +133,21 @@ class SettingsStore(
 
     companion object {
         const val DEFAULT_SEARCH_COUNT = 5
+        const val DEFAULT_BOCHA_BASE_URL = "https://api.bocha.cn"
+        const val DEFAULT_SEARCH_TIMEOUT_MS = 8_000
+        const val MIN_SEARCH_TIMEOUT_MS = 3_000
+        const val MAX_SEARCH_TIMEOUT_MS = 30_000
+        const val DEFAULT_FRESHNESS = "noLimit"
+
         private const val KEY_LEGACY_MODEL = "model"
         private const val KEY_LEGACY_BASE_URL = "base_url"
         private const val KEY_LEGACY_API_KEY = "deepseek_api_key"
         private const val KEY_BOCHA_API_KEY = "bocha_api_key"
+        private const val KEY_DEEPSEEK_SEARCH_API_KEY = "deepseek_search_api_key"
+        private const val KEY_DEEPSEEK_SEARCH_BASE_URL = "deepseek_search_base_url"
+        private const val KEY_BOCHA_BASE_URL = "bocha_base_url"
+        private const val KEY_SEARCH_TIMEOUT_MS = "search_timeout_ms"
+        private const val KEY_BOCHA_FRESHNESS = "bocha_freshness"
         private const val KEY_SEARCH_PROVIDER = "search_provider"
         private const val KEY_SEARCH_COUNT = "search_count"
         private const val KEY_SEARCH_FETCH = "search_fetch"

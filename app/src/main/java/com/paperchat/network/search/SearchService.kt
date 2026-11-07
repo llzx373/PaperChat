@@ -1,8 +1,10 @@
 package com.paperchat.network.search
 
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.withTimeout
 
 class SearchService(
     private val deepSeek: DeepSeekSearchClient = DeepSeekSearchClient(),
@@ -16,21 +18,30 @@ class SearchService(
         val clean = query.trim().take(128)
         if (clean.isEmpty()) return SearchOutcome.Failed("搜索词为空")
 
-        return when (config.kind) {
-            SearchKind.DEEPSEEK -> deepSeek.search(
-                apiKey = config.deepSeekApiKey,
-                baseUrl = config.deepSeekBaseUrl,
-                query = clean,
-                originalQuestion = originalQuestion,
-                count = config.count,
-            )
+        return try {
+            withTimeout(config.timeoutMs) {
+                when (config.kind) {
+                    SearchKind.DEEPSEEK -> deepSeek.search(
+                        apiKey = config.deepSeekApiKey,
+                        baseUrl = config.deepSeekBaseUrl,
+                        query = clean,
+                        originalQuestion = originalQuestion,
+                        count = config.count,
+                    )
 
-            SearchKind.BOCHA -> bocha.search(
-                apiKey = config.bochaApiKey,
-                baseUrl = config.bochaBaseUrl,
-                query = clean,
-                count = config.count,
-            )
+                    SearchKind.BOCHA -> bocha.search(
+                        apiKey = config.bochaApiKey,
+                        baseUrl = config.bochaBaseUrl,
+                        query = clean,
+                        count = config.count,
+                        freshness = config.freshness,
+                    )
+                }
+            }
+        } catch (timeout: TimeoutCancellationException) {
+            SearchOutcome.Failed("搜索超时，请稍后再试")
+        } catch (error: Exception) {
+            SearchOutcome.Failed(error.message ?: "搜索失败")
         }
     }
 

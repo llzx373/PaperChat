@@ -19,6 +19,8 @@ data class SearchConfig(
     val bochaBaseUrl: String = "https://api.bocha.cn",
     val count: Int = 5,
     val fetchContent: Boolean = true,
+    val timeoutMs: Long = 8_000,
+    val freshness: String = "noLimit",
 )
 
 data class SearchResult(

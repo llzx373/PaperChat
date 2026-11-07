@@ -189,16 +189,21 @@ class ProvidersViewModel(
         }
     }
 
-    fun refreshModels(providerId: String? = _state.value.selectedProviderId) {
+    fun refreshModels(
+        providerId: String? = _state.value.selectedProviderId,
+        protocol: ProviderProtocol? = null,
+        baseUrl: String? = null,
+        apiKey: String? = null,
+    ) {
         val provider = _state.value.selectedProvider
         if (provider == null || providerId == null || provider.id != providerId) return
         viewModelScope.launch {
             _state.update { it.copy(loadingModels = true, modelError = null) }
-            val key = withContext(Dispatchers.IO) { providerRepository.getKey(provider.id) }
+            val key = apiKey ?: withContext(Dispatchers.IO) { providerRepository.getKey(provider.id) }
             when (
                 val result = modelListClient.fetch(
-                    protocol = ProviderProtocol.fromId(provider.protocol),
-                    baseUrl = provider.baseUrl,
+                    protocol = protocol ?: ProviderProtocol.fromId(provider.protocol),
+                    baseUrl = baseUrl ?: provider.baseUrl,
                     apiKey = key,
                 )
             ) {
@@ -214,15 +219,11 @@ class ProvidersViewModel(
                             )
                         }
                     } else {
-                        val models = withContext(Dispatchers.IO) {
+                        withContext(Dispatchers.IO) {
                             providerRepository.upsertFetchedModels(provider.id, result.models)
                         }
                         _state.update {
-                            it.copy(
-                                loadingModels = false,
-                                models = models,
-                                modelError = null,
-                            )
+                            it.copy(loadingModels = false, modelError = null)
                         }
                     }
                 }
@@ -248,11 +249,20 @@ class ProvidersViewModel(
             if (model == null) {
                 _state.update { it.copy(modelError = "模型名为空或已存在") }
             } else {
-                val models = withContext(Dispatchers.IO) {
-                    providerRepository.getModels(provider.id)
-                }
-                _state.update { it.copy(models = models, modelError = null) }
+                _state.update { it.copy(modelError = null) }
             }
+        }
+    }
+
+    fun setProviderEnabled(providerId: String, enabled: Boolean) {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                providerRepository.setProviderEnabled(providerId, enabled)
+            }
+            val provider = withContext(Dispatchers.IO) {
+                providerRepository.getProvider(providerId)
+            }
+            _state.update { it.copy(selectedProvider = provider) }
         }
     }
 

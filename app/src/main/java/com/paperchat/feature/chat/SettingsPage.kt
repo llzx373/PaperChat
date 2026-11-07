@@ -58,13 +58,13 @@ fun SettingsPage(
     activeProvider: ProviderEntity?,
     activeModel: ModelEntity?,
     onOpenProviders: () -> Unit,
+    onOpenSearchProviders: () -> Unit,
     onDismiss: () -> Unit,
     onSave: (ChatSettings) -> Unit,
 ) {
     val colors = PaperTheme.colors
 
     var draft by remember(initial) { mutableStateOf(initial) }
-    var revealBochaKey by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
@@ -136,7 +136,38 @@ fun SettingsPage(
             Spacer(Modifier.height(34.dp))
             PaperSectionTitle("搜索服务")
 
-            PaperFieldLabel("搜索服务商")
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(colors.wash.copy(alpha = 0.55f))
+                    .clickable(onClick = onOpenSearchProviders)
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = "搜索提供商",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = colors.ink,
+                    )
+                    Text(
+                        text = "DeepSeek / Bocha · 端点、Key、条目数与测试",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.inkTertiary,
+                        modifier = Modifier.padding(top = 3.dp),
+                    )
+                }
+                Icon(
+                    imageVector = Icons.Rounded.ChevronRight,
+                    contentDescription = null,
+                    tint = colors.inkTertiary,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+
+            Spacer(Modifier.height(22.dp))
+            PaperFieldLabel("默认搜索提供商")
             Spacer(Modifier.height(9.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 PaperChoiceChip(
@@ -151,32 +182,6 @@ fun SettingsPage(
                     onClick = { draft = draft.copy(searchProvider = SearchKind.BOCHA.id) },
                 )
             }
-
-            Spacer(Modifier.height(20.dp))
-            PaperFieldLabel("Bocha API Key")
-            Spacer(Modifier.height(7.dp))
-            PaperTextField(
-                value = draft.bochaApiKey,
-                onValueChange = { draft = draft.copy(bochaApiKey = it) },
-                placeholder = "选填，填写后可使用 Bocha 搜索",
-                visualTransformation = if (revealBochaKey) {
-                    VisualTransformation.None
-                } else {
-                    PasswordVisualTransformation()
-                },
-                trailing = {
-                    PaperIcon(
-                        icon = if (revealBochaKey) {
-                            Icons.Rounded.VisibilityOff
-                        } else {
-                            Icons.Rounded.Visibility
-                        },
-                        contentDescription = if (revealBochaKey) "隐藏密钥" else "显示密钥",
-                        onClick = { revealBochaKey = !revealBochaKey },
-                        tint = colors.inkTertiary,
-                    )
-                },
-            )
 
             Spacer(Modifier.height(22.dp))
             PaperFieldLabel("返回条目数")
@@ -223,21 +228,16 @@ fun SettingsPage(
             )
 
             Spacer(Modifier.height(24.dp))
-            PaperFieldLabel("新会话默认搜索模式")
+            PaperFieldLabel("新会话默认搜索")
             Spacer(Modifier.height(9.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 PaperChoiceChip(
-                    label = "自动",
-                    selected = draft.defaultSearchMode == SearchMode.AUTO,
+                    label = "搜索开",
+                    selected = SearchMode.isOn(draft.defaultSearchMode),
                     onClick = { draft = draft.copy(defaultSearchMode = SearchMode.AUTO) },
                 )
                 PaperChoiceChip(
-                    label = "强制",
-                    selected = draft.defaultSearchMode == SearchMode.FORCE,
-                    onClick = { draft = draft.copy(defaultSearchMode = SearchMode.FORCE) },
-                )
-                PaperChoiceChip(
-                    label = "关闭",
+                    label = "搜索关",
                     selected = draft.defaultSearchMode == SearchMode.OFF,
                     onClick = { draft = draft.copy(defaultSearchMode = SearchMode.OFF) },
                 )
