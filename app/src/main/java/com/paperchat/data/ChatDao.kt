@@ -9,8 +9,18 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface ChatDao {
-    @Query("SELECT * FROM conversations ORDER BY updatedAt DESC")
+    @Query("SELECT * FROM conversations ORDER BY pinned DESC, updatedAt DESC")
     fun observeConversations(): Flow<List<ConversationEntity>>
+
+    @Query(
+        "SELECT DISTINCT c.* FROM conversations c " +
+            "LEFT JOIN messages m ON m.conversationId = c.id " +
+            "WHERE c.title LIKE '%' || :query || '%' " +
+            "OR IFNULL(c.preview, '') LIKE '%' || :query || '%' " +
+            "OR m.content LIKE '%' || :query || '%' " +
+            "ORDER BY c.pinned DESC, c.updatedAt DESC",
+    )
+    fun searchConversations(query: String): Flow<List<ConversationEntity>>
 
     @Query("SELECT * FROM messages WHERE conversationId = :conversationId ORDER BY createdAt ASC")
     fun observeMessages(conversationId: String): Flow<List<MessageEntity>>
@@ -63,9 +73,24 @@ interface ChatDao {
     @Query("UPDATE conversations SET updatedAt = :updatedAt WHERE id = :id")
     suspend fun touchConversation(id: String, updatedAt: Long)
 
+    @Query("UPDATE conversations SET pinned = :pinned WHERE id = :id")
+    suspend fun setPinned(id: String, pinned: Boolean)
+
+    @Query("UPDATE conversations SET preview = :preview, updatedAt = :updatedAt WHERE id = :id")
+    suspend fun updatePreview(id: String, preview: String?, updatedAt: Long)
+
+    @Query(
+        "SELECT c.* FROM citations c INNER JOIN messages m ON c.messageId = m.id " +
+            "WHERE m.conversationId = :conversationId ORDER BY c.idx ASC",
+    )
+    suspend fun getCitations(conversationId: String): List<CitationEntity>
+
     @Query("DELETE FROM messages WHERE id = :id")
     suspend fun deleteMessage(id: String)
 
     @Query("DELETE FROM conversations WHERE id = :id")
     suspend fun deleteConversation(id: String)
+
+    @Query("DELETE FROM conversations")
+    suspend fun deleteAllConversations()
 }

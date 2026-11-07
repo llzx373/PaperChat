@@ -21,7 +21,7 @@ class AppContainer(context: Context) {
         appContext,
         PaperChatDatabase::class.java,
         "paperchat.db",
-    ).addMigrations(MIGRATION_1_2, MIGRATION_2_3).build()
+    ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4).build()
 
     private val secretStore: SecretStore = SecretStore(appContext)
 
@@ -63,6 +63,24 @@ class AppContainer(context: Context) {
                 )
                 db.execSQL(
                     "CREATE INDEX IF NOT EXISTS `index_citations_messageId` ON `citations` (`messageId`)",
+                )
+            }
+        }
+
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE conversations ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0",
+                )
+                db.execSQL("ALTER TABLE conversations ADD COLUMN preview TEXT")
+                db.execSQL(
+                    """
+                    UPDATE conversations SET preview = (
+                        SELECT content FROM messages
+                        WHERE messages.conversationId = conversations.id
+                        ORDER BY createdAt DESC LIMIT 1
+                    )
+                    """.trimIndent(),
                 )
             }
         }

@@ -72,6 +72,7 @@ class ChatViewModel(
     private var messagesJob: Job? = null
     private var citationsJob: Job? = null
     private var streamJob: Job? = null
+    private var conversationSearchJob: Job? = null
 
     private val json = Json {
         ignoreUnknownKeys = true
@@ -221,6 +222,70 @@ class ChatViewModel(
             )
             selectConversation(conversation.id)
             _state.update { it.copy(input = "", error = null, searchNotice = null) }
+        }
+    }
+
+    fun setConversationQuery(query: String) {
+        _state.update { it.copy(conversationQuery = query) }
+        conversationSearchJob?.cancel()
+        if (query.isBlank()) {
+            _state.update { it.copy(conversationSearchResults = emptyList()) }
+            return
+        }
+        conversationSearchJob = viewModelScope.launch {
+            repository.observeSearchConversations(query.trim()).collect { results ->
+                _state.update { it.copy(conversationSearchResults = results) }
+            }
+        }
+    }
+
+    fun renameConversation(conversationId: String, title: String) {
+        viewModelScope.launch {
+            repository.renameConversation(conversationId, title)
+        }
+    }
+
+    fun setConversationPinned(conversationId: String, pinned: Boolean) {
+        viewModelScope.launch {
+            repository.setPinned(conversationId, pinned)
+        }
+    }
+
+    fun clearAllConversations() {
+        viewModelScope.launch {
+            streamJob?.cancelAndJoin()
+            messagesJob?.cancel()
+            citationsJob?.cancel()
+            conversationSearchJob?.cancel()
+            currentConversationId = null
+            repository.clearAllConversations()
+            _state.update {
+                it.copy(
+                    conversationId = null,
+                    conversations = emptyList(),
+                    conversationQuery = "",
+                    conversationSearchResults = emptyList(),
+                    messages = emptyList(),
+                    citations = emptyMap(),
+                    title = "新纸",
+                    isStreaming = false,
+                    isSearching = false,
+                    streamingMessageId = null,
+                    streamingContent = "",
+                    omittedMessages = 0,
+                    error = null,
+                    searchNotice = null,
+                )
+            }
+        }
+    }
+
+    fun prepareExport(conversationId: String, onReady: (String, String) -> Unit) {
+        viewModelScope.launch {
+            val payload = withContext(Dispatchers.IO) {
+                repository.buildConversationMarkdown(conversationId)
+            } ?: return@launch
+            onReady(payload.fileName, payload.markdown)
         }
     }
 

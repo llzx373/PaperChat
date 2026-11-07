@@ -148,18 +148,33 @@ fun ChatScreen(
                     )
 
                     PaperPage.Conversations -> ConversationsPage(
-                        conversations = state.conversations,
+                        conversations = if (state.conversationQuery.isBlank()) {
+                            state.conversations
+                        } else {
+                            state.conversationSearchResults
+                        },
                         currentId = state.conversationId,
+                        query = state.conversationQuery,
+                        onQueryChange = viewModel::setConversationQuery,
                         onSelect = { id ->
+                            viewModel.setConversationQuery("")
                             viewModel.selectConversation(id)
                             page = PaperPage.Chat
                         },
                         onNew = {
+                            viewModel.setConversationQuery("")
                             viewModel.newConversation()
                             page = PaperPage.Chat
                         },
                         onDelete = viewModel::deleteConversation,
-                        onDismiss = { page = PaperPage.Chat },
+                        onRename = viewModel::renameConversation,
+                        onSetPinned = viewModel::setConversationPinned,
+                        onPrepareExport = viewModel::prepareExport,
+                        onClearAll = viewModel::clearAllConversations,
+                        onDismiss = {
+                            viewModel.setConversationQuery("")
+                            page = PaperPage.Chat
+                        },
                     )
 
                     PaperPage.Settings -> SettingsPage(

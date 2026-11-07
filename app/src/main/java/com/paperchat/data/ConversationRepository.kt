@@ -6,6 +6,8 @@ class ConversationRepository(private val dao: ChatDao) {
 
     fun observeConversations() = dao.observeConversations()
 
+    fun observeSearchConversations(query: String) = dao.searchConversations(query)
+
     fun observeMessages(conversationId: String) = dao.observeMessages(conversationId)
 
     fun observeCitations(conversationId: String) = dao.observeCitations(conversationId)
@@ -51,7 +53,7 @@ class ConversationRepository(private val dao: ChatDao) {
             createdAt = now,
         )
         dao.insertMessage(message)
-        dao.touchConversation(conversationId, now)
+        dao.updatePreview(conversationId, previewOf(text), now)
         return message
     }
 
@@ -86,11 +88,24 @@ class ConversationRepository(private val dao: ChatDao) {
                 error = error,
             ),
         )
-        dao.touchConversation(message.conversationId, System.currentTimeMillis())
+        val now = System.currentTimeMillis()
+        if (content.isNotBlank()) {
+            dao.updatePreview(message.conversationId, previewOf(content), now)
+        } else {
+            dao.touchConversation(message.conversationId, now)
+        }
     }
 
     suspend fun renameConversation(conversationId: String, title: String) {
-        dao.renameConversation(conversationId, title, System.currentTimeMillis())
+        dao.renameConversation(
+            conversationId,
+            title.trim().ifBlank { "新纸" },
+            System.currentTimeMillis(),
+        )
+    }
+
+    suspend fun setPinned(conversationId: String, pinned: Boolean) {
+        dao.setPinned(conversationId, pinned)
     }
 
     suspend fun updateSearchMode(conversationId: String, mode: String) {
@@ -107,10 +122,47 @@ class ConversationRepository(private val dao: ChatDao) {
     }
 
     suspend fun deleteMessage(messageId: String) {
+        val message = dao.getMessage(messageId)
         dao.deleteMessage(messageId)
+        if (message != null) refreshPreview(message.conversationId)
     }
 
     suspend fun deleteConversation(conversationId: String) {
         dao.deleteConversation(conversationId)
+    }
+
+    suspend fun clearAllConversations() {
+        dao.deleteAllConversations()
+    }
+
+    suspend fun buildConversationMarkdown(conversationId: String): ConversationExport? {
+        val conversation = dao.getConversation(conversationId) ?: return null
+        val messages = dao.getMessages(conversationId)
+        val citations = dao.getCitations(conversationId)
+        return ConversationMarkdown.build(conversation, messages, citations)
+    }
+
+    private suspend fun refreshPreview(conversationId: String) {
+        val last = dao.getMessages(conversationId)
+            .lastOrNull { it.content.isNotBlank() }
+        dao.updatePreview(
+            conversationId,
+            last?.content?.let(::previewOf),
+            System.currentTimeMillis(),
+        )
+    }
+
+    private fun previewOf(text: String): String {
+        val cleaned = text
+            .replace(Regex("```[\\s\\S]*?```"), "代码")
+            .replace(Regex("!\\[[^]]*]\\([^)]*\\)"), "图片")
+            .replace(Regex("\\[([^]]+)]\\([^)]*\\)"), "$1")
+            .replace(Regex("^[#>*\\-\\d.\\s]+"), "")
+            .replace(Regex("[*_`~]"), "")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+        return cleaned.ifBlank {
+            text.trim().replace(Regex("\\s+"), " ")
+        }.take(80)
     }
 }

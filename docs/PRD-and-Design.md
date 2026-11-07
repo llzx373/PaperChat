@@ -8,7 +8,7 @@
 | 平台 | Android |
 | 应用名 | PaperChat |
 | 包名 | `com.paperchat`（暂定） |
-| 当前版本 | `0.4.0-1`（仅 Debug） |
+| 当前版本 | `0.4.0-2`（仅 Debug） |
 | 目标版本 | `1.0.0` |
 | 最低版本 | Android 15（API 35） |
 
@@ -25,7 +25,7 @@
 ### 0.1 版本策略
 
 - 当前阶段**只发布 Debug 构建**：不配置 release 签名，不启用 R8 / resource shrink，不把 `assembleRelease` 作为交付物。
-- 版本名格式为 `n.n.n-x`，例如 `0.4.0-1`。
+- 版本名格式为 `n.n.n-x`，例如 `0.4.0-2`。
 - 除非明确提出，否则**只递增 `x`**；`n.n.n` 只有在功能阶段确认完成后才递增。
 - `versionCode` 每次构建递增，保持单调，避免覆盖安装失败。
 - APK 命名：`PaperChat-<versionName>-<variant>.apk`。
@@ -147,9 +147,10 @@ v1.0 明确不做：
 | 服务商 | Ollama / LM Studio 预设 | P0 | `[ ]` |
 | 服务商 | 允许 HTTP、跳过 HTTPS 校验 | P0 | `[ ]` |
 | 会话 | 会话列表、新建、选择、删除 | P0 | `[x]` |
-| 会话 | 重命名、预览摘要、置顶 | P0 | `[ ]` |
-| 会话 | 全文搜索 | P1 | `[ ]` |
-| 会话 | 导出 Markdown | P1 | `[ ]` |
+| 会话 | 重命名、预览摘要、置顶 | P0 | `[x]` |
+| 会话 | 全文搜索 | P1 | `[x]`（LIKE；FTS 索引后续优化） |
+| 会话 | 导出 Markdown | P1 | `[x]` |
+| 会话 | 清空全部会话 | P0 | `[x]` |
 | 设置 | 搜索设置 | P0 | `[x]` |
 | 设置 | 外观（纸色 / 深色 / 字号 / 动效） | P0 | `[ ]` |
 | 设置 | 对话（上下文预算 / 自动标题 / 保持键盘 / 流式开关） | P0 | `[ ]` |
@@ -454,12 +455,12 @@ v1.0 只内置两家，不允许新增或删除：
 ### 3.7 会话管理
 
 - 首页即新会话；左上角入口打开会话列表 `[x]`
-- 列表按「置顶 → 最近更新」排序 `[ ]`（当前仅按更新时间）
-- 显示标题、最后一条消息摘要、时间 `[~]`（当前显示标题与时间）
-- 标题规则：首条用户消息前 20–40 字；用户可重命名 `[~]`（自动标题已有，重命名 UI 待做）
-- 置顶、重命名、删除（二次确认）、清空全部 `[~]`（仅删除）
-- 全文搜索（Room FTS）`[ ]`
-- 导出单会话为 Markdown + 附件 zip `[ ]`
+- 列表按「置顶 → 最近更新」排序 `[x]`
+- 显示标题、最后一条消息摘要、时间 `[x]`
+- 标题规则：首条用户消息前 20–40 字；用户可重命名 `[x]`
+- 置顶、重命名、删除（二次确认）、清空全部 `[x]`
+- 全文搜索 `[x]`（当前使用 SQL LIKE 检索标题 / 预览 / 消息内容；FTS 索引列为后续优化）
+- 导出单会话为 Markdown `[x]`；附件 zip `[ ]`（附件功能待做）
 
 ### 3.8 设置
 
@@ -837,7 +838,9 @@ conversations(
   updatedAt INTEGER NOT NULL,
   searchMode TEXT NOT NULL DEFAULT 'AUTO',
   providerId TEXT,
-  modelId TEXT
+  modelId TEXT,
+  pinned INTEGER NOT NULL DEFAULT 0,
+  preview TEXT
 )
 
 messages(
@@ -908,15 +911,15 @@ models(
 
 - `MIGRATION_1_2`：conversations 增加 `searchMode`，新建 citations。
 - `MIGRATION_2_3`：conversations 增加 `providerId` / `modelId`，新建 providers / models。
+- `MIGRATION_3_4`：conversations 增加 `pinned` / `preview`，并从最后一条消息回填预览。
 
 #### 规划中的表与字段
 
 - `attachments`（M3）：id、messageId、kind、mime、localPath、originalName、size、width、height、extractedText、pageCount。
 - 搜索提供商配置不新建表：固定两项，端点 / 条目数 / 超时 / freshness 存在 `SettingsStore`，Key 存在 `SecretStore`。若后续需要启用状态与测试历史，再评估 `search_providers` 表。
 - `providers` 增加 `allowCleartext`、`allowInsecureTls`（M3 本地模型）。
-- `conversations` 增加 `pinned`、`preview`（会话管理）。
 - `messages` 可选增加 `usageJson`、`toolCallsJson`（统计与调试，非阻塞）。
-- `messages_fts`：Room FTS4/FTS5，用于全文搜索。
+- `messages_fts`：Room FTS4/FTS5，作为全文搜索的后续索引优化；当前使用 SQL LIKE。
 
 迁移原则：
 
@@ -1207,6 +1210,7 @@ OkHttpClient.Builder()
 | `ModelDefaults2026Test` | 2026 模型默认值、非对话模型过滤、显示名回退 |
 | `CitationParserTest` | 引用 `[n]` 解析 |
 | `ContextBudgetTest` | Token 估算、128k 预算、历史裁剪、最少保留、搜索两态与历史 `FORCE` 兼容 |
+| `ConversationMarkdownTest` | 会话 Markdown 导出、来源列表、空占位跳过、文件名清洗 |
 
 #### 待补
 
@@ -1238,6 +1242,7 @@ app/src/main/java/com/paperchat/
 ├── data/
 │   ├── ChatDao.kt
 │   ├── ConversationEntity.kt
+│   ├── ConversationMarkdown.kt
 │   ├── ConversationRepository.kt
 │   ├── CitationEntity.kt
 │   ├── PaperChatDatabase.kt
@@ -1297,6 +1302,7 @@ app/src/main/java/com/paperchat/
 │       └── Theme.kt
 └── test/java/com/paperchat/
     ├── data/context/ContextBudgetTest.kt
+    ├── data/ConversationMarkdownTest.kt
     ├── data/model/ModelDefaults2026Test.kt
     └── network/search/CitationParserTest.kt
 ```
@@ -1334,10 +1340,13 @@ app/src/main/java/com/paperchat/
 - `[x]` 错误条「去设置 / 重试」、回到最新按钮与新消息计数
 - `[x]` 引用上标、来源列表、来源持久化
 - `[x]` 会话列表、新建、选择、删除、自动标题
+- `[x]` 会话搜索（标题 / 预览 / 消息内容）、置顶、重命名、清空全部
+- `[x]` 会话最后消息预览与排序（置顶优先）
+- `[x]` 单会话导出 Markdown（系统文件选择器）
 - `[x]` Room 持久化、Keystore 加密
 - `[x]` Debug `.env` 注入（DeepSeek / Bocha / SiliconFlow）
 - `[x]` PRD 重写为 v0.5（供应商 / 模型动态管理版）
-- `[x]` 版本策略落地：`0.4.0-1`，仅 Debug
+- `[x]` 版本策略落地：`0.4.0-2`，仅 Debug
 - `[x]` 多供应商 / 模型管理重构已提交（`9d96329`）
 - `[x]` Anthropic 思考块工具续轮修复已提交（`176f849`）
 
@@ -1363,7 +1372,8 @@ app/src/main/java/com/paperchat/
 - `[~]` 错误恢复动作：去设置、重试已完成；继续生成待做
 - `[x]` 自动滚动「回到最新」按钮 + 新消息计数
 - `[ ]` 消息引用到输入框、编辑重发
-- `[ ]` 会话重命名、摘要预览、置顶
+- `[x]` 会话重命名、摘要预览、置顶
+- `[x]` 会话搜索（LIKE）、清空全部、导出 Markdown
 - `[ ]` 设置页补齐外观 / 对话 / 数据 / 关于
 - `[ ]` 首次启动引导、无 Key 引导
 - `[ ]` AI 生成内容标识
@@ -1432,6 +1442,7 @@ app/src/main/java/com/paperchat/
 - `[ ]` 搜索超时、部分失败、全部失败降级
 - `[x]` TokenEstimator 与上下文裁剪（`ContextBudgetTest`）
 - `[x]` 搜索开 / 关与历史 `FORCE` 兼容
+- `[x]` 会话 Markdown 导出格式与文件名清洗
 - `[ ]` 引用解析边界（越界、重复、非数字）
 - `[ ]` Markdown 块解析与流式尾块
 - `[ ]` Room DAO、级联删除、默认模型回退
@@ -1450,7 +1461,6 @@ app/src/main/java/com/paperchat/
 
 ### 7.9 已知问题
 
-- `ConversationsPage` 删除确认使用 `Crossfade`，按项目约定应改为元素级 `inkDissolve`。
 - `MessageEntity` 缺少 usage / tool_calls 字段，调试与统计能力有限。
 - `SettingsStore` 使用 SharedPreferences，与旧文档中的 DataStore 不一致；当前不作为阻塞项。
 - 2026 模型默认值表为静态规则，需要随服务商模型更新复核。
@@ -1475,7 +1485,7 @@ app/src/main/java/com/paperchat/
 9. 搜索开启时，系统提示包含当前时间与时区；相对时间查询能转换为明确日期。
 10. 正文抓取默认开启；关闭后不发起 Fetch 请求，搜索仍正常返回来源。
 11. 图片与 PDF 可作为输入；支持视觉的模型能正确描述图片；PDF 文本能被提问。
-12. 会话可新建、切换、重命名、置顶、删除；全文搜索命中正确。
+12. 会话可新建、切换、重命名、置顶、删除、清空全部；搜索能命中标题、预览与消息内容；单会话可导出 Markdown。
 13. 深色模式、字号缩放、减少动效均正常，无布局破裂。
 14. API Key 不出现在日志、数据库、导出文件中；Release APK 不包含 `.env` 中的 Key。
 15. 断网、错误 Key、402 余额不足、429 限流、流式中断均有明确提示与恢复路径。
@@ -1654,8 +1664,8 @@ Key: 可空或任意占位
 // app/build.gradle.kts（当前）
 android {
     defaultConfig {
-        versionCode = 5
-        versionName = "0.4.0-1"
+        versionCode = 6
+        versionName = "0.4.0-2"
     }
 
     buildTypes {

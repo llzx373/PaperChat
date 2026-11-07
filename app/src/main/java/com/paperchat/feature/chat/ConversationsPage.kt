@@ -1,9 +1,11 @@
 package com.paperchat.feature.chat
 
-import androidx.compose.animation.Crossfade
-import androidx.compose.animation.core.tween
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,6 +14,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -25,8 +28,19 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.DriveFileRenameOutline
+import androidx.compose.material.icons.rounded.FileDownload
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.PushPin
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -36,10 +50,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.paperchat.data.ConversationEntity
-import com.paperchat.ui.motion.PaperEase
+import com.paperchat.ui.component.PaperTextField
 import com.paperchat.ui.theme.PaperTheme
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -49,12 +65,42 @@ import java.util.Locale
 fun ConversationsPage(
     conversations: List<ConversationEntity>,
     currentId: String?,
+    query: String,
+    onQueryChange: (String) -> Unit,
     onSelect: (String) -> Unit,
     onNew: () -> Unit,
     onDelete: (String) -> Unit,
+    onRename: (String, String) -> Unit,
+    onSetPinned: (String, Boolean) -> Unit,
+    onPrepareExport: (String, (String, String) -> Unit) -> Unit,
+    onClearAll: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    var confirmingId by remember { mutableStateOf<String?>(null) }
+    val colors = PaperTheme.colors
+    val context = LocalContext.current
+    var renaming by remember { mutableStateOf<ConversationEntity?>(null) }
+    var deleting by remember { mutableStateOf<ConversationEntity?>(null) }
+    var confirmClearAll by remember { mutableStateOf(false) }
+    var pendingExport by remember { mutableStateOf<Pair<String, String>?>(null) }
+
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("text/markdown"),
+    ) { uri ->
+        val payload = pendingExport
+        if (uri != null && payload != null) {
+            val ok = runCatching {
+                context.contentResolver.openOutputStream(uri)?.use { output ->
+                    output.write(payload.second.toByteArray(Charsets.UTF_8))
+                } ?: error("无法打开文件")
+            }.isSuccess
+            Toast.makeText(
+                context,
+                if (ok) "已导出 Markdown" else "导出失败",
+                Toast.LENGTH_SHORT,
+            ).show()
+        }
+        pendingExport = null
+    }
 
     Column(Modifier.fillMaxSize()) {
         PaperTopBar(
@@ -74,11 +120,20 @@ fun ConversationsPage(
             },
         )
 
+        Column(Modifier.padding(horizontal = 22.dp)) {
+            PaperTextField(
+                value = query,
+                onValueChange = onQueryChange,
+                placeholder = "搜索会话或消息…",
+            )
+            Spacer(Modifier.height(8.dp))
+        }
+
         if (conversations.isEmpty()) {
             Text(
-                text = "还没有纸页",
+                text = if (query.isBlank()) "还没有纸页" else "没有匹配的会话",
                 style = MaterialTheme.typography.bodyMedium,
-                color = PaperTheme.colors.inkTertiary,
+                color = colors.inkTertiary,
                 modifier = Modifier.padding(horizontal = 22.dp, vertical = 28.dp),
             )
         } else {
@@ -89,7 +144,7 @@ fun ConversationsPage(
                 contentPadding = PaddingValues(
                     start = 22.dp,
                     end = 22.dp,
-                    top = 8.dp,
+                    top = 4.dp,
                     bottom = 16.dp,
                 ),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
@@ -101,115 +156,304 @@ fun ConversationsPage(
                     ConversationRow(
                         conversation = conversation,
                         selected = conversation.id == currentId,
-                        confirming = confirmingId == conversation.id,
                         onSelect = { onSelect(conversation.id) },
-                        onAskDelete = { confirmingId = conversation.id },
-                        onCancelDelete = { confirmingId = null },
-                        onConfirmDelete = {
-                            onDelete(conversation.id)
-                            confirmingId = null
+                        onRename = { renaming = conversation },
+                        onTogglePinned = {
+                            onSetPinned(conversation.id, !conversation.pinned)
                         },
+                        onExport = {
+                            onPrepareExport(conversation.id) { fileName, content ->
+                                pendingExport = fileName to content
+                                exportLauncher.launch(fileName)
+                            }
+                        },
+                        onDelete = { deleting = conversation },
                     )
+                }
+
+                if (query.isBlank()) {
+                    item(key = "clear-all") {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 14.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            PaperTextButton(
+                                text = "清空全部会话",
+                                onClick = { confirmClearAll = true },
+                                color = colors.danger.copy(alpha = 0.8f),
+                                style = MaterialTheme.typography.labelMedium,
+                            )
+                        }
+                    }
                 }
             }
         }
 
         Spacer(Modifier.navigationBarsPadding())
     }
+
+    renaming?.let { conversation ->
+        var title by remember(conversation.id) {
+            mutableStateOf(conversation.title.ifBlank { "新纸" })
+        }
+        AlertDialog(
+            onDismissRequest = { renaming = null },
+            containerColor = colors.paperElevated,
+            titleContentColor = colors.ink,
+            textContentColor = colors.inkSecondary,
+            title = { Text("重命名会话") },
+            text = {
+                Column {
+                    PaperTextField(
+                        value = title,
+                        onValueChange = { title = it },
+                        placeholder = "会话标题",
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = "标题会立即更新；留空则恢复为「新纸」。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.inkTertiary,
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onRename(conversation.id, title)
+                        renaming = null
+                    },
+                ) {
+                    Text("保存", color = colors.accent)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { renaming = null }) {
+                    Text("取消", color = colors.inkTertiary)
+                }
+            },
+        )
+    }
+
+    deleting?.let { conversation ->
+        AlertDialog(
+            onDismissRequest = { deleting = null },
+            containerColor = colors.paperElevated,
+            titleContentColor = colors.ink,
+            textContentColor = colors.inkSecondary,
+            title = { Text("删除这页纸？") },
+            text = {
+                Text(
+                    "「${conversation.title.ifBlank { "新纸" }}」及其消息、来源会一起删除。",
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onDelete(conversation.id)
+                        deleting = null
+                    },
+                    colors = ButtonDefaults.textButtonColors(contentColor = colors.danger),
+                ) {
+                    Text("删除")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleting = null }) {
+                    Text("保留", color = colors.inkTertiary)
+                }
+            },
+        )
+    }
+
+    if (confirmClearAll) {
+        AlertDialog(
+            onDismissRequest = { confirmClearAll = false },
+            containerColor = colors.paperElevated,
+            titleContentColor = colors.ink,
+            textContentColor = colors.inkSecondary,
+            title = { Text("清空全部会话？") },
+            text = { Text("所有纸页、消息和来源都会被删除，无法恢复。") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onClearAll()
+                        confirmClearAll = false
+                    },
+                    colors = ButtonDefaults.textButtonColors(contentColor = colors.danger),
+                ) {
+                    Text("清空")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmClearAll = false }) {
+                    Text("取消", color = colors.inkTertiary)
+                }
+            },
+        )
+    }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ConversationRow(
     conversation: ConversationEntity,
     selected: Boolean,
-    confirming: Boolean,
     onSelect: () -> Unit,
-    onAskDelete: () -> Unit,
-    onCancelDelete: () -> Unit,
-    onConfirmDelete: () -> Unit,
+    onRename: () -> Unit,
+    onTogglePinned: () -> Unit,
+    onExport: () -> Unit,
+    onDelete: () -> Unit,
 ) {
     val colors = PaperTheme.colors
+    var menuOpen by remember { mutableStateOf(false) }
+    val background = when {
+        selected -> colors.wash.copy(alpha = 0.85f)
+        conversation.pinned -> colors.wash.copy(alpha = 0.4f)
+        else -> Color.Transparent
+    }
 
-    Crossfade(
-        targetState = confirming,
-        animationSpec = tween(180, easing = PaperEase),
-        label = "deleteConfirm",
-    ) { isConfirming ->
-        if (isConfirming) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 56.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(colors.wash.copy(alpha = 0.85f))
-                    .padding(start = 12.dp, end = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = "删除这页纸？",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = colors.inkSecondary,
-                    modifier = Modifier.weight(1f),
+    Box {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 62.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(background)
+                .combinedClickable(
+                    role = Role.Button,
+                    onClick = onSelect,
+                    onLongClick = { menuOpen = true },
                 )
-                PaperTextButton(
-                    text = "删除",
-                    onClick = onConfirmDelete,
-                    color = colors.danger,
-                    style = MaterialTheme.typography.labelMedium,
-                )
-                PaperTextButton(
-                    text = "保留",
-                    onClick = onCancelDelete,
-                    color = colors.inkTertiary,
-                    style = MaterialTheme.typography.labelMedium,
-                )
-            }
-        } else {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 56.dp)
-                    .clip(RoundedCornerShape(14.dp))
+                .padding(start = 12.dp, end = 2.dp, top = 7.dp, bottom = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                Modifier
+                    .size(5.dp)
                     .background(
-                        if (selected) {
-                            colors.wash.copy(alpha = 0.85f)
-                        } else {
-                            Color.Transparent
-                        },
-                    )
-                    .clickable(onClick = onSelect)
-                    .padding(start = 12.dp, end = 0.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(
-                    Modifier
-                        .size(5.dp)
-                        .background(
-                            if (selected) colors.accent else Color.Transparent,
-                            CircleShape,
-                        ),
-                )
-                Spacer(Modifier.width(10.dp))
-                Column(Modifier.weight(1f)) {
+                        if (conversation.pinned) colors.accent else Color.Transparent,
+                        CircleShape,
+                    ),
+            )
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         text = conversation.title.ifBlank { "新纸" },
                         style = MaterialTheme.typography.bodyMedium,
                         color = colors.ink,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
                     )
-                    Text(
-                        text = formatTime(conversation.updatedAt),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.inkTertiary,
-                    )
+                    if (conversation.pinned) {
+                        Spacer(Modifier.width(5.dp))
+                        Icon(
+                            imageVector = Icons.Rounded.PushPin,
+                            contentDescription = "已置顶",
+                            tint = colors.accent,
+                            modifier = Modifier.size(12.dp),
+                        )
+                    }
                 }
+                val preview = conversation.preview?.takeIf { it.isNotBlank() }
+                Text(
+                    text = preview ?: "还没有消息",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.inkTertiary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 2.dp),
+                )
+                Text(
+                    text = formatTime(conversation.updatedAt),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.inkTertiary,
+                )
+            }
+            Box {
                 PaperIcon(
-                    icon = Icons.Rounded.DeleteOutline,
-                    contentDescription = "删除",
-                    onClick = onAskDelete,
+                    icon = Icons.Rounded.MoreVert,
+                    contentDescription = "更多操作",
+                    onClick = { menuOpen = true },
                     tint = colors.inkTertiary,
                 )
+                DropdownMenu(
+                    expanded = menuOpen,
+                    onDismissRequest = { menuOpen = false },
+                    containerColor = colors.paperElevated,
+                    shape = RoundedCornerShape(16.dp),
+                ) {
+                    DropdownMenuItem(
+                        text = { Text("重命名", style = MaterialTheme.typography.bodyMedium) },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Rounded.DriveFileRenameOutline,
+                                contentDescription = null,
+                                tint = colors.inkSecondary,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        },
+                        onClick = {
+                            menuOpen = false
+                            onRename()
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                text = if (conversation.pinned) "取消置顶" else "置顶",
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                        },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Rounded.PushPin,
+                                contentDescription = null,
+                                tint = colors.inkSecondary,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        },
+                        onClick = {
+                            menuOpen = false
+                            onTogglePinned()
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("导出 Markdown", style = MaterialTheme.typography.bodyMedium) },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Rounded.FileDownload,
+                                contentDescription = null,
+                                tint = colors.inkSecondary,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        },
+                        onClick = {
+                            menuOpen = false
+                            onExport()
+                        },
+                    )
+                    HorizontalDivider(color = colors.rule.copy(alpha = 0.7f))
+                    DropdownMenuItem(
+                        text = { Text("删除", style = MaterialTheme.typography.bodyMedium, color = colors.danger) },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Rounded.DeleteOutline,
+                                contentDescription = null,
+                                tint = colors.danger,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        },
+                        onClick = {
+                            menuOpen = false
+                            onDelete()
+                        },
+                    )
+                }
             }
         }
     }

@@ -15,6 +15,8 @@ data class ConversationEntity(
     @ColumnInfo(defaultValue = "AUTO") val searchMode: String = SearchMode.AUTO,
     val providerId: String? = null,
     val modelId: String? = null,
+    @ColumnInfo(defaultValue = "0") val pinned: Boolean = false,
+    val preview: String? = null,
 )
 
 object SearchMode {

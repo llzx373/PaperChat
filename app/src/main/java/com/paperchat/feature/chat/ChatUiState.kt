@@ -40,6 +40,8 @@ data class ChatUiState(
     val conversationId: String? = null,
     val title: String = "PaperChat",
     val conversations: List<ConversationEntity> = emptyList(),
+    val conversationQuery: String = "",
+    val conversationSearchResults: List<ConversationEntity> = emptyList(),
     val messages: List<MessageEntity> = emptyList(),
     val citations: Map<String, List<CitationEntity>> = emptyMap(),
     val providers: List<ProviderEntity> = emptyList(),

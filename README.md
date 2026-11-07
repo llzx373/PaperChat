@@ -2,9 +2,9 @@
 
 把 AI 对话放回纸上的 Android 助手。
 
-当前是 **v0.4.0-1 供应商管理版（Debug）**：打开应用是一页纸，内容从纸面浮现；DeepSeek 默认使用 Responses API，支持流式对话、网页搜索与引用来源。供应商和模型改为动态管理，支持 SiliconFlow 预置、自定义供应商与自动拉取模型列表。
+当前是 **v0.4.0-2 供应商与会话管理版（Debug）**：打开应用是一页纸，内容从纸面浮现；DeepSeek 默认使用 Responses API，支持流式对话、网页搜索与引用来源。供应商和模型改为动态管理，支持 SiliconFlow 预置、自定义供应商与自动拉取模型列表；会话支持搜索、置顶、重命名、导出与清空。
 
-版本与发布：当前只发布 Debug 构建，版本号采用 `n.n.n-x`（如 `0.4.0-1`）。除非明确要求，否则只递增 `x`；功能完整并确认后再评估 Release。
+版本与发布：当前只发布 Debug 构建，版本号采用 `n.n.n-x`（如 `0.4.0-2`）。除非明确要求，否则只递增 `x`；功能完整并确认后再评估 Release。
 
 ## 已实现
 
@@ -26,7 +26,8 @@
 - 搜索参数：返回条目数 3–10、DeepSeek 正文抓取（前 3 条，默认开启）
 - 引用与来源：回答中的 `[n]` 上标可点击，自动滚动并高亮对应来源，来源随消息持久化
 - 上下文预算：按模型窗口计算 128k 上限，自动省略较早消息并提示省略条数
-- 本地会话持久化（Room），会话列表、新建、删除、自动标题
+- 会话管理：列表搜索（标题 / 预览 / 消息内容）、置顶、重命名、删除、清空全部、导出 Markdown
+- 本地会话持久化（Room），会话列表、新建、删除、自动标题与最后消息预览
 - 密钥使用 Android Keystore 加密存储
 - 页面墨散转场：同一张纸上墨滴扩散侵蚀、从墨点聚现（`InkPageTransition`）
 - 深色「夜纸」模式
@@ -59,10 +60,10 @@ $env:JAVA_HOME='F:\SDK\jdk-21'
 .\gradlew.bat :app:assembleDebug
 
 # 3. 安装
-adb install -r app\build\outputs\apk\debug\PaperChat-0.4.0-1-debug.apk
+adb install -r app\build\outputs\apk\debug\PaperChat-0.4.0-2-debug.apk
 ```
 
-APK 路径：`app/build/outputs/apk/debug/PaperChat-0.4.0-1-debug.apk`
+APK 路径：`app/build/outputs/apk/debug/PaperChat-0.4.0-2-debug.apk`
 
 ## 说明
 
