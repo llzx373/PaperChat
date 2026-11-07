@@ -11,12 +11,21 @@
 - 自研块级 Markdown 渲染：标题、段落、列表、引用、代码块、表格、图片
 - 本地会话持久化（Room），会话列表、重命名、新建、删除
 - 设置页：API Key、模型、Base URL；密钥使用 Android Keystore 加密存储
+- 页面墨散转场：同一张纸上墨滴扩散侵蚀、从墨点聚现（`InkPageTransition`）
 - 深色「夜纸」模式
 - Debug 构建从仓库根目录 `.env` 注入 `DEEPSEEK_API_KEY` 与 `BOCHA_API_KEY`
 
 ## 本版暂未包含
 
 搜索、图片/PDF 输入、语音、公式、备份、分享。它们对应设计文档里的后续里程碑。
+
+## 开发约定
+
+- **页面切换统一走 `ui/motion/InkPageTransition`**，不要在页面里直接写 `Crossfade`、`AnimatedVisibility`、`AnimatedContent` 或横滑转场。
+- 新增页面只需要加页面枚举值和对应的 `when` 分支；转场时长与墨散节奏在 `InkTransitionDefaults` 里统一调整，不要在调用点硬编码。
+- 单个元素（列表项、提示条、按钮）的进出使用 `Modifier.inkDissolve`，不要用整页转场。
+- `PaperSurface` 只画一次，页面内容不要再自带纸张背景、阴影或圆角。
+- 完整视觉与动效规范见 `docs/PRD-and-Design.md` 4.4 节「页面转场实现约定」。
 
 ## 构建与安装
 

@@ -689,9 +689,37 @@ v1.0 通过 GitHub Releases 公开提供 APK 下载，暂不上架 Google Play �
 | 搜索中 | 1600ms 循环 | easeInOut | 三个墨点依次扩散，步进 260ms |
 | 来源展开 | 240ms | standard | 高度 + alpha |
 | 图片出现 | 360ms | springMedium | scale 0.94→1，alpha 0→1 |
-| 页面转场 | 280ms | standard | x ±16dp，alpha |
+| 页面转场 | 500ms | `InkEase` `CubicBezier(0.4, 0, 0.2, 1)` | 旧页轻微抖动后被墨滴扩散侵蚀，新页从零散墨块中聚现；纸面不动 |
 | 错误条 | 200ms | standard | alpha + 高度 |
 | 引用定位高亮 | 600ms | standard | 背景 wash 30%→0 |
+
+#### 页面转场实现约定
+
+所有页面级切换必须通过 `com.paperchat.ui.motion.InkPageTransition` 完成，不允许在页面里直接使用 `Crossfade`、`AnimatedVisibility`、`AnimatedContent` 或横滑/缩放来切换整页。
+
+```kotlin
+var page by rememberSaveable { mutableStateOf(PaperPage.Chat) }
+
+InkPageTransition(
+    target = page,
+    modifier = Modifier.fillMaxSize(),
+) { current ->
+    when (current) {
+        PaperPage.Chat -> ChatPage(...)
+        PaperPage.Conversations -> ConversationsPage(...)
+        PaperPage.Settings -> SettingsPage(...)
+    }
+}
+```
+
+约定：
+
+- **新增页面**：只增加页面枚举值（或 sealed class 分支）和对应的 `when` 分支；转场动画由模块统一处理，不要在页面内部再写进出场动画。
+- **参数统一**：时长、旧页散开比例、新页延迟、抖动区间、进出种子都在 `InkTransitionDefaults` 里调整，不要在调用点硬编码。
+- **纸面不动**：`PaperSurface` 只画一次，`InkPageTransition` 放在纸张容器内部；页面内容本身不应再包一层 `PaperSurface`、背景色或阴影。
+- **单个元素进出**：列表项、提示条、按钮等非整页元素使用 `Modifier.inkDissolve(progress, seed, jitter)`，不要用页面级转场。
+- **转场期间**：旧页面会拦截指针事件，新页面在上层；不要同时触发第二次页面切换，也不要依赖旧页面的点击。
+- **降级**：后续接入「精简动效」时，在 `InkPageTransition` 内部统一退回 `paperFade`，页面调用点不需要改动。
 
 #### 性能与降级
 
@@ -775,15 +803,15 @@ v1.0 通过 GitHub Releases 公开提供 APK 下载，暂不上架 Google Play �
 
 #### 4.5.4 会话列表
 
-- 从左侧滑入，背景为桌面深色，列表本身是另一张纸，略小并带阴影（像从纸堆抽出）。
+- 与对话页在同一张纸上墨散切换，不叠第二张纸、不横滑；列表内容直接落在纸面上。
 - 顶部：搜索框 + 「新对话」。
 - 条目：标题（衬线）、摘要（淡墨，单行省略）、时间；置顶项右上角小点。
 - 左滑删除（带撤销 Snackbar）；长按弹出重命名/导出。
-- 转场 280ms，纸页视差 8dp。
+- 转场由 `InkPageTransition` 统一处理（见 4.4「页面转场实现约定」）。
 
 #### 4.5.5 设置
 
-- 从右侧滑入的纸页，分组列表，细线分隔。
+- 与对话页在同一张纸上墨散切换，分组表单，细线分隔。
 - 不使用传统 Switch 的绿色；开关使用墨色轨道 + 纸色圆点。
 - 服务商编辑页：表单式，保存按钮在页脚；Key 输入框默认掩码，可切换显示。
 - 「网络」分组中的「允许 HTTP」「跳过证书校验」使用危险样式（朱砂）+ 说明文字，开启时弹确认框。

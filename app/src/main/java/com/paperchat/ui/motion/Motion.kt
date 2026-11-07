@@ -14,6 +14,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import kotlinx.coroutines.delay
 
 val PaperEase = CubicBezierEasing(0.16f, 1f, 0.3f, 1f)
+val InkEase = CubicBezierEasing(0.4f, 0f, 0.2f, 1f)
 
 @Composable
 fun Modifier.paperFade(

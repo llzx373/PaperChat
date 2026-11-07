@@ -2,7 +2,6 @@ package com.paperchat.feature.chat
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -52,6 +51,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.paperchat.ui.motion.InkPageTransition
 import com.paperchat.ui.motion.PaperEase
 import com.paperchat.ui.motion.paperFade
 import com.paperchat.ui.paper.PaperSurface
@@ -100,10 +100,9 @@ fun ChatScreen(viewModel: ChatViewModel) {
                     alpha = paperAlpha
                 },
         ) {
-            Crossfade(
-                targetState = page,
-                animationSpec = tween(280, easing = PaperEase),
-                label = "pageFade",
+            InkPageTransition(
+                target = page,
+                modifier = Modifier.fillMaxSize(),
             ) { current ->
                 when (current) {
                     PaperPage.Chat -> ChatPage(
