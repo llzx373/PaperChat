@@ -1,0 +1,45 @@
+# PaperChat
+
+把 AI 对话放回纸上的 Android 助手。
+
+当前是 **v0.1.0 手感版**：打开应用是一页纸，内容从纸面浮现；已经可以真实连接 DeepSeek 进行流式对话。
+
+## 已实现
+
+- 纸面视觉：暖白纸色、纸纹、桌面阴影、启动纸面展开
+- DeepSeek 流式对话（`deepseek-flash`），支持停止、重试、重写、复制
+- 自研块级 Markdown 渲染：标题、段落、列表、引用、代码块、表格、图片
+- 本地会话持久化（Room），会话列表、重命名、新建、删除
+- 设置页：API Key、模型、Base URL；密钥使用 Android Keystore 加密存储
+- 深色「夜纸」模式
+- Debug 构建从仓库根目录 `.env` 注入 `DEEPSEEK_API_KEY` 与 `BOCHA_API_KEY`
+
+## 本版暂未包含
+
+搜索、图片/PDF 输入、语音、公式、备份、分享。它们对应设计文档里的后续里程碑。
+
+## 构建与安装
+
+环境：JDK 21、Android SDK（本机为 `F:\SDK\android`）、Android 15+ 设备或模拟器。
+
+```powershell
+# 1. 准备根目录 .env
+DEEPSEEK_API_KEY=...
+BOCHA_API_KEY=...
+
+# 2. 构建
+$env:JAVA_HOME='F:\SDK\jdk-21'
+.\gradlew.bat :app:assembleDebug
+
+# 3. 安装
+adb install -r app\build\outputs\apk\debug\PaperChat-0.1.0-debug.apk
+```
+
+APK 路径：`app/build/outputs/apk/debug/PaperChat-0.1.0-debug.apk`
+
+## 说明
+
+- Debug APK 内含 `.env` 中的开发用 Key，仅用于本地体验，不要公开分发。
+- Release 构建不会内置任何 Key，首次启动由用户填写。
+- 本版模拟器冷启动约 2.5s；真机通常更快，后续可加 Baseline Profile 与启动优化。
+- 详细需求、视觉规范与技术设计见 `docs/PRD-and-Design.md`。

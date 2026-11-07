@@ -1,0 +1,30 @@
+# Secrets
+.env
+.env.*
+!.env.example
+local.properties
+*.jks
+*.keystore
+*.p12
+
+# Android / Gradle
+.gradle/
+build/
+**/build/
+captures/
+.externalNativeBuild/
+.cxx/
+*.iml
+.idea/
+app/release/
+
+# Tooling
+.commandcode/
+
+# Local demo captures and APKs
+artifacts/
+*.apk
+
+# OS
+.DS_Store
+Thumbs.db

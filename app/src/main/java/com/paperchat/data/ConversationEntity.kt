@@ -1,0 +1,49 @@
+package com.paperchat.data
+
+import androidx.room.Entity
+import androidx.room.ForeignKey
+import androidx.room.Index
+import androidx.room.PrimaryKey
+
+@Entity(tableName = "conversations")
+data class ConversationEntity(
+    @PrimaryKey val id: String,
+    val title: String,
+    val createdAt: Long,
+    val updatedAt: Long,
+)
+
+@Entity(
+    tableName = "messages",
+    foreignKeys = [
+        ForeignKey(
+            entity = ConversationEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["conversationId"],
+            onDelete = ForeignKey.CASCADE,
+        ),
+    ],
+    indices = [Index("conversationId")],
+)
+data class MessageEntity(
+    @PrimaryKey val id: String,
+    val conversationId: String,
+    val role: String,
+    val content: String,
+    val reasoning: String = "",
+    val status: String = "completed",
+    val createdAt: Long,
+    val error: String? = null,
+)
+
+object MessageRole {
+    const val USER = "user"
+    const val ASSISTANT = "assistant"
+}
+
+object MessageStatus {
+    const val STREAMING = "streaming"
+    const val COMPLETED = "completed"
+    const val STOPPED = "stopped"
+    const val FAILED = "failed"
+}
