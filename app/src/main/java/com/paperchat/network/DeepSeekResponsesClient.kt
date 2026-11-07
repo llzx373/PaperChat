@@ -232,6 +232,31 @@ class DeepSeekResponsesClient(
                     put("content", message.content)
                 }
 
+                is ChatApiMessage.User -> addJsonObject {
+                    put("role", "user")
+                    if (message.images.isEmpty()) {
+                        put("content", message.text)
+                    } else {
+                        putJsonArray("content") {
+                            if (message.text.isNotBlank()) {
+                                addJsonObject {
+                                    put("type", "input_text")
+                                    put("text", message.text)
+                                }
+                            }
+                            message.images.forEach { image ->
+                                addJsonObject {
+                                    put("type", "input_image")
+                                    put(
+                                        "image_url",
+                                        "data:${image.mimeType};base64,${image.base64}",
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
                 is ChatApiMessage.Assistant -> {
                     message.reasoningItems.forEach { item -> add(item) }
                     if (!message.content.isNullOrBlank()) {

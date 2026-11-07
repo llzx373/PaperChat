@@ -55,6 +55,36 @@ interface ChatDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertCitations(citations: List<CitationEntity>)
 
+    @Query(
+        "SELECT a.* FROM attachments a INNER JOIN messages m ON a.messageId = m.id " +
+            "WHERE m.conversationId = :conversationId ORDER BY a.sortOrder ASC",
+    )
+    fun observeAttachments(conversationId: String): Flow<List<AttachmentEntity>>
+
+    @Query(
+        "SELECT a.* FROM attachments a INNER JOIN messages m ON a.messageId = m.id " +
+            "WHERE m.conversationId = :conversationId ORDER BY a.sortOrder ASC",
+    )
+    suspend fun getAttachmentsForConversation(conversationId: String): List<AttachmentEntity>
+
+    @Query("SELECT * FROM attachments WHERE messageId = :messageId ORDER BY sortOrder ASC")
+    suspend fun getAttachments(messageId: String): List<AttachmentEntity>
+
+    @Query("SELECT * FROM attachments WHERE messageId IN (:messageIds)")
+    suspend fun getAttachmentsForMessages(messageIds: List<String>): List<AttachmentEntity>
+
+    @Query("SELECT * FROM attachments")
+    suspend fun getAllAttachments(): List<AttachmentEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAttachments(attachments: List<AttachmentEntity>)
+
+    @Query("DELETE FROM attachments WHERE messageId = :messageId")
+    suspend fun deleteAttachments(messageId: String)
+
+    @Query("DELETE FROM attachments WHERE id = :id")
+    suspend fun deleteAttachment(id: String)
+
     @Query("UPDATE messages SET status = :status WHERE status = 'streaming'")
     suspend fun updateStreamingStatus(status: String)
 

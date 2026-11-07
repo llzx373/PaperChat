@@ -76,7 +76,7 @@ fun SettingsPage(
     onDismiss: () -> Unit,
     onSave: (ChatSettings) -> Unit,
     onRefreshStorage: () -> Unit,
-    onClearAttachments: () -> Unit,
+    onClearCache: () -> Unit,
     onDeleteAllConversations: () -> Unit,
     onClearNotice: () -> Unit,
 ) {
@@ -364,9 +364,9 @@ fun SettingsPage(
             HorizontalDivider(color = colors.rule.copy(alpha = 0.7f))
             Spacer(Modifier.height(14.dp))
             ActionRow(
-                title = "清理附件缓存",
-                subtitle = "删除已缓存的附件与图片，不影响会话内容",
-                onClick = onClearAttachments,
+                title = "清理缓存",
+                subtitle = "删除临时图片与缓存文件，不影响会话与附件",
+                onClick = onClearCache,
             )
             Spacer(Modifier.height(14.dp))
             HorizontalDivider(color = colors.rule.copy(alpha = 0.7f))

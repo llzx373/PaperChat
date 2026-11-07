@@ -1,6 +1,10 @@
 package com.paperchat.feature.chat
 
+import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -53,9 +57,12 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.unit.dp
+import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.paperchat.data.AttachmentEntity
 import com.paperchat.feature.providers.AddProviderPage
 import com.paperchat.feature.providers.ProviderDetailPage
 import com.paperchat.feature.providers.ProvidersPage
@@ -67,6 +74,8 @@ import com.paperchat.ui.motion.paperFade
 import com.paperchat.ui.paper.PaperSurface
 import com.paperchat.ui.theme.PaperTheme
 import kotlinx.coroutines.launch
+import java.io.File
+import java.util.UUID
 
 private sealed interface PaperPage {
     data object Onboarding : PaperPage
@@ -216,7 +225,7 @@ fun ChatScreen(
                             page = PaperPage.Chat
                         },
                         onRefreshStorage = viewModel::refreshStorageUsage,
-                        onClearAttachments = viewModel::clearAttachments,
+                        onClearCache = viewModel::clearCache,
                         onDeleteAllConversations = viewModel::clearAllConversations,
                         onClearNotice = viewModel::clearSettingsNotice,
                     )
@@ -329,6 +338,51 @@ private fun ChatPage(
     var composerFocused by remember { mutableStateOf(false) }
     var unreadCount by remember { mutableStateOf(0) }
     var lastMessageCount by remember { mutableStateOf(messages.size) }
+    var viewerAttachment by remember { mutableStateOf<AttachmentEntity?>(null) }
+    var cameraUri by remember { mutableStateOf<Uri?>(null) }
+    var cameraFile by remember { mutableStateOf<File?>(null) }
+    val context = LocalContext.current
+
+    val imagePicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickMultipleVisualMedia(4),
+    ) { uris ->
+        viewModel.attachImages(uris)
+    }
+    val documentPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenMultipleDocuments(),
+    ) { uris ->
+        viewModel.attachDocuments(uris)
+    }
+    val cameraLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.TakePicture(),
+    ) { success ->
+        val uri = cameraUri
+        val file = cameraFile
+        cameraUri = null
+        cameraFile = null
+        if (success && uri != null) {
+            viewModel.attachImages(listOf(uri))
+        } else {
+            file?.delete()
+        }
+    }
+
+    val takePhoto: () -> Unit = {
+        val directory = File(context.cacheDir, "camera").apply { mkdirs() }
+        val file = File(directory, "${UUID.randomUUID()}.jpg")
+        val uri = FileProvider.getUriForFile(
+            context,
+            "${context.packageName}.fileprovider",
+            file,
+        )
+        cameraFile = file
+        cameraUri = uri
+        runCatching { cameraLauncher.launch(uri) }.onFailure {
+            file.delete()
+            cameraFile = null
+            cameraUri = null
+        }
+    }
 
     val nearBottom by remember {
         derivedStateOf {
@@ -361,6 +415,12 @@ private fun ChatPage(
 
     LaunchedEffect(state.streamingContent.length) {
         if (nearBottom) listState.scrollToItem(composerIndex)
+    }
+
+    LaunchedEffect(state.draftAttachments.size, state.attachmentsBusy) {
+        if (state.attachmentsBusy || state.draftAttachments.isNotEmpty()) {
+            listState.animateScrollToItem(composerIndex)
+        }
     }
 
     LaunchedEffect(composerFocused) {
@@ -446,6 +506,7 @@ private fun ChatPage(
                         },
                         isStreaming = state.streamingMessageId == message.id,
                         citations = state.citations[message.id].orEmpty(),
+                        attachments = state.attachments[message.id].orEmpty(),
                         isSearching = state.streamingMessageId == message.id && state.isSearching,
                         canContinue = message.id == messages.lastOrNull()?.id,
                         onRegenerate = { viewModel.regenerate(message.id) },
@@ -460,6 +521,7 @@ private fun ChatPage(
                             focusRequester.requestFocus()
                             keyboard?.show()
                         },
+                        onOpenAttachment = { viewerAttachment = it },
                         modifier = Modifier.paperFade(),
                     )
                 }
@@ -490,6 +552,13 @@ private fun ChatPage(
                             SearchNotice(
                                 message = notice,
                                 onDismiss = viewModel::clearSearchNotice,
+                            )
+                        }
+
+                        state.attachmentNotice?.let { notice ->
+                            SearchNotice(
+                                message = notice,
+                                onDismiss = viewModel::clearAttachmentNotice,
                             )
                         }
 
@@ -527,11 +596,35 @@ private fun ChatPage(
                             activeModelName = state.activeModel?.displayName ?: "",
                             activeModelId = state.activeModel?.id,
                             modelOptions = state.enabledModels,
+                            supportsVision = state.activeModel?.supportsVision == true,
+                            draftAttachments = state.draftAttachments,
+                            attachmentsBusy = state.attachmentsBusy,
                             editing = state.editingMessageId != null,
                             onToggleSearch = viewModel::toggleSearch,
                             onSelectProvider = viewModel::setSearchProvider,
                             onSelectCount = viewModel::setSearchCount,
                             onSelectModel = viewModel::selectModel,
+                            onPickImages = {
+                                imagePicker.launch(
+                                    PickVisualMediaRequest(
+                                        ActivityResultContracts.PickVisualMedia.ImageOnly,
+                                    ),
+                                )
+                            },
+                            onTakePhoto = takePhoto,
+                            onPickDocuments = {
+                                documentPicker.launch(
+                                    arrayOf(
+                                        "application/pdf",
+                                        "application/vnd.openxmlformats-officedocument." +
+                                            "wordprocessingml.document",
+                                        "text/plain",
+                                        "text/markdown",
+                                        "image/*",
+                                    ),
+                                )
+                            },
+                            onRemoveAttachment = viewModel::removeDraftAttachment,
                             onSend = {
                                 viewModel.send()
                                 if (state.settings.keepKeyboardEnabled) {
@@ -569,6 +662,13 @@ private fun ChatPage(
             onConfirm = viewModel::acknowledgeSearchPrivacy,
             onCancel = viewModel::cancelSearchPrivacy,
             onDismiss = viewModel::dismissSearchPrivacyPrompt,
+        )
+    }
+
+    viewerAttachment?.let { attachment ->
+        AttachmentViewerDialog(
+            attachment = attachment,
+            onDismiss = { viewerAttachment = null },
         )
     }
 }

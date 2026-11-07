@@ -8,6 +8,8 @@ import com.paperchat.data.ModelEntity
 import com.paperchat.data.ProviderEntity
 import com.paperchat.data.SearchMode
 import com.paperchat.data.StorageUsage
+import com.paperchat.data.AttachmentEntity
+import com.paperchat.data.attachments.DraftAttachment
 import com.paperchat.data.settings.DarkMode
 import com.paperchat.data.settings.FontScale
 import com.paperchat.data.settings.MotionScale
@@ -63,6 +65,10 @@ data class ChatUiState(
     val conversationQuery: String = "",
     val conversationSearchResults: List<ConversationEntity> = emptyList(),
     val messages: List<MessageEntity> = emptyList(),
+    val attachments: Map<String, List<AttachmentEntity>> = emptyMap(),
+    val draftAttachments: List<DraftAttachment> = emptyList(),
+    val attachmentsBusy: Boolean = false,
+    val attachmentNotice: String? = null,
     val citations: Map<String, List<CitationEntity>> = emptyMap(),
     val providers: List<ProviderEntity> = emptyList(),
     val enabledModels: List<EnabledModel> = emptyList(),

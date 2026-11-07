@@ -188,6 +188,30 @@ class ChatCompletionsClient(
             put("content", content)
         }
 
+        is ChatApiMessage.User -> buildJsonObject {
+            put("role", "user")
+            if (images.isEmpty()) {
+                put("content", text)
+            } else {
+                putJsonArray("content") {
+                    if (text.isNotBlank()) {
+                        addJsonObject {
+                            put("type", "text")
+                            put("text", text)
+                        }
+                    }
+                    images.forEach { image ->
+                        addJsonObject {
+                            put("type", "image_url")
+                            putJsonObject("image_url") {
+                                put("url", "data:${image.mimeType};base64,${image.base64}")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         is ChatApiMessage.Assistant -> buildJsonObject {
             put("role", "assistant")
             if (content.isNullOrBlank()) {

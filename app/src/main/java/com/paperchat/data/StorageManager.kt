@@ -18,9 +18,8 @@ class StorageManager(context: Context) {
         attachmentBytes = directorySize(attachmentsDir()) + directorySize(cacheDir()),
     )
 
-    fun clearAttachments(): Long {
-        val freed = directorySize(attachmentsDir()) + directorySize(cacheDir())
-        attachmentsDir().deleteRecursively()
+    fun clearCache(): Long {
+        val freed = directorySize(cacheDir())
         cacheDir().listFiles()?.forEach { it.deleteRecursively() }
         return freed
     }

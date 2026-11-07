@@ -1,5 +1,7 @@
 package com.paperchat.feature.chat
 
+import android.net.Uri
+import android.util.Base64
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -8,6 +10,8 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.paperchat.AppContainer
 import com.paperchat.BuildConfig
 import com.paperchat.data.ActiveProvider
+import com.paperchat.data.AttachmentEntity
+import com.paperchat.data.AttachmentKind
 import com.paperchat.data.CitationEntity
 import com.paperchat.data.ConversationRepository
 import com.paperchat.data.EnabledModel
@@ -21,6 +25,10 @@ import com.paperchat.data.SearchCredentials
 import com.paperchat.data.SearchMode
 import com.paperchat.data.StorageManager
 import com.paperchat.data.StorageUsage
+import com.paperchat.data.attachments.AttachmentBudget
+import com.paperchat.data.attachments.AttachmentProcessor
+import com.paperchat.data.attachments.DraftAttachment
+import com.paperchat.data.attachments.ImportOutcome
 import com.paperchat.data.context.ContextBudget
 import com.paperchat.data.context.ContextOverflow
 import com.paperchat.data.context.TokenEstimator
@@ -29,6 +37,7 @@ import com.paperchat.data.settings.FontScale
 import com.paperchat.data.settings.MotionScale
 import com.paperchat.data.settings.PaperTone
 import com.paperchat.data.settings.SettingsStore
+import com.paperchat.network.ApiImage
 import com.paperchat.network.ChatApiMessage
 import com.paperchat.network.ChatStreamEvent
 import com.paperchat.network.LlmClientFactory
@@ -60,6 +69,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import java.io.File
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.util.UUID
@@ -71,6 +81,7 @@ class ChatViewModel(
     private val clientFactory: LlmClientFactory,
     private val searchService: SearchService,
     private val storageManager: StorageManager,
+    private val attachmentProcessor: AttachmentProcessor,
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(ChatUiState())
@@ -79,6 +90,7 @@ class ChatViewModel(
     private var currentConversationId: String? = null
     private var messagesJob: Job? = null
     private var citationsJob: Job? = null
+    private var attachmentsJob: Job? = null
     private var streamJob: Job? = null
     private var conversationSearchJob: Job? = null
 
@@ -98,6 +110,7 @@ class ChatViewModel(
                         siliconFlowKey = BuildConfig.SILICONFLOW_API_KEY,
                     )
                     repository.stopStaleStreams()
+                    attachmentProcessor.cleanupOrphans(repository.allAttachmentPaths())
                     BootState(
                         settings = readSettings(),
                         onboardingDone = settingsStore.onboardingDone,
@@ -215,10 +228,12 @@ class ChatViewModel(
 
     fun selectConversation(conversationId: String) {
         if (currentConversationId == conversationId) return
+        discardDraftFiles()
         currentConversationId = conversationId
 
         messagesJob?.cancel()
         citationsJob?.cancel()
+        attachmentsJob?.cancel()
 
         val conversation = _state.value.conversations.firstOrNull { it.id == conversationId }
         _state.update {
@@ -227,6 +242,7 @@ class ChatViewModel(
                 title = conversation?.title ?: "新纸",
                 searchMode = conversation?.searchMode ?: SearchMode.AUTO,
                 messages = emptyList(),
+                attachments = emptyMap(),
                 citations = emptyMap(),
                 error = null,
                 searchNotice = null,
@@ -248,10 +264,19 @@ class ChatViewModel(
             }
         }
 
+        attachmentsJob = viewModelScope.launch {
+            repository.observeAttachments(conversationId).collect { attachments ->
+                _state.update {
+                    it.copy(attachments = attachments.groupBy { attachment -> attachment.messageId })
+                }
+            }
+        }
+
         viewModelScope.launch { resolveActiveForCurrentConversation() }
     }
 
     fun newConversation() {
+        discardDraftFiles()
         if (_state.value.messages.isEmpty()) {
             _state.update {
                 it.copy(
@@ -310,10 +335,12 @@ class ChatViewModel(
     }
 
     fun clearAllConversations() {
+        discardDraftFiles()
         viewModelScope.launch {
             streamJob?.cancelAndJoin()
             messagesJob?.cancel()
             citationsJob?.cancel()
+            attachmentsJob?.cancel()
             conversationSearchJob?.cancel()
             currentConversationId = null
             repository.clearAllConversations()
@@ -325,6 +352,7 @@ class ChatViewModel(
                     conversationQuery = "",
                     conversationSearchResults = emptyList(),
                     messages = emptyList(),
+                    attachments = emptyMap(),
                     citations = emptyMap(),
                     title = "新纸",
                     isStreaming = false,
@@ -351,16 +379,19 @@ class ChatViewModel(
     }
 
     fun deleteConversation(conversationId: String) {
+        if (currentConversationId == conversationId) discardDraftFiles()
         viewModelScope.launch {
             if (currentConversationId == conversationId) {
                 streamJob?.cancelAndJoin()
                 messagesJob?.cancel()
                 citationsJob?.cancel()
+                attachmentsJob?.cancel()
                 currentConversationId = null
                 _state.update {
                     it.copy(
                         conversationId = null,
                         messages = emptyList(),
+                        attachments = emptyMap(),
                         citations = emptyMap(),
                         title = "新纸",
                         isStreaming = false,
@@ -379,10 +410,194 @@ class ChatViewModel(
         _state.update { it.copy(input = value, error = null) }
     }
 
+    fun attachImages(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        val snapshot = _state.value
+        val conversationId = snapshot.conversationId ?: return
+        if (snapshot.editingMessageId != null) {
+            _state.update { it.copy(error = "编辑消息时不能添加附件") }
+            return
+        }
+        if (snapshot.attachmentsBusy) return
+        if (snapshot.activeModel?.supportsVision != true) {
+            _state.update { it.copy(error = "当前模型不支持图片输入，请切换视觉模型") }
+            return
+        }
+
+        val existingImages = snapshot.draftAttachments.count {
+            AttachmentKind.isImage(it.kind)
+        }
+        val remaining = (AttachmentProcessor.MAX_IMAGES - existingImages).coerceAtLeast(0)
+        if (remaining == 0) {
+            _state.update { it.copy(error = "单条消息最多 4 张图片") }
+            return
+        }
+
+        val accepted = uris.take(remaining)
+        _state.update {
+            it.copy(
+                attachmentsBusy = true,
+                error = null,
+                attachmentNotice = if (accepted.size < uris.size) {
+                    "单条消息最多 4 张图片"
+                } else {
+                    null
+                },
+            )
+        }
+
+        viewModelScope.launch {
+            val outcome = runImport {
+                attachmentProcessor.importImages(conversationId, accepted)
+            } ?: return@launch
+            if (currentConversationId != conversationId) {
+                deleteDrafts(outcome.drafts)
+                _state.update { it.copy(attachmentsBusy = false) }
+                return@launch
+            }
+            applyImported(outcome)
+        }
+    }
+
+    fun attachDocuments(uris: List<Uri>) {
+        if (uris.isEmpty()) return
+        val snapshot = _state.value
+        val conversationId = snapshot.conversationId ?: return
+        if (snapshot.editingMessageId != null) {
+            _state.update { it.copy(error = "编辑消息时不能添加附件") }
+            return
+        }
+        if (snapshot.attachmentsBusy) return
+
+        _state.update { it.copy(attachmentsBusy = true, error = null, attachmentNotice = null) }
+
+        viewModelScope.launch {
+            val outcome = runImport {
+                attachmentProcessor.importDocuments(
+                    conversationId = conversationId,
+                    uris = uris,
+                    supportsVision = snapshot.activeModel?.supportsVision == true,
+                )
+            } ?: return@launch
+            if (currentConversationId != conversationId) {
+                deleteDrafts(outcome.drafts)
+                _state.update { it.copy(attachmentsBusy = false) }
+                return@launch
+            }
+            applyImported(outcome, enforceImageLimit = true)
+        }
+    }
+
+    fun removeDraftAttachment(id: String) {
+        val draft = _state.value.draftAttachments.firstOrNull { it.id == id } ?: return
+        _state.update { state ->
+            state.copy(
+                draftAttachments = state.draftAttachments
+                    .filterNot { it.id == id }
+                    .mapIndexed { index, item -> item.copy(sortOrder = index) },
+            )
+        }
+        deleteDrafts(listOf(draft))
+    }
+
+    fun clearDraftAttachments() {
+        val drafts = _state.value.draftAttachments
+        if (drafts.isEmpty()) return
+        _state.update { it.copy(draftAttachments = emptyList(), attachmentNotice = null) }
+        deleteDrafts(drafts)
+    }
+
+    fun clearAttachmentNotice() {
+        _state.update { it.copy(attachmentNotice = null) }
+    }
+
+    private fun discardDraftFiles() {
+        val drafts = _state.value.draftAttachments
+        if (drafts.isEmpty()) return
+        _state.update { it.copy(draftAttachments = emptyList(), attachmentNotice = null) }
+        deleteDrafts(drafts)
+    }
+
+    private suspend fun runImport(block: suspend () -> ImportOutcome): ImportOutcome? = try {
+        block()
+    } catch (cancel: CancellationException) {
+        throw cancel
+    } catch (error: Exception) {
+        _state.update {
+            it.copy(
+                attachmentsBusy = false,
+                error = error.message ?: "附件读取失败",
+            )
+        }
+        null
+    }
+
+    private fun deleteDrafts(drafts: List<DraftAttachment>) {
+        if (drafts.isEmpty()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            drafts.forEach { attachmentProcessor.deleteDraft(it) }
+        }
+    }
+
+    private fun applyImported(
+        outcome: ImportOutcome,
+        enforceImageLimit: Boolean = false,
+    ) {
+        val current = _state.value.draftAttachments
+        val merged = current.toMutableList()
+        val dropped = mutableListOf<DraftAttachment>()
+        var imageCount = current.count { AttachmentKind.isImage(it.kind) }
+
+        outcome.drafts.forEach { draft ->
+            if (AttachmentKind.isImage(draft.kind)) {
+                if (enforceImageLimit && imageCount >= AttachmentProcessor.MAX_TOTAL_IMAGES) {
+                    dropped += draft
+                } else {
+                    imageCount++
+                    merged += draft
+                }
+            } else {
+                merged += draft
+            }
+        }
+
+        val notice = buildList {
+            outcome.notices.forEach(::add)
+            if (dropped.isNotEmpty()) {
+                add("图片数量已达上限，${dropped.size} 个附件未加入")
+            }
+        }.joinToString("；").takeIf { it.isNotBlank() }
+
+        _state.update {
+            it.copy(
+                draftAttachments = merged.mapIndexed { index, draft ->
+                    draft.copy(sortOrder = index)
+                },
+                attachmentsBusy = false,
+                attachmentNotice = notice,
+                error = outcome.failures.firstOrNull(),
+            )
+        }
+        if (dropped.isNotEmpty()) deleteDrafts(dropped)
+    }
+
+    private fun previewOfDrafts(drafts: List<DraftAttachment>): String {
+        val images = drafts.count { AttachmentKind.isImage(it.kind) }
+        val documents = drafts.filterNot { AttachmentKind.isImage(it.kind) }
+        return when {
+            images > 0 && documents.isEmpty() -> "图片 ×$images"
+            images > 0 -> "图片 ×$images · ${documents.first().fileName}"
+            else -> documents.joinToString(" · ") { it.fileName }
+        }
+    }
+
     fun send() {
         val snapshot = _state.value
         val text = snapshot.input.trim()
-        if (text.isEmpty() || snapshot.isStreaming) return
+        val drafts = if (snapshot.editingMessageId == null) snapshot.draftAttachments else emptyList()
+        if ((text.isEmpty() && drafts.isEmpty()) || snapshot.isStreaming) return
+        if (snapshot.attachmentsBusy) return
+        if (snapshot.editingMessageId != null && text.isEmpty()) return
 
         val conversationId = snapshot.conversationId ?: return
 
@@ -395,6 +610,9 @@ class ChatViewModel(
         _state.update {
             it.copy(
                 input = "",
+                draftAttachments = emptyList(),
+                attachmentsBusy = false,
+                attachmentNotice = null,
                 isStreaming = true,
                 isSearching = false,
                 error = null,
@@ -409,7 +627,19 @@ class ChatViewModel(
                 providerRepository.resolveForSend(conversationId)
             }
             if (active == null) {
-                restoreFailedSend(text, editingId, "请先在设置中添加并启用模型")
+                restoreFailedSend(text, editingId, "请先在设置中添加并启用模型", drafts)
+                return@launch
+            }
+            if (
+                drafts.any { AttachmentKind.isImage(it.kind) } &&
+                !active.model.supportsVision
+            ) {
+                restoreFailedSend(
+                    text,
+                    editingId,
+                    "当前模型不支持图片输入，请切换视觉模型",
+                    drafts,
+                )
                 return@launch
             }
             if (
@@ -421,6 +651,7 @@ class ChatViewModel(
                         isStreaming = false,
                         isSearching = false,
                         input = text,
+                        draftAttachments = drafts,
                         editingMessageId = editingId,
                         error = "请先在设置中填写 API Key",
                         activeProvider = active.provider,
@@ -444,7 +675,7 @@ class ChatViewModel(
                         it.id == editingId && it.role == MessageRole.USER
                     }
                     if (index < 0) {
-                        restoreFailedSend(text, editingId, "原消息不存在，无法编辑")
+                        restoreFailedSend(text, editingId, "原消息不存在，无法编辑", drafts)
                         return@launch
                     }
                     repository.updateUserMessage(editingId, text)
@@ -452,7 +683,12 @@ class ChatViewModel(
                     _state.update { it.copy(editingMessageId = null) }
                     repository.getMessages(conversationId)
                 } else {
-                    repository.addUserMessage(conversationId, text)
+                    repository.addUserMessage(
+                        conversationId = conversationId,
+                        text = text,
+                        attachments = drafts,
+                        preview = text.ifBlank { previewOfDrafts(drafts) },
+                    )
                     if (
                         snapshot.settings.autoTitleEnabled &&
                         (
@@ -461,7 +697,10 @@ class ChatViewModel(
                                 snapshot.title.isBlank()
                             )
                     ) {
-                        repository.renameConversation(conversationId, text.take(40))
+                        val title = text.ifBlank { drafts.firstOrNull()?.fileName.orEmpty() }
+                        if (title.isNotBlank()) {
+                            repository.renameConversation(conversationId, title.take(40))
+                        }
                     }
                     repository.getMessages(conversationId)
                 }
@@ -479,6 +718,7 @@ class ChatViewModel(
                 startStream(
                     active = active,
                     assistantId = assistant.id,
+                    conversationId = conversationId,
                     history = history,
                     settings = snapshot.settings,
                     mode = snapshot.searchMode,
@@ -496,12 +736,18 @@ class ChatViewModel(
         }
     }
 
-    private fun restoreFailedSend(text: String, editingId: String?, message: String) {
+    private fun restoreFailedSend(
+        text: String,
+        editingId: String?,
+        message: String,
+        drafts: List<DraftAttachment> = emptyList(),
+    ) {
         _state.update {
             it.copy(
                 isStreaming = false,
                 isSearching = false,
                 input = text,
+                draftAttachments = if (editingId == null) drafts else it.draftAttachments,
                 editingMessageId = editingId,
                 error = message,
             )
@@ -562,6 +808,7 @@ class ChatViewModel(
             startStream(
                 active = active,
                 assistantId = assistantId,
+                conversationId = conversationId,
                 history = history,
                 settings = snapshot.settings,
                 mode = SearchMode.OFF,
@@ -597,6 +844,7 @@ class ChatViewModel(
     fun startEdit(messageId: String) {
         val message = _state.value.messages.firstOrNull { it.id == messageId } ?: return
         if (message.role != MessageRole.USER) return
+        discardDraftFiles()
         _state.update {
             it.copy(
                 input = message.content,
@@ -638,9 +886,9 @@ class ChatViewModel(
         }
     }
 
-    fun clearAttachments() {
+    fun clearCache() {
         viewModelScope.launch {
-            val freed = withContext(Dispatchers.IO) { storageManager.clearAttachments() }
+            val freed = withContext(Dispatchers.IO) { storageManager.clearCache() }
             val usage = withContext(Dispatchers.IO) { storageManager.usage() }
             _state.update {
                 it.copy(
@@ -664,6 +912,7 @@ class ChatViewModel(
     private fun startStream(
         active: ActiveProvider,
         assistantId: String,
+        conversationId: String,
         history: List<MessageEntity>,
         settings: ChatSettings,
         mode: String,
@@ -679,6 +928,16 @@ class ChatViewModel(
             val reasoning = StringBuilder()
             val searchContext = SearchContext()
             val searchCredentials = providerRepository.deepSeekSearchCredentials()
+            val messageAttachments = withContext(Dispatchers.IO) {
+                repository.getAttachments(conversationId)
+                    .groupBy { it.messageId }
+                    .mapValues { (_, attachments) ->
+                        MessageAttachments(
+                            prepared = prepareAttachments(attachments),
+                            tokens = AttachmentBudget.tokens(attachments),
+                        )
+                    }
+            }
             val built = buildApiMessages(
                 history = history,
                 mode = mode,
@@ -686,6 +945,8 @@ class ChatViewModel(
                 budgetEnabled = settings.contextBudgetEnabled,
                 budgetScale = 1f,
                 continuation = continuation,
+                attachments = messageAttachments,
+                supportsVision = active.model.supportsVision,
             )
             var apiMessages = built.messages
             var failure: String? = null
@@ -760,6 +1021,8 @@ class ChatViewModel(
                                 budgetEnabled = true,
                                 budgetScale = 0.5f,
                                 continuation = continuation,
+                                attachments = messageAttachments,
+                                supportsVision = active.model.supportsVision,
                             )
                             apiMessages = retry.messages
                             _state.update { it.copy(omittedMessages = retry.omitted) }
@@ -1044,6 +1307,7 @@ class ChatViewModel(
             startStream(
                 active = active,
                 assistantId = assistant.id,
+                conversationId = conversationId,
                 history = history,
                 settings = snapshot.settings,
                 mode = snapshot.searchMode,
@@ -1257,10 +1521,15 @@ class ChatViewModel(
         budgetEnabled: Boolean = true,
         budgetScale: Float = 1f,
         continuation: Boolean = false,
+        attachments: Map<String, MessageAttachments> = emptyMap(),
+        supportsVision: Boolean = true,
     ): BuiltContext {
         val turns = history.filter {
             (it.role == MessageRole.USER || it.role == MessageRole.ASSISTANT) &&
-                it.content.isNotBlank()
+                (
+                    it.content.isNotBlank() ||
+                        attachments[it.id]?.prepared?.isNotEmpty() == true
+                    )
         }
         val system = systemPrompt(mode, continuation)
         val reserve = TokenEstimator.estimate(system) +
@@ -1275,13 +1544,44 @@ class ChatViewModel(
             items = turns,
             budget = budget,
             minKeep = MIN_KEEP_MESSAGES,
-            estimate = { TokenEstimator.estimate(it.content) + MESSAGE_OVERHEAD_TOKENS },
+            estimate = { message ->
+                TokenEstimator.estimate(message.content) +
+                    MESSAGE_OVERHEAD_TOKENS +
+                    (attachments[message.id]?.tokens ?: 0)
+            },
         )
 
         return BuiltContext(
             messages = mutableListOf<ChatApiMessage>().apply {
                 add(ChatApiMessage.Text("system", system))
-                selection.kept.forEach { add(ChatApiMessage.Text(it.role, it.content)) }
+                selection.kept.forEach { message ->
+                    val parts = attachments[message.id]?.prepared.orEmpty()
+                    val images = parts.filterIsInstance<PreparedAttachment.Image>()
+                    val documents = parts.filterIsInstance<PreparedAttachment.Document>()
+
+                    if (message.role == MessageRole.USER && parts.isNotEmpty()) {
+                        add(
+                            ChatApiMessage.User(
+                                text = userContentWithDocuments(
+                                    text = message.content,
+                                    documents = documents,
+                                    imageNames = if (supportsVision) {
+                                        emptyList()
+                                    } else {
+                                        images.map { it.fileName }
+                                    },
+                                ),
+                                images = if (supportsVision) {
+                                    images.map { ApiImage(it.mimeType, it.base64) }
+                                } else {
+                                    emptyList()
+                                },
+                            ),
+                        )
+                    } else if (message.content.isNotBlank()) {
+                        add(ChatApiMessage.Text(message.role, message.content))
+                    }
+                }
                 if (continuation) {
                     add(
                         ChatApiMessage.Text(
@@ -1295,10 +1595,65 @@ class ChatViewModel(
         )
     }
 
+    private fun prepareAttachments(
+        attachments: List<AttachmentEntity>,
+    ): List<PreparedAttachment> = attachments.mapNotNull { attachment ->
+        if (AttachmentKind.isImage(attachment.kind)) {
+            val path = attachment.sendPath ?: attachment.localPath
+            val bytes = runCatching { File(path).readBytes() }.getOrNull()
+                ?: return@mapNotNull null
+            PreparedAttachment.Image(
+                fileName = attachment.fileName,
+                mimeType = attachment.mimeType.ifBlank { "image/jpeg" },
+                base64 = Base64.encodeToString(bytes, Base64.NO_WRAP),
+            )
+        } else {
+            val text = attachment.extractedText.orEmpty()
+            if (text.isBlank()) return@mapNotNull null
+            PreparedAttachment.Document(
+                fileName = attachment.fileName,
+                text = text,
+                truncated = attachment.textTruncated,
+            )
+        }
+    }
+
+    private fun userContentWithDocuments(
+        text: String,
+        documents: List<PreparedAttachment.Document>,
+        imageNames: List<String> = emptyList(),
+    ): String {
+        if (documents.isEmpty() && imageNames.isEmpty()) return text
+        return buildString {
+            if (text.isNotBlank()) {
+                append(text)
+                append("\n\n")
+            }
+            if (imageNames.isNotEmpty()) {
+                imageNames.forEach { name ->
+                    append("[图片：")
+                    append(name)
+                    append("]\n")
+                }
+            }
+            documents.forEachIndexed { index, document ->
+                if (index > 0) append("\n\n")
+                append("<document name=\"")
+                append(document.fileName.replace("\"", "'"))
+                append("\">\n")
+                append(document.text)
+                if (document.truncated) append("\n[内容已截断]")
+                append("\n</document>")
+            }
+        }
+    }
+
     private fun systemPrompt(mode: String, continuation: Boolean): String = buildString {
         append("你是 PaperChat 中的 AI 助手，运行在用户的手机上。")
         append("请用简洁、结构化的 Markdown 回答，代码块标注语言。")
         append("不要编造事实；不确定时直接说明。回答语言与用户一致。")
+        append("用户可能发送图片或文件；文件内容会以 <document name=\"...\"> 包裹，")
+        append("请结合文件内容回答。")
         if (continuation) {
             append("你正在续写一条被中断的助手回复。请从断开处自然继续，")
             append("不要重复已经输出的内容，也不要重新开头。")
@@ -1329,6 +1684,25 @@ class ChatViewModel(
         val omitted: Int,
     )
 
+    private data class MessageAttachments(
+        val prepared: List<PreparedAttachment> = emptyList(),
+        val tokens: Int = 0,
+    )
+
+    private sealed interface PreparedAttachment {
+        data class Image(
+            val fileName: String,
+            val mimeType: String,
+            val base64: String,
+        ) : PreparedAttachment
+
+        data class Document(
+            val fileName: String,
+            val text: String,
+            val truncated: Boolean,
+        ) : PreparedAttachment
+    }
+
     private data class ToolExecution(
         val messages: List<ChatApiMessage.Tool>,
         val searchFailed: Boolean,
@@ -1354,6 +1728,7 @@ class ChatViewModel(
                     clientFactory = container.llmClientFactory,
                     searchService = container.searchService,
                     storageManager = container.storageManager,
+                    attachmentProcessor = container.attachmentProcessor,
                 )
             }
         }

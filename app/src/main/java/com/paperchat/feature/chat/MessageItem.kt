@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -48,6 +49,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.paperchat.data.AttachmentEntity
 import com.paperchat.data.CitationEntity
 import com.paperchat.data.MessageEntity
 import com.paperchat.data.MessageRole
@@ -64,12 +66,14 @@ fun MessageItem(
     streamingContent: String?,
     isStreaming: Boolean,
     citations: List<CitationEntity>,
+    attachments: List<AttachmentEntity>,
     isSearching: Boolean,
     canContinue: Boolean,
     onRegenerate: () -> Unit,
     onContinue: () -> Unit,
     onQuote: () -> Unit,
     onEdit: () -> Unit,
+    onOpenAttachment: (AttachmentEntity) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val content = streamingContent ?: message.content
@@ -89,6 +93,8 @@ fun MessageItem(
     } else {
         UserMessage(
             message = message,
+            attachments = attachments,
+            onOpenAttachment = onOpenAttachment,
             onQuote = onQuote,
             onEdit = onEdit,
             modifier = modifier,
@@ -100,6 +106,8 @@ fun MessageItem(
 @Composable
 private fun UserMessage(
     message: MessageEntity,
+    attachments: List<AttachmentEntity>,
+    onOpenAttachment: (AttachmentEntity) -> Unit,
     onQuote: () -> Unit,
     onEdit: () -> Unit,
     modifier: Modifier = Modifier,
@@ -110,10 +118,7 @@ private fun UserMessage(
     var menuOpen by remember(message.id) { mutableStateOf(false) }
 
     Box {
-        Text(
-            text = message.content,
-            style = MaterialTheme.typography.bodyLarge,
-            color = colors.inkSecondary,
+        Column(
             modifier = modifier
                 .fillMaxWidth()
                 .combinedClickable(
@@ -123,7 +128,22 @@ private fun UserMessage(
                         menuOpen = true
                     },
                 ),
-        )
+        ) {
+            if (message.content.isNotBlank()) {
+                Text(
+                    text = message.content,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = colors.inkSecondary,
+                )
+            }
+            if (attachments.isNotEmpty()) {
+                if (message.content.isNotBlank()) Spacer(Modifier.height(9.dp))
+                MessageAttachmentList(
+                    attachments = attachments,
+                    onOpen = onOpenAttachment,
+                )
+            }
+        }
 
         DropdownMenu(
             expanded = menuOpen,

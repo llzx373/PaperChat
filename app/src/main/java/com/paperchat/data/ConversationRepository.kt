@@ -1,8 +1,13 @@
 package com.paperchat.data
 
+import com.paperchat.data.attachments.AttachmentStore
+import com.paperchat.data.attachments.DraftAttachment
 import java.util.UUID
 
-class ConversationRepository(private val dao: ChatDao) {
+class ConversationRepository(
+    private val dao: ChatDao,
+    private val attachmentStore: AttachmentStore,
+) {
 
     fun observeConversations() = dao.observeConversations()
 
@@ -11,6 +16,15 @@ class ConversationRepository(private val dao: ChatDao) {
     fun observeMessages(conversationId: String) = dao.observeMessages(conversationId)
 
     fun observeCitations(conversationId: String) = dao.observeCitations(conversationId)
+
+    fun observeAttachments(conversationId: String) = dao.observeAttachments(conversationId)
+
+    suspend fun getAttachments(conversationId: String) =
+        dao.getAttachmentsForConversation(conversationId)
+
+    suspend fun allAttachmentPaths(): Set<String> = dao.getAllAttachments()
+        .flatMap { listOfNotNull(it.localPath, it.sendPath) }
+        .toSet()
 
     suspend fun latestConversation() = dao.latestConversation()
 
@@ -42,7 +56,12 @@ class ConversationRepository(private val dao: ChatDao) {
         return conversation
     }
 
-    suspend fun addUserMessage(conversationId: String, text: String): MessageEntity {
+    suspend fun addUserMessage(
+        conversationId: String,
+        text: String,
+        attachments: List<DraftAttachment> = emptyList(),
+        preview: String? = null,
+    ): MessageEntity {
         val now = System.currentTimeMillis()
         val message = MessageEntity(
             id = UUID.randomUUID().toString(),
@@ -53,8 +72,64 @@ class ConversationRepository(private val dao: ChatDao) {
             createdAt = now,
         )
         dao.insertMessage(message)
-        dao.updatePreview(conversationId, previewOf(text), now)
+        if (attachments.isNotEmpty()) {
+            dao.insertAttachments(
+                attachments.mapIndexed { index, draft ->
+                    AttachmentEntity(
+                        id = draft.id,
+                        messageId = message.id,
+                        kind = draft.kind,
+                        fileName = draft.fileName,
+                        mimeType = draft.mimeType,
+                        sizeBytes = draft.sizeBytes,
+                        localPath = draft.localPath,
+                        sendPath = draft.sendPath,
+                        width = draft.width,
+                        height = draft.height,
+                        extractedText = draft.extractedText,
+                        textTruncated = draft.textTruncated,
+                        sortOrder = index,
+                        createdAt = now,
+                    )
+                },
+            )
+        }
+        dao.updatePreview(
+            conversationId,
+            previewOf(preview?.takeIf { it.isNotBlank() } ?: text),
+            now,
+        )
         return message
+    }
+
+    suspend fun addAttachments(messageId: String, attachments: List<DraftAttachment>) {
+        if (attachments.isEmpty()) return
+        val now = System.currentTimeMillis()
+        dao.insertAttachments(
+            attachments.mapIndexed { index, draft ->
+                AttachmentEntity(
+                    id = draft.id,
+                    messageId = messageId,
+                    kind = draft.kind,
+                    fileName = draft.fileName,
+                    mimeType = draft.mimeType,
+                    sizeBytes = draft.sizeBytes,
+                    localPath = draft.localPath,
+                    sendPath = draft.sendPath,
+                    width = draft.width,
+                    height = draft.height,
+                    extractedText = draft.extractedText,
+                    textTruncated = draft.textTruncated,
+                    sortOrder = index,
+                    createdAt = now,
+                )
+            },
+        )
+    }
+
+    suspend fun removeAttachment(attachment: AttachmentEntity) {
+        dao.deleteAttachment(attachment.id)
+        deleteAttachmentFiles(listOf(attachment))
     }
 
     suspend fun addAssistantPlaceholder(conversationId: String): MessageEntity {
@@ -122,14 +197,18 @@ class ConversationRepository(private val dao: ChatDao) {
     }
 
     suspend fun deleteMessage(messageId: String) {
+        val attachments = dao.getAttachments(messageId)
         val message = dao.getMessage(messageId)
         dao.deleteMessage(messageId)
+        deleteAttachmentFiles(attachments)
         if (message != null) refreshPreview(message.conversationId)
     }
 
     suspend fun deleteMessages(conversationId: String, messageIds: List<String>) {
         if (messageIds.isEmpty()) return
+        val attachments = dao.getAttachmentsForMessages(messageIds)
         dao.deleteMessages(messageIds)
+        deleteAttachmentFiles(attachments)
         refreshPreview(conversationId)
     }
 
@@ -145,10 +224,12 @@ class ConversationRepository(private val dao: ChatDao) {
 
     suspend fun deleteConversation(conversationId: String) {
         dao.deleteConversation(conversationId)
+        attachmentStore.deleteConversation(conversationId)
     }
 
     suspend fun clearAllConversations() {
         dao.deleteAllConversations()
+        attachmentStore.clearAll()
     }
 
     suspend fun buildConversationMarkdown(conversationId: String): ConversationExport? {
@@ -160,12 +241,40 @@ class ConversationRepository(private val dao: ChatDao) {
 
     private suspend fun refreshPreview(conversationId: String) {
         val last = dao.getMessages(conversationId)
-            .lastOrNull { it.content.isNotBlank() }
+            .lastOrNull {
+                it.content.isNotBlank() || dao.getAttachments(it.id).isNotEmpty()
+            }
+        val attachments = last?.let { dao.getAttachments(it.id) }.orEmpty()
+        val preview = when {
+            last == null -> null
+            last.content.isNotBlank() -> previewOf(last.content)
+            attachments.isNotEmpty() -> previewOfAttachments(attachments)
+            else -> null
+        }
         dao.updatePreview(
             conversationId,
-            last?.content?.let(::previewOf),
+            preview,
             System.currentTimeMillis(),
         )
+    }
+
+    private fun deleteAttachmentFiles(attachments: List<AttachmentEntity>) {
+        attachments.forEach { attachment ->
+            attachmentStore.deleteFile(attachment.localPath)
+            if (attachment.sendPath != attachment.localPath) {
+                attachmentStore.deleteFile(attachment.sendPath)
+            }
+        }
+    }
+
+    private fun previewOfAttachments(attachments: List<AttachmentEntity>): String {
+        val images = attachments.count { AttachmentKind.isImage(it.kind) }
+        val documents = attachments.filterNot { AttachmentKind.isImage(it.kind) }
+        return when {
+            images > 0 && documents.isEmpty() -> "图片 ×$images"
+            images > 0 -> "图片 ×$images · ${documents.first().fileName}"
+            else -> documents.joinToString(" · ") { it.fileName }.take(80)
+        }
     }
 
     private fun previewOf(text: String): String {

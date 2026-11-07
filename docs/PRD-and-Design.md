@@ -8,7 +8,7 @@
 | 平台 | Android |
 | 应用名 | PaperChat |
 | 包名 | `com.paperchat`（暂定） |
-| 当前版本 | `0.4.0-3`（仅 Debug） |
+| 当前版本 | `0.4.0-4`（仅 Debug） |
 | 目标版本 | `1.0.0` |
 | 最低版本 | Android 15（API 35） |
 
@@ -25,7 +25,7 @@
 ### 0.1 版本策略
 
 - 当前阶段**只发布 Debug 构建**：不配置 release 签名，不启用 R8 / resource shrink，不把 `assembleRelease` 作为交付物。
-- 版本名格式为 `n.n.n-x`，例如 `0.4.0-3`。
+- 版本名格式为 `n.n.n-x`，例如 `0.4.0-4`。
 - 除非明确提出，否则**只递增 `x`**；`n.n.n` 只有在功能阶段确认完成后才递增。
 - `versionCode` 每次构建递增，保持单调，避免覆盖安装失败。
 - APK 命名：`PaperChat-<versionName>-<variant>.apk`。
@@ -124,8 +124,8 @@ v1.0 明确不做：
 | 渲染 | 代码语法高亮 | P1 | `[ ]` |
 | 渲染 | 数学公式 | P2 | 后续 |
 | 输入 | 多行文字、粘贴 | P0 | `[x]` |
-| 输入 | 图片（相册 / 相机） | P0 | `[ ]` |
-| 输入 | PDF / Word / 文本文件 | P0 | `[ ]` |
+| 输入 | 图片（相册 / 相机） | P0 | `[x]` |
+| 输入 | PDF / Word / 文本文件 | P0 | `[x]` |
 | 输入 | 语音输入 | P2 | 后续 |
 | 搜索 | DeepSeek Search（默认） | P0 | `[x]` |
 | 搜索 | Bocha 博查 | P0 | `[x]` |
@@ -251,7 +251,7 @@ v1.0 明确不做：
 - 外接键盘 `Enter` 发送、`Shift+Enter` 换行；触屏使用发送按钮。
 - 发送失败时保留输入内容。
 
-#### FR-INPUT-02 图片 `[ ]`
+#### FR-INPUT-02 图片 `[x]`
 
 - 来源：系统相册（Photo Picker）、相机。
 - 单条消息最多 4 张。
@@ -260,7 +260,7 @@ v1.0 明确不做：
 - 按模型 `supportsVision` 能力决定是否显示图片入口。
 - 图片只允许出现在 user 消息中（按服务商限制处理）。
 
-#### FR-INPUT-03 文档 `[ ]`
+#### FR-INPUT-03 文档 `[x]`
 
 | 类型 | 处理方式 |
 | --- | --- |
@@ -276,7 +276,7 @@ v1.0 明确不做：
 - 文档内容以 `<document name="...">` 包裹后作为文本 part 发送。
 - v1.0 统一使用本地文本提取，不依赖服务商原生 PDF 能力。
 
-#### FR-INPUT-04 附件展示 `[ ]`
+#### FR-INPUT-04 附件展示 `[x]`
 
 - 输入区附件显示为小卡片（缩略图 / 文件图标 + 文件名 + 大小），可删除。
 - 消息中的附件可点击预览；图片支持双指缩放与保存到相册。
@@ -319,7 +319,7 @@ v1.0 不实现。后续版本使用系统语音输入与 TTS，不申请后台�
 
 - Markdown 图片 URL 通过 Coil 加载，支持 data URI。
 - 加载中显示纸色占位块，失败显示「图片加载失败 · 打开链接」。
-- 点击全屏查看待补：双指缩放、双击放大、保存到相册。
+- 点击全屏查看：双指缩放、双击放大、保存到相册 `[x]`。
 
 #### FR-RENDER-04 引用 `[x]`
 
@@ -470,7 +470,7 @@ v1.0 只内置两家，不允许新增或删除：
 | 搜索服务 | 独立面板、提供商标记、端点 / Key、条目数、超时、默认开关、正文抓取、freshness、测试搜索 | `[x]` |
 | 外观 | 纸色（晨纸 / 米纸 / 冷纸）、深色模式（跟随系统 / 浅色 / 深色）、字号、动效强度 | `[x]` |
 | 对话 | 上下文预算、自动生成标题、发送后保持键盘、流式渲染开关 | `[x]` |
-| 数据 | 存储占用、清理附件缓存、删除全部会话 | `[x]` |
+| 数据 | 存储占用、清理缓存、删除全部会话 | `[x]` |
 | 关于 | 版本、隐私政策、开源许可、反馈 | `[x]` |
 
 服务商编辑页额外包含「网络」分组：允许 HTTP、跳过 HTTPS 证书校验、超时（见 FR-LLM-05）。
@@ -485,7 +485,7 @@ v1.0 只内置两家，不允许新增或删除：
 - 跳过证书校验仅对该供应商生效，并在界面持续标记 `[ ]`
 - 日志仅 Debug 构建输出，对 `Authorization`、`x-api-key` 做脱敏 `[~]` 需审计
 - 不集成第三方统计、广告、崩溃上报 SDK `[x]`
-- 权限最小化：相册用 Photo Picker、相机按需、文件用 SAF、网络 INTERNET `[~]` 附件功能待做
+- 权限最小化：相册用 Photo Picker、相机按需、文件用 SAF、网络 INTERNET `[x]`
 - 首次启动展示简短说明：AI 可能出错、数据仅存本地、搜索会将问题发送给第三方 `[x]`
 - 应用内提供 AI 生成内容标识 `[x]`
 
@@ -498,9 +498,9 @@ v1.0 只内置两家，不允许新增或删除：
 | 无网络 | 允许阅读历史，发送按钮禁用并提示 | `[ ]` |
 | 模型不支持流式 | 退化为一次性返回，显示加载态 | `[ ]` |
 | 模型不支持工具 | 隐藏搜索开关，按普通对话处理 | `[ ]` |
-| 图片过大 | 压缩后仍超限则提示更换图片 | `[ ]` |
-| PDF 无文本层 | 渲染页面为图片（最多 10 页），提示「已转为图片发送」 | `[ ]` |
-| 附件解析失败 | 保留原文件，提示失败原因 | `[ ]` |
+| 图片过大 | 压缩后仍超限则提示更换图片 | `[x]` |
+| PDF 无文本层 | 渲染页面为图片（最多 10 页），提示「已转为图片发送」 | `[x]` |
+| 附件解析失败 | 保留原文件，提示失败原因 | `[x]` |
 | DeepSeek 402 | 提示余额不足，提供充值说明 | `[x]` |
 | 正文抓取失败 / 超时 | 回退该条摘要，不阻塞回答 | `[x]` |
 | 本地模型连不上 | 依次提示地址、`OLLAMA_HOST`、防火墙、HTTP/证书开关 | `[ ]` |
@@ -771,16 +771,17 @@ InkPageTransition(
 | UI | Jetpack Compose + Material 3 |
 | 架构 | 单 Activity + ViewModel + 单向数据流；手动 `AppContainer` 依赖注入 |
 | 导航 | 自定义 `PaperPage` sealed interface + `InkPageTransition`，不使用 Navigation Compose |
-| 本地库 | Room 2.8（当前 version 3） |
+| 本地库 | Room 2.8（当前 version 5） |
 | 偏好 | SharedPreferences（`SettingsStore`） |
 | 密钥 | Android Keystore + AES-GCM（`SecretStore`） |
 | 网络 | OkHttp 5 + kotlinx.serialization；手写 SSE 解析 |
 | 图片 | Coil 3 |
+| 文档 | PdfBox-Android（PDF 文本层）+ 系统 PdfRenderer（扫描页）+ 自研 DOCX / 文本提取 |
 | Markdown | commonmark-java + GFM Tables 扩展 + 自研 Compose 渲染 |
 | 构建 | Gradle KTS + Version Catalog |
 | SDK | minSdk 35 / target 36 / compileSdk 37 |
 | Java | 编译目标 17，构建 JDK 21 |
-| 测试 | JUnit4（当前仅 2 个单测） |
+| 测试 | JUnit4（ContextBudget / 导出 / 模型默认值 / 引用解析 / 附件预算） |
 
 与旧文档的差异：
 
@@ -828,7 +829,7 @@ InkPageTransition(
 
 ### 5.3 数据模型
 
-#### 当前 Room 表（version 3）
+#### 当前 Room 表（version 5）
 
 ```sql
 conversations(
@@ -905,6 +906,23 @@ models(
   updatedAt INTEGER NOT NULL,
   UNIQUE(providerId, apiName)
 )
+
+attachments(
+  id TEXT PRIMARY KEY,
+  messageId TEXT NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL,                -- image / document
+  fileName TEXT NOT NULL,            -- 原始文件名，用于展示
+  mimeType TEXT NOT NULL,            -- 发送用 MIME（图片为 image/jpeg）
+  sizeBytes INTEGER NOT NULL,
+  localPath TEXT NOT NULL,           -- 原图 / 文档绝对路径
+  sendPath TEXT,                     -- 压缩后图片路径；文档为空
+  width INTEGER,
+  height INTEGER,
+  extractedText TEXT,                -- 文档提取文本（≤ 40,000 字）
+  textTruncated INTEGER NOT NULL,
+  sortOrder INTEGER NOT NULL,
+  createdAt INTEGER NOT NULL
+)
 ```
 
 已实现的迁移：
@@ -912,10 +930,10 @@ models(
 - `MIGRATION_1_2`：conversations 增加 `searchMode`，新建 citations。
 - `MIGRATION_2_3`：conversations 增加 `providerId` / `modelId`，新建 providers / models。
 - `MIGRATION_3_4`：conversations 增加 `pinned` / `preview`，并从最后一条消息回填预览。
+- `MIGRATION_4_5`：新建 attachments，messageId 外键级联删除。
 
 #### 规划中的表与字段
 
-- `attachments`（M3）：id、messageId、kind、mime、localPath、originalName、size、width、height、extractedText、pageCount。
 - 搜索提供商配置不新建表：固定两项，端点 / 条目数 / 超时 / freshness 存在 `SettingsStore`，Key 存在 `SecretStore`。若后续需要启用状态与测试历史，再评估 `search_providers` 表。
 - `providers` 增加 `allowCleartext`、`allowInsecureTls`（M3 本地模型）。
 - `messages` 可选增加 `usageJson`、`toolCallsJson`（统计与调试，非阻塞）。
@@ -927,19 +945,21 @@ models(
 - 新增字段必须有默认值，保证旧会话可读。
 - 迁移测试使用 Room `MigrationTestHelper`。
 
-#### 附件存储（规划）
+#### 附件存储（当前）
 
 ```text
 filesDir/
-  attachments/{conversationId}/{attachmentId}.jpg
-  attachments/{conversationId}/{attachmentId}.pdf
-  thumbnails/{attachmentId}.jpg
-  exports/
+  attachments/{conversationId}/{uuid}.{ext}   -- 原图 / PDF / DOCX / TXT
+  attachments/{conversationId}/{uuid}.jpg     -- 压缩后的发送图
+cacheDir/
+  camera/{uuid}.jpg                           -- 相机临时输出（FileProvider）
 ```
 
-- 数据库只存相对路径；删除会话时递归删除目录。
-- 启动时清理孤儿文件（保留最近 7 天未被引用的文件）。
-- 缩略图长边 320px。
+- 数据库存绝对路径：`localPath` 用于本地查看，`sendPath` 用于发送。
+- 图片压缩：长边 ≤ 1568px、JPEG 85、单张 ≤ 3MB；原图保留。
+- 删除消息 / 会话 / 清空全部时删除对应文件；启动时按数据库引用清理孤儿文件与空目录。
+- 压缩与文档解析在 IO 线程执行；导入失败保留原文件并提示。
+- 不生成独立缩略图，列表直接用 Coil 加载压缩图。
 
 ### 5.4 LLM 接入层
 
@@ -967,6 +987,10 @@ sealed interface ChatStreamEvent {
 
 sealed interface ChatApiMessage {
     data class Text(val role: String, val content: String)
+    data class User(
+        val text: String,
+        val images: List<ApiImage> = emptyList(),
+    )
     data class Assistant(
         val content: String?,
         val toolCalls: List<ToolCall>,
@@ -974,7 +998,16 @@ sealed interface ChatApiMessage {
     )
     data class Tool(val toolCallId: String, val name: String, val content: String)
 }
+
+data class ApiImage(val mimeType: String, val base64: String)
 ```
+
+附件在 `buildApiMessages` 中转换：
+
+- 文档提取文本以 `<document name="文件名">…</document>` 追加到用户文本。
+- 图片读取 `sendPath` 压缩图并 Base64 编码，作为图片 part。
+- 模型 `supportsVision = false` 时，历史图片降级为 `[图片：文件名]` 占位，不发送图片数据。
+- 图片 token 按 900/张计入上下文预算，文档按提取文本估算。
 
 #### 协议映射
 
@@ -985,7 +1018,7 @@ sealed interface ChatApiMessage {
 | system | `role=system` 消息 | `instructions` / system 项 | 顶层 `system` 字段 |
 | 文本增量 | `choices[].delta.content` | Responses 流事件 | `content_block_delta.text_delta` |
 | 工具调用 | `delta.tool_calls[].function`（增量拼接） | Responses 工具事件 | `content_block_start(tool_use)` + `input_json_delta` |
-| 图片 | `image_url` data URL | Responses 图片 part | `source: {type: base64}` |
+| 图片 | `content[]`：`text` + `image_url` data URL | `content[]`：`input_text` + `input_image` data URL | `text` + `image`（`source: {type: base64}`） |
 | 结束标志 | `finish_reason` + `[DONE]` | 完成事件 | `message_stop` |
 | 强制工具 | `tool_choice: "required"` | 不使用 | `tool_choice: {type: "any"}` |
 
@@ -1013,10 +1046,12 @@ sealed interface ChatApiMessage {
 ```text
 ChatViewModel.send()
   → 读取会话的 providerId / modelId，解析 ActiveProvider
-  → 校验模型、Key（OpenAI 兼容允许空 Key）
-  → 写入 user message
+  → 校验模型、Key（OpenAI 兼容允许空 Key）、图片能力
+  → 读取草稿附件：压缩图片 / 提取文档文本（IO 线程）
+  → 写入 user message + attachments
   → 创建 assistant placeholder（status=streaming）
   → buildApiMessages：按 token 预算保留最近消息（最少 4 条），system prompt + 工具预留
+     文档以 <document> 包裹；图片转 Base64；附件 token 计入预算
   → 搜索开启：
       system prompt 注入当前时间与时区 `[x]`
       声明 web_search 工具
@@ -1033,11 +1068,11 @@ ChatViewModel.send()
 #### 待做与已完成
 
 - `[x]` **上下文预算**：`TokenEstimator` + 128k 默认预算 + 裁剪提示。
-- `[ ]` **超限重试**：上下文超限时自动缩小预算重试一次。
+- `[x]` **超限重试**：上下文超限时自动缩小预算重试一次。
 - `[x]` **搜索时间注入**：见 FR-CHAT-06。
-- `[ ]` **继续生成**：流式中断后保留已接收内容，支持从断点继续。
+- `[x]` **继续生成**：流式中断后保留已接收内容，支持从断点继续。
 - `[ ]` **持久化节流**：当前只在完成 / 停止 / 失败时落库；流式过程中每 5s 落库一次可降低进程被杀损失。
-- `[x]` **重试动作**：错误条提供「去设置」「重试」；「继续生成」未做。
+- `[x]` **重试动作**：错误条提供「去设置」「重试」；「继续生成」已做。
 
 #### 生成取消
 
@@ -1197,7 +1232,7 @@ OkHttpClient.Builder()
 - 启动：SplashScreen 保持纸色；数据库首帧后异步打开。
 - 列表：LazyColumn + 稳定 key；历史分页每页 30 条。
 - 流式：文本合并节流 50ms；Markdown 解析节流 100ms；未完成块纯文本渲染。
-- 图片：按显示尺寸采样；列表使用缩略图；全屏才加载原图。
+- 图片：消息列表使用压缩发送图（长边 ≤ 1568px），全屏查看才加载原图；Coil 按显示尺寸采样。
 - 动画：只动 alpha / translation / scale；纸纹静态缓存。
 - 基线测试：Macrobenchmark 覆盖启动与滚动（后续）。
 
@@ -1211,6 +1246,7 @@ OkHttpClient.Builder()
 | `CitationParserTest` | 引用 `[n]` 解析 |
 | `ContextBudgetTest` | Token 估算、128k 预算、历史裁剪、最少保留、搜索两态与历史 `FORCE` 兼容 |
 | `ConversationMarkdownTest` | 会话 Markdown 导出、来源列表、空占位跳过、文件名清洗 |
+| `AttachmentBudgetTest` | 图片固定 token、文档文本 token 估算 |
 
 #### 待补
 
@@ -1218,7 +1254,7 @@ OkHttpClient.Builder()
 | --- | --- | --- |
 | 单元 | JUnit4 + Truth + Turbine | SSE 解析、上下文裁剪、token 估算、引用解析、Markdown 块解析 |
 | 网络 | MockWebServer | OpenAI / Responses / Anthropic 流式与工具调用、DeepSeek Search / Fetch、Bocha、超时、取消、错误映射 |
-| 数据库 | Room in-memory + MigrationTestHelper | DAO、级联删除、迁移 1→2→3→4、FTS |
+| 数据库 | Room in-memory + MigrationTestHelper | DAO、级联删除、迁移 1→5、FTS |
 | UI | Compose UI Test | 发送、流式渲染、停止、搜索开关、来源、供应商表单、危险开关确认 |
 | 性能 | Macrobenchmark + Baseline Profile | 启动、滚动、流式 |
 
@@ -1240,6 +1276,7 @@ app/src/main/java/com/paperchat/
 ├── MainActivity.kt
 ├── AppContainer.kt
 ├── data/
+│   ├── AttachmentEntity.kt
 │   ├── ChatDao.kt
 │   ├── ConversationEntity.kt
 │   ├── ConversationMarkdown.kt
@@ -1249,6 +1286,11 @@ app/src/main/java/com/paperchat/
 │   ├── ProviderDao.kt
 │   ├── ProviderEntity.kt
 │   ├── ProviderRepository.kt
+│   ├── attachments/
+│   │   ├── AttachmentBudget.kt
+│   │   ├── AttachmentProcessor.kt
+│   │   ├── AttachmentStore.kt
+│   │   └── DraftAttachment.kt
 │   ├── context/ContextBudget.kt
 │   ├── model/ModelDefaults.kt
 │   └── settings/
@@ -1256,6 +1298,7 @@ app/src/main/java/com/paperchat/
 │       └── SettingsStore.kt
 ├── feature/
 │   ├── chat/
+│   │   ├── AttachmentViews.kt
 │   │   ├── ChatScreen.kt
 │   │   ├── ChatUiState.kt
 │   │   ├── ChatViewModel.kt
@@ -1301,6 +1344,7 @@ app/src/main/java/com/paperchat/
 │       ├── Type.kt
 │       └── Theme.kt
 └── test/java/com/paperchat/
+    ├── data/attachments/AttachmentBudgetTest.kt
     ├── data/context/ContextBudgetTest.kt
     ├── data/ConversationMarkdownTest.kt
     ├── data/model/ModelDefaults2026Test.kt
@@ -1377,24 +1421,29 @@ app/src/main/java/com/paperchat/
 - `[x]` 设置页补齐外观 / 对话 / 数据 / 关于
 - `[x]` 首次启动引导、无 Key 引导
 - `[x]` AI 生成内容标识
+- `[x]` 多模态附件：attachments 表、文件存储、级联删除、孤儿清理
+- `[x]` 图片相册 / 相机、压缩、单条 4 张、视觉能力开关
+- `[x]` PDF 文本层与扫描页、DOCX、TXT / MD 提取
+- `[x]` 三协议多模态映射、附件预算、附件卡片与全屏查看
+- `[x]` 附件消息渲染、保存到相册、非视觉模型降级
 
 ### 7.3 P1 · 多模态
 
-- `[ ]` 新建 `attachments` 表、`FileStore`、会话目录、级联删除
-- `[ ]` 启动时孤儿文件清理
-- `[ ]` Photo Picker / 相机选图
-- `[ ]` 图片压缩（长边 1568、JPEG 85、≤ 3MB）
-- `[ ]` 单条最多 4 张、发送前预览 / 删除
-- `[ ]` 按 `supportsVision` 显示 / 隐藏图片入口
-- `[ ]` 图片消息渲染、全屏缩放、保存到相册
-- `[ ]` PDF 文本层提取（PdfBox）
-- `[ ]` PDF 扫描页渲染（PdfRenderer，最多 10 页）
-- `[ ]` DOCX 文本提取
-- `[ ]` TXT / MD 读取与编码回退
-- `[ ]` 单文件 20MB、提取文本 40k 字符限制
-- `[ ]` 附件卡片、消息内附件展示
-- `[ ]` OpenAI / Responses / Anthropic 多模态协议映射
-- `[ ]` 附件字符 / token 计入上下文预算
+- `[x]` 新建 `attachments` 表、`FileStore`、会话目录、级联删除
+- `[x]` 启动时孤儿文件清理
+- `[x]` Photo Picker / 相机选图
+- `[x]` 图片压缩（长边 1568、JPEG 85、≤ 3MB）
+- `[x]` 单条最多 4 张、发送前预览 / 删除
+- `[x]` 按 `supportsVision` 显示 / 隐藏图片入口
+- `[x]` 图片消息渲染、全屏缩放、保存到相册
+- `[x]` PDF 文本层提取（PdfBox）
+- `[x]` PDF 扫描页渲染（PdfRenderer，最多 10 页）
+- `[x]` DOCX 文本提取
+- `[x]` TXT / MD 读取与编码回退
+- `[x]` 单文件 20MB、提取文本 40k 字符限制
+- `[x]` 附件卡片、消息内附件展示
+- `[x]` OpenAI / Responses / Anthropic 多模态协议映射
+- `[x]` 附件字符 / token 计入上下文预算
 
 ### 7.4 P1 · 本地模型与网络选项
 
@@ -1422,7 +1471,7 @@ app/src/main/java/com/paperchat/
 
 - `[x]` 外观：纸色 / 深色跟随 / 字号 / 动效强度
 - `[x]` 对话：上下文预算 / 自动标题 / 保持键盘 / 流式开关
-- `[x]` 数据：存储占用 / 清理附件缓存 / 删除全部会话
+- `[x]` 数据：存储占用 / 清理缓存 / 删除全部会话
 - `[x]` 关于：版本 / 隐私政策 / 开源许可 / 反馈
 - `[x]` 首次启动说明：AI 可能出错、数据仅存本地、搜索发给第三方
 - `[x]` 应用内动效强度（全效 / 精简 / 关闭）
@@ -1445,6 +1494,7 @@ app/src/main/java/com/paperchat/
 - `[x]` 上下文超限错误识别（`ContextOverflowTest`）
 - `[x]` 搜索开 / 关与历史 `FORCE` 兼容
 - `[x]` 会话 Markdown 导出格式与文件名清洗
+- `[x]` 附件预算估算（`AttachmentBudgetTest`）
 - `[ ]` 引用解析边界（越界、重复、非数字）
 - `[ ]` Markdown 块解析与流式尾块
 - `[ ]` Room DAO、级联删除、默认模型回退
@@ -1471,6 +1521,11 @@ app/src/main/java/com/paperchat/
 - 搜索提供商面板与设置页都保留「默认搜索提供商 / 条目数」，属于快速设置与完整配置的双入口。
 - 应用内动效强度已覆盖页面转场、元素淡入与加载墨点；尚未跟随系统「移除动画」设置。
 - 外观与对话偏好随设置页「保存」一次性生效，暂未做即时预览。
+- 导出 Markdown 不包含附件文件；附件 zip 导出仍未实现。
+- 扫描版 PDF 按页面生成图片附件，单条消息图片总数上限 10，超出部分会提示并丢弃。
+- 相机依赖系统相机应用（FileProvider 临时文件），未声明 CAMERA 权限。
+- 设置页「清理缓存」只清理临时缓存与相机临时文件，不删除已发送的附件。
+- 图片本地查看使用原图，发送使用压缩图；消息列表的缩略图由 Coil 即时解码，未单独生成缩略图文件。
 
 ---
 

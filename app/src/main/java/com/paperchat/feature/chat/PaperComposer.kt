@@ -29,7 +29,11 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.AttachFile
+import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Stop
@@ -66,6 +70,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.paperchat.data.EnabledModel
 import com.paperchat.data.SearchMode
+import com.paperchat.data.attachments.DraftAttachment
 import com.paperchat.network.search.SearchKind
 import com.paperchat.ui.component.InkTextCursor
 import com.paperchat.ui.theme.PaperTheme
@@ -84,11 +89,18 @@ fun PaperComposer(
     activeModelName: String,
     activeModelId: String?,
     modelOptions: List<EnabledModel>,
+    supportsVision: Boolean,
+    draftAttachments: List<DraftAttachment>,
+    attachmentsBusy: Boolean,
     editing: Boolean,
     onToggleSearch: () -> Unit,
     onSelectProvider: (SearchKind) -> Unit,
     onSelectCount: (Int) -> Unit,
     onSelectModel: (String, String) -> Unit,
+    onPickImages: () -> Unit,
+    onTakePhoto: () -> Unit,
+    onPickDocuments: () -> Unit,
+    onRemoveAttachment: (String) -> Unit,
     onSend: () -> Unit,
     onStop: () -> Unit,
     focusRequester: FocusRequester,
@@ -236,6 +248,12 @@ fun PaperComposer(
 
         Spacer(Modifier.height(7.dp))
 
+        DraftAttachmentStrip(
+            drafts = draftAttachments,
+            busy = attachmentsBusy,
+            onRemove = onRemoveAttachment,
+        )
+
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.Bottom,
@@ -256,7 +274,7 @@ fun PaperComposer(
                             event.key == Key.Enter &&
                             !event.isShiftPressed
                         ) {
-                            if (value.isNotBlank()) onSend()
+                            if (value.isNotBlank() || draftAttachments.isNotEmpty()) onSend()
                             true
                         } else {
                             false
@@ -293,7 +311,18 @@ fun PaperComposer(
                 },
             )
 
-            if (value.isNotBlank()) {
+            if (!editing) {
+                Spacer(Modifier.width(6.dp))
+                AttachButton(
+                    supportsVision = supportsVision,
+                    enabled = !attachmentsBusy,
+                    onPickImages = onPickImages,
+                    onTakePhoto = onTakePhoto,
+                    onPickDocuments = onPickDocuments,
+                )
+            }
+
+            if ((value.isNotBlank() || draftAttachments.isNotEmpty()) && !attachmentsBusy) {
                 Spacer(Modifier.width(10.dp))
                 InkActionButton(
                     isStreaming = false,
@@ -301,6 +330,110 @@ fun PaperComposer(
                     onClick = onSend,
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun AttachButton(
+    supportsVision: Boolean,
+    enabled: Boolean,
+    onPickImages: () -> Unit,
+    onTakePhoto: () -> Unit,
+    onPickDocuments: () -> Unit,
+) {
+    val colors = PaperTheme.colors
+    var open by remember { mutableStateOf(false) }
+
+    Box {
+        Box(
+            modifier = Modifier
+                .size(36.dp)
+                .clip(CircleShape)
+                .border(1.dp, colors.rule, CircleShape)
+                .clickable(enabled = enabled) { open = true },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.AttachFile,
+                contentDescription = "添加附件",
+                tint = if (enabled) colors.inkSecondary else colors.inkTertiary,
+                modifier = Modifier.size(17.dp),
+            )
+        }
+
+        DropdownMenu(
+            expanded = open,
+            onDismissRequest = { open = false },
+            containerColor = colors.paperElevated,
+            shape = RoundedCornerShape(16.dp),
+        ) {
+            if (supportsVision) {
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            text = "从相册选择",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.ink,
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Rounded.Image,
+                            contentDescription = null,
+                            tint = colors.inkSecondary,
+                            modifier = Modifier.size(17.dp),
+                        )
+                    },
+                    onClick = {
+                        open = false
+                        onPickImages()
+                    },
+                )
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            text = "拍照",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.ink,
+                        )
+                    },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Rounded.CameraAlt,
+                            contentDescription = null,
+                            tint = colors.inkSecondary,
+                            modifier = Modifier.size(17.dp),
+                        )
+                    },
+                    onClick = {
+                        open = false
+                        onTakePhoto()
+                    },
+                )
+                HorizontalDivider(color = colors.rule.copy(alpha = 0.7f))
+            }
+            DropdownMenuItem(
+                text = {
+                    Text(
+                        text = "选择文件",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.ink,
+                    )
+                },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Rounded.Description,
+                        contentDescription = null,
+                        tint = colors.inkSecondary,
+                        modifier = Modifier.size(17.dp),
+                    )
+                },
+                onClick = {
+                    open = false
+                    onPickDocuments()
+                },
+            )
         }
     }
 }

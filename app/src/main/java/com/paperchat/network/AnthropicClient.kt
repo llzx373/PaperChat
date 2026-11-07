@@ -19,6 +19,7 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonObject
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -274,6 +275,25 @@ class AnthropicClient(
                         addBlock(
                             role = if (message.role == "assistant") "assistant" else "user",
                             block = textBlock(message.content),
+                        )
+                    }
+                }
+
+                is ChatApiMessage.User -> {
+                    if (message.text.isNotBlank()) {
+                        addBlock("user", textBlock(message.text))
+                    }
+                    message.images.forEach { image ->
+                        addBlock(
+                            role = "user",
+                            block = buildJsonObject {
+                                put("type", "image")
+                                putJsonObject("source") {
+                                    put("type", "base64")
+                                    put("media_type", image.mimeType)
+                                    put("data", image.base64)
+                                }
+                            },
                         )
                     }
                 }

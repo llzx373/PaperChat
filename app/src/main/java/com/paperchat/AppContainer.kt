@@ -8,6 +8,8 @@ import com.paperchat.data.ConversationRepository
 import com.paperchat.data.PaperChatDatabase
 import com.paperchat.data.ProviderRepository
 import com.paperchat.data.StorageManager
+import com.paperchat.data.attachments.AttachmentProcessor
+import com.paperchat.data.attachments.AttachmentStore
 import com.paperchat.data.settings.SecretStore
 import com.paperchat.data.settings.SettingsStore
 import com.paperchat.network.ConnectionTester
@@ -22,11 +24,19 @@ class AppContainer(context: Context) {
         appContext,
         PaperChatDatabase::class.java,
         "paperchat.db",
-    ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4).build()
+    ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5).build()
 
     private val secretStore: SecretStore = SecretStore(appContext)
 
-    val repository: ConversationRepository = ConversationRepository(database.chatDao())
+    val attachmentStore: AttachmentStore = AttachmentStore(appContext)
+    val attachmentProcessor: AttachmentProcessor = AttachmentProcessor(
+        appContext,
+        attachmentStore,
+    )
+    val repository: ConversationRepository = ConversationRepository(
+        dao = database.chatDao(),
+        attachmentStore = attachmentStore,
+    )
     val settingsStore: SettingsStore = SettingsStore(appContext, secretStore)
     val providerRepository: ProviderRepository = ProviderRepository(
         dao = database.providerDao(),
@@ -83,6 +93,38 @@ class AppContainer(context: Context) {
                         ORDER BY createdAt DESC LIMIT 1
                     )
                     """.trimIndent(),
+                )
+            }
+        }
+
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `attachments` (
+                        `id` TEXT NOT NULL,
+                        `messageId` TEXT NOT NULL,
+                        `kind` TEXT NOT NULL,
+                        `fileName` TEXT NOT NULL,
+                        `mimeType` TEXT NOT NULL,
+                        `sizeBytes` INTEGER NOT NULL,
+                        `localPath` TEXT NOT NULL,
+                        `sendPath` TEXT,
+                        `width` INTEGER,
+                        `height` INTEGER,
+                        `extractedText` TEXT,
+                        `textTruncated` INTEGER NOT NULL,
+                        `sortOrder` INTEGER NOT NULL,
+                        `createdAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`),
+                        FOREIGN KEY(`messageId`) REFERENCES `messages`(`id`)
+                            ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_attachments_messageId` " +
+                        "ON `attachments` (`messageId`)",
                 )
             }
         }

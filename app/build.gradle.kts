@@ -30,8 +30,8 @@ android {
         applicationId = "com.paperchat"
         minSdk = 35
         targetSdk = 36
-        versionCode = 7
-        versionName = "0.4.0-3"
+        versionCode = 8
+        versionName = "0.4.0-4"
     }
 
     buildTypes {
@@ -110,6 +110,7 @@ dependencies {
 
     implementation(libs.commonmark)
     implementation(libs.commonmark.ext.gfm.tables)
+    implementation(libs.pdfbox.android)
 
     testImplementation(libs.junit)
 }

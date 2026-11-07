@@ -10,8 +10,9 @@ import androidx.room.RoomDatabase
         CitationEntity::class,
         ProviderEntity::class,
         ModelEntity::class,
+        AttachmentEntity::class,
     ],
-    version = 4,
+    version = 5,
     exportSchema = false,
 )
 abstract class PaperChatDatabase : RoomDatabase() {

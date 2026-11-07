@@ -15,8 +15,19 @@ data class ToolDefinition(
     val parameters: JsonObject,
 )
 
+data class ApiImage(
+    val mimeType: String,
+    val base64: String,
+)
+
 sealed interface ChatApiMessage {
     data class Text(val role: String, val content: String) : ChatApiMessage
+
+    data class User(
+        val text: String,
+        val images: List<ApiImage> = emptyList(),
+    ) : ChatApiMessage
+
     data class Assistant(
         val content: String?,
         val toolCalls: List<ToolCall>,
