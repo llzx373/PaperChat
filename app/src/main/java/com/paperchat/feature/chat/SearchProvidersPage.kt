@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -31,6 +32,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import com.paperchat.data.SearchMode
 import com.paperchat.data.settings.SettingsStore
 import com.paperchat.network.search.SearchKind
 import com.paperchat.ui.component.PaperChoiceChip
@@ -98,6 +100,22 @@ fun SearchProvidersPage(
                 kind = SearchKind.DEEPSEEK,
                 title = "DeepSeek 搜索",
                 subtitle = "默认复用 DeepSeek 对话供应商的端点与 Key",
+                enabled = draft.deepSeekSearchEnabled,
+                onEnabledChange = { enabled ->
+                    var next = draft.copy(deepSeekSearchEnabled = enabled)
+                    if (!enabled && next.searchKind == SearchKind.DEEPSEEK) {
+                        val fallback = next.resolveSearchProvider()
+                        next = next.copy(
+                            searchProvider = (fallback ?: SearchKind.DEEPSEEK).id,
+                            defaultSearchMode = if (fallback == null) {
+                                SearchMode.OFF
+                            } else {
+                                next.defaultSearchMode
+                            },
+                        )
+                    }
+                    draft = next
+                },
                 endpoint = draft.deepSeekSearchBaseUrl,
                 onEndpointChange = { draft = draft.copy(deepSeekSearchBaseUrl = it) },
                 endpointPlaceholder = "留空则跟随 DeepSeek 对话供应商",
@@ -120,6 +138,22 @@ fun SearchProvidersPage(
                 kind = SearchKind.BOCHA,
                 title = "Bocha 搜索",
                 subtitle = "独立 Key；可设置时间范围",
+                enabled = draft.bochaSearchEnabled,
+                onEnabledChange = { enabled ->
+                    var next = draft.copy(bochaSearchEnabled = enabled)
+                    if (!enabled && next.searchKind == SearchKind.BOCHA) {
+                        val fallback = next.resolveSearchProvider()
+                        next = next.copy(
+                            searchProvider = (fallback ?: SearchKind.BOCHA).id,
+                            defaultSearchMode = if (fallback == null) {
+                                SearchMode.OFF
+                            } else {
+                                next.defaultSearchMode
+                            },
+                        )
+                    }
+                    draft = next
+                },
                 endpoint = draft.bochaBaseUrl,
                 onEndpointChange = { draft = draft.copy(bochaBaseUrl = it) },
                 endpointPlaceholder = SettingsStore.DEFAULT_BOCHA_BASE_URL,
@@ -137,7 +171,10 @@ fun SearchProvidersPage(
             Spacer(Modifier.height(12.dp))
             PaperFieldLabel("Bocha 时间范围")
             Spacer(Modifier.height(9.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 listOf(
                     "noLimit" to "不限",
                     "oneDay" to "一天",
@@ -157,20 +194,41 @@ fun SearchProvidersPage(
             HorizontalDivider(color = colors.rule.copy(alpha = 0.8f))
             Spacer(Modifier.height(22.dp))
 
+            if (draft.resolveSearchProvider() == null) {
+                Text(
+                    text = "当前没有启用的搜索提供商，搜索开关将无法开启。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.danger,
+                )
+                Spacer(Modifier.height(18.dp))
+            }
+
             PaperSectionTitle("通用")
 
             PaperFieldLabel("默认搜索提供商")
             Spacer(Modifier.height(9.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 PaperChoiceChip(
-                    label = "DeepSeek",
+                    label = if (draft.deepSeekSearchEnabled) {
+                        "DeepSeek"
+                    } else {
+                        "DeepSeek · 已禁用"
+                    },
                     selected = draft.searchKind == SearchKind.DEEPSEEK,
+                    enabled = draft.deepSeekSearchEnabled,
                     onClick = { draft = draft.copy(searchProvider = SearchKind.DEEPSEEK.id) },
                 )
                 PaperChoiceChip(
-                    label = if (draft.bochaApiKey.isBlank()) "Bocha · 未配置" else "Bocha",
+                    label = when {
+                        !draft.bochaSearchEnabled -> "Bocha · 已禁用"
+                        draft.bochaApiKey.isBlank() -> "Bocha · 未配置"
+                        else -> "Bocha"
+                    },
                     selected = draft.searchKind == SearchKind.BOCHA,
-                    enabled = draft.bochaApiKey.isNotBlank(),
+                    enabled = draft.bochaSearchEnabled && draft.bochaApiKey.isNotBlank(),
                     onClick = { draft = draft.copy(searchProvider = SearchKind.BOCHA.id) },
                 )
             }
@@ -178,7 +236,10 @@ fun SearchProvidersPage(
             Spacer(Modifier.height(22.dp))
             PaperFieldLabel("返回条目数")
             Spacer(Modifier.height(9.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 listOf(3, 5, 8, 10).forEach { count ->
                     PaperChoiceChip(
                         label = "$count 条",
@@ -191,7 +252,10 @@ fun SearchProvidersPage(
             Spacer(Modifier.height(22.dp))
             PaperFieldLabel("搜索超时")
             Spacer(Modifier.height(9.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 listOf(5_000, 8_000, 12_000, 20_000).forEach { timeout ->
                     PaperChoiceChip(
                         label = "${timeout / 1000}s",
@@ -222,6 +286,7 @@ fun SearchProvidersPage(
                 PaperSwitch(
                     checked = draft.fetchContent,
                     onCheckedChange = { draft = draft.copy(fetchContent = it) },
+                    contentDescription = "读取网页正文",
                 )
             }
 
@@ -240,6 +305,8 @@ private fun SearchProviderSection(
     kind: SearchKind,
     title: String,
     subtitle: String,
+    enabled: Boolean,
+    onEnabledChange: (Boolean) -> Unit,
     endpoint: String,
     onEndpointChange: (String) -> Unit,
     endpointPlaceholder: String,
@@ -258,17 +325,29 @@ private fun SearchProviderSection(
         is SearchTestState.Finished -> if (testState.kind == kind) testState else SearchTestState.Idle
     }
 
-    Text(
-        text = title,
-        style = MaterialTheme.typography.titleMedium,
-        color = colors.ink,
-    )
-    Text(
-        text = subtitle,
-        style = MaterialTheme.typography.bodySmall,
-        color = colors.inkTertiary,
-        modifier = Modifier.padding(top = 3.dp),
-    )
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = if (enabled) title else "$title · 已禁用",
+                style = MaterialTheme.typography.titleMedium,
+                color = if (enabled) colors.ink else colors.inkTertiary,
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.inkTertiary,
+                modifier = Modifier.padding(top = 3.dp, end = 12.dp),
+            )
+        }
+        PaperSwitch(
+            checked = enabled,
+            onCheckedChange = onEnabledChange,
+            contentDescription = "启用 $title",
+        )
+    }
 
     Spacer(Modifier.height(16.dp))
     PaperFieldLabel("接入端点")
@@ -333,6 +412,7 @@ private fun SearchProviderSection(
             onClick = onTest,
             color = colors.accent,
             style = MaterialTheme.typography.labelMedium,
+            enabled = enabled,
         )
     }
 }

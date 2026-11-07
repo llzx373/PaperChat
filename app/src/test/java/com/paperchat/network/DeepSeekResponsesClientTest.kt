@@ -1,0 +1,126 @@
+package com.paperchat.network
+
+import com.google.common.truth.Truth.assertThat
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.runBlocking
+import mockwebserver3.MockResponse
+import mockwebserver3.MockWebServer
+import okhttp3.OkHttpClient
+import org.junit.After
+import org.junit.Before
+import org.junit.Test
+
+class DeepSeekResponsesClientTest {
+
+    private lateinit var server: MockWebServer
+    private val client = DeepSeekResponsesClient(OkHttpClient())
+
+    @Before
+    fun setUp() {
+        server = MockWebServer()
+        server.start()
+    }
+
+    @After
+    fun tearDown() {
+        server.close()
+    }
+
+    @Test
+    fun parsesTextReasoningAndCompletion() = runBlocking {
+        server.enqueue(
+            sse(
+                """
+                data: {"type":"response.reasoning_text.delta","delta":"先想一想"}
+                data: {"type":"response.output_text.delta","delta":"答"}
+                data: {"type":"response.output_text.delta","delta":"案"}
+                data: {"type":"response.completed","response":{"status":"completed","output":[]}}
+                """.trimIndent(),
+            ),
+        )
+
+        val events = collect("responses-model")
+
+        assertThat(events.filterIsInstance<ChatStreamEvent.Reasoning>().map { it.text })
+            .containsExactly("先想一想")
+        assertThat(events.filterIsInstance<ChatStreamEvent.Delta>().map { it.text })
+            .containsExactly("答", "案")
+            .inOrder()
+        assertThat(events.filterIsInstance<ChatStreamEvent.Completed>().single().finishReason)
+            .isEqualTo("completed")
+
+        val request = server.takeRequest()
+        assertThat(request.url.encodedPath).isEqualTo("/responses")
+        assertThat(request.body?.utf8().orEmpty()).contains("\"model\":\"responses-model\"")
+    }
+
+    @Test
+    fun parsesFunctionCallsFromCompletedResponse() = runBlocking {
+        server.enqueue(
+            sse(
+                """
+                data: {"type":"response.output_item.done","item":{"type":"function_call","call_id":"call_9","name":"web_search","arguments":"{\"query\":\"news\"}"}}
+                data: {"type":"response.completed","response":{"status":"completed","output":[{"type":"function_call","call_id":"call_9","name":"web_search","arguments":"{\"query\":\"news\"}"}]}}
+                """.trimIndent(),
+            ),
+        )
+
+        val events = collect("m")
+        val calls = events.filterIsInstance<ChatStreamEvent.ToolCallsReady>().single().calls
+
+        assertThat(calls).hasSize(1)
+        assertThat(calls.single().id).isEqualTo("call_9")
+        assertThat(calls.single().name).isEqualTo("web_search")
+        assertThat(calls.single().arguments).isEqualTo("{\"query\":\"news\"}")
+    }
+
+    @Test
+    fun sendsInputImagePart() = runBlocking {
+        server.enqueue(sse("data: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\",\"output\":[]}}"))
+
+        client.streamChat(
+            apiKey = "k",
+            baseUrl = server.url("/").toString(),
+            model = "vision",
+            messages = listOf(
+                ChatApiMessage.User(
+                    text = "看图",
+                    images = listOf(ApiImage("image/jpeg", "img64")),
+                ),
+            ),
+        ).toList()
+
+        val body = server.takeRequest().body?.utf8().orEmpty()
+        assertThat(body).contains("\"type\":\"input_text\"")
+        assertThat(body).contains("\"type\":\"input_image\"")
+        assertThat(body).contains("data:image/jpeg;base64,img64")
+    }
+
+    @Test
+    fun mapsRateLimitError() = runBlocking {
+        server.enqueue(
+            MockResponse.Builder()
+                .code(429)
+                .body("""{"error":{"message":"too many"}}""")
+                .build(),
+        )
+
+        val events = collect("m")
+
+        assertThat(events.filterIsInstance<ChatStreamEvent.Failed>().single().message)
+            .isEqualTo("请求过于频繁，请稍后再试")
+    }
+
+    private suspend fun collect(model: String): List<ChatStreamEvent> =
+        client.streamChat(
+            apiKey = "k",
+            baseUrl = server.url("/").toString(),
+            model = model,
+            messages = listOf(ChatApiMessage.Text("user", "hi")),
+        ).toList()
+
+    private fun sse(body: String): MockResponse = MockResponse.Builder()
+        .addHeader("Content-Type", "text/event-stream")
+        .body(body + "\n\n")
+        .build()
+}

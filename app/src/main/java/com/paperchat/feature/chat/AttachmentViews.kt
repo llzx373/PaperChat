@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -34,6 +35,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -50,6 +52,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -124,15 +127,16 @@ private fun DraftAttachmentCard(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .padding(3.dp)
+                    .minimumInteractiveComponentSize()
                     .size(18.dp)
                     .clip(CircleShape)
                     .background(Color.Black.copy(alpha = 0.55f))
-                    .clickable(onClick = onRemove),
+                    .clickable(role = Role.Button, onClick = onRemove),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Close,
-                    contentDescription = "移除附件",
+                    contentDescription = "移除附件 ${draft.fileName}",
                     tint = Color.White,
                     modifier = Modifier.size(12.dp),
                 )
@@ -168,10 +172,10 @@ private fun DraftAttachmentCard(
                     color = colors.inkTertiary,
                 )
             }
-            IconButton(onClick = onRemove, modifier = Modifier.size(26.dp)) {
+            IconButton(onClick = onRemove) {
                 Icon(
                     imageVector = Icons.Rounded.Close,
-                    contentDescription = "移除附件",
+                    contentDescription = "移除附件 ${draft.fileName}",
                     tint = colors.inkTertiary,
                     modifier = Modifier.size(14.dp),
                 )
@@ -208,7 +212,7 @@ fun MessageAttachmentList(
                             .size(width = 142.dp, height = 100.dp)
                             .clip(shape)
                             .background(PaperTheme.colors.wash)
-                            .clickable { onOpen(attachment) },
+                            .clickable(role = Role.Button) { onOpen(attachment) },
                     )
                 }
             }
@@ -231,7 +235,7 @@ private fun DocumentAttachmentRow(
             .fillMaxWidth()
             .clip(RoundedCornerShape(10.dp))
             .background(colors.wash.copy(alpha = 0.55f))
-            .clickable(onClick = onClick)
+            .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -444,7 +448,7 @@ private fun DocumentAttachmentDialog(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
-                IconButton(onClick = onDismiss, modifier = Modifier.size(30.dp)) {
+                IconButton(onClick = onDismiss) {
                     Icon(
                         imageVector = Icons.Rounded.Close,
                         contentDescription = "关闭",
@@ -471,7 +475,7 @@ private fun DocumentAttachmentDialog(
                         style = MaterialTheme.typography.bodyMedium,
                         color = colors.inkSecondary,
                         modifier = Modifier
-                            .height(420.dp)
+                            .heightIn(max = 420.dp)
                             .verticalScroll(rememberScrollState()),
                     )
                 }

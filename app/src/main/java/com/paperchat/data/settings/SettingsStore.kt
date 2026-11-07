@@ -58,6 +58,14 @@ class SettingsStore(
         get() = prefs.getString(KEY_SEARCH_PROVIDER, SearchKind.DEEPSEEK.id) ?: SearchKind.DEEPSEEK.id
         set(value) = prefs.edit().putString(KEY_SEARCH_PROVIDER, value).apply()
 
+    var deepSeekSearchEnabled: Boolean
+        get() = prefs.getBoolean(KEY_DEEPSEEK_SEARCH_ENABLED, true)
+        set(value) = prefs.edit().putBoolean(KEY_DEEPSEEK_SEARCH_ENABLED, value).apply()
+
+    var bochaSearchEnabled: Boolean
+        get() = prefs.getBoolean(KEY_BOCHA_SEARCH_ENABLED, true)
+        set(value) = prefs.edit().putBoolean(KEY_BOCHA_SEARCH_ENABLED, value).apply()
+
     var searchCount: Int
         get() = prefs.getInt(KEY_SEARCH_COUNT, DEFAULT_SEARCH_COUNT).coerceIn(3, 10)
         set(value) = prefs.edit().putInt(KEY_SEARCH_COUNT, value.coerceIn(3, 10)).apply()
@@ -151,6 +159,8 @@ class SettingsStore(
         bochaBaseUrl: String? = null,
         timeoutMs: Int? = null,
         freshness: String? = null,
+        deepSeekEnabled: Boolean? = null,
+        bochaEnabled: Boolean? = null,
     ) {
         this.searchProvider = SearchKind.fromId(provider).id
         this.searchCount = count
@@ -162,6 +172,8 @@ class SettingsStore(
         if (bochaBaseUrl != null) this.bochaBaseUrl = bochaBaseUrl
         if (timeoutMs != null) this.searchTimeoutMs = timeoutMs
         if (freshness != null) this.bochaFreshness = freshness
+        if (deepSeekEnabled != null) this.deepSeekSearchEnabled = deepSeekEnabled
+        if (bochaEnabled != null) this.bochaSearchEnabled = bochaEnabled
     }
 
     fun ensureBochaDebugKey(bochaKey: String) {
@@ -215,6 +227,8 @@ class SettingsStore(
         private const val KEY_SEARCH_TIMEOUT_MS = "search_timeout_ms"
         private const val KEY_BOCHA_FRESHNESS = "bocha_freshness"
         private const val KEY_SEARCH_PROVIDER = "search_provider"
+        private const val KEY_DEEPSEEK_SEARCH_ENABLED = "deepseek_search_enabled"
+        private const val KEY_BOCHA_SEARCH_ENABLED = "bocha_search_enabled"
         private const val KEY_SEARCH_COUNT = "search_count"
         private const val KEY_SEARCH_FETCH = "search_fetch"
         private const val KEY_SEARCH_MODE = "search_default_mode"

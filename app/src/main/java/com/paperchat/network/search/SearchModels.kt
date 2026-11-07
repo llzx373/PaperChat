@@ -11,6 +11,32 @@ enum class SearchKind(val id: String, val label: String) {
     }
 }
 
+object SearchProviderPolicy {
+    fun isAvailable(
+        kind: SearchKind,
+        deepSeekEnabled: Boolean,
+        bochaEnabled: Boolean,
+        bochaKeyConfigured: Boolean,
+    ): Boolean = when (kind) {
+        SearchKind.DEEPSEEK -> deepSeekEnabled
+        SearchKind.BOCHA -> bochaEnabled && bochaKeyConfigured
+    }
+
+    fun resolve(
+        selected: SearchKind,
+        deepSeekEnabled: Boolean,
+        bochaEnabled: Boolean,
+        bochaKeyConfigured: Boolean,
+    ): SearchKind? {
+        if (isAvailable(selected, deepSeekEnabled, bochaEnabled, bochaKeyConfigured)) {
+            return selected
+        }
+        return SearchKind.entries.firstOrNull {
+            isAvailable(it, deepSeekEnabled, bochaEnabled, bochaKeyConfigured)
+        }
+    }
+}
+
 data class SearchConfig(
     val kind: SearchKind,
     val deepSeekApiKey: String,

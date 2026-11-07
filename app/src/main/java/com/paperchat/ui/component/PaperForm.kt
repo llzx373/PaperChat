@@ -4,7 +4,6 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -12,12 +11,15 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
@@ -26,6 +28,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.paperchat.ui.theme.PaperTheme
@@ -96,6 +100,7 @@ fun PaperTextField(
 fun PaperSwitch(
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
+    contentDescription: String? = null,
 ) {
     val colors = PaperTheme.colors
     val offset by animateDpAsState(
@@ -104,12 +109,23 @@ fun PaperSwitch(
         label = "switchKnob",
     )
 
+    val describedModifier = if (contentDescription != null) {
+        Modifier.semantics { this.contentDescription = contentDescription }
+    } else {
+        Modifier
+    }
+
     Box(
-        modifier = Modifier
+        modifier = describedModifier
+            .minimumInteractiveComponentSize()
             .size(width = 42.dp, height = 24.dp)
             .clip(CircleShape)
             .background(if (checked) colors.ink else colors.rule)
-            .clickable(role = Role.Switch) { onCheckedChange(!checked) }
+            .toggleable(
+                value = checked,
+                role = Role.Switch,
+                onValueChange = onCheckedChange,
+            )
             .padding(3.dp),
     ) {
         Box(
@@ -141,10 +157,16 @@ fun PaperChoiceChip(
             else -> colors.inkSecondary
         },
         modifier = Modifier
+            .minimumInteractiveComponentSize()
             .clip(shape)
             .background(if (selected && enabled) colors.accent else Color.Transparent)
             .border(1.dp, if (selected) colors.accent else colors.rule, shape)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .selectable(
+                selected = selected,
+                enabled = enabled,
+                role = Role.RadioButton,
+                onClick = onClick,
+            )
             .padding(horizontal = 13.dp, vertical = 7.dp),
     )
 }

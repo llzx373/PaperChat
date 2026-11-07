@@ -10,8 +10,10 @@ import androidx.activity.viewModels
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.paperchat.data.settings.DarkMode
+import com.paperchat.data.settings.MotionPolicy
 import com.paperchat.feature.chat.ChatScreen
 import com.paperchat.feature.chat.ChatViewModel
 import com.paperchat.feature.providers.ProvidersViewModel
@@ -25,8 +27,19 @@ class MainActivity : ComponentActivity() {
         ProvidersViewModel.factory((application as PaperChatApp).container)
     }
 
+    private val animatorsEnabled = mutableStateOf(true)
+    private val lowRamDevice = mutableStateOf(false)
+
+    override fun onResume() {
+        super.onResume()
+        animatorsEnabled.value = MotionPolicy.animatorsEnabled()
+        lowRamDevice.value = MotionPolicy.isLowRamDevice(this)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        animatorsEnabled.value = MotionPolicy.animatorsEnabled()
+        lowRamDevice.value = MotionPolicy.isLowRamDevice(this)
 
         val settingsStore = (application as PaperChatApp).container.settingsStore
         val savedDarkMode = settingsStore.darkMode
@@ -76,11 +89,18 @@ class MainActivity : ComponentActivity() {
                 )
             }
 
+            val configuredMotion = settings?.motionScale ?: savedMotionScale
+            val effectiveMotion = MotionPolicy.effective(
+                configured = configuredMotion,
+                animatorsEnabled = animatorsEnabled.value,
+                lowRamDevice = lowRamDevice.value,
+            )
+
             PaperChatTheme(
                 darkTheme = dark,
                 paperTone = settings?.paperTone ?: savedPaperTone,
                 fontScale = settings?.fontScale ?: savedFontScale,
-                motionScale = settings?.motionScale ?: savedMotionScale,
+                motionScale = effectiveMotion,
             ) {
                 ChatScreen(chatViewModel, providersViewModel)
             }

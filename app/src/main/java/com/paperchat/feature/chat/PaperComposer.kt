@@ -43,6 +43,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -64,6 +65,8 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -86,6 +89,8 @@ fun PaperComposer(
     searchProvider: SearchKind,
     searchCount: Int,
     bochaConfigured: Boolean,
+    deepSeekSearchEnabled: Boolean,
+    bochaSearchEnabled: Boolean,
     activeModelName: String,
     activeModelId: String?,
     modelOptions: List<EnabledModel>,
@@ -172,15 +177,20 @@ fun PaperComposer(
                 ) {
                     MenuLabel("搜索服务")
                     SearchKind.entries.forEach { kind ->
-                        val enabled = kind != SearchKind.BOCHA || bochaConfigured
+                        val enabled = when (kind) {
+                            SearchKind.DEEPSEEK -> deepSeekSearchEnabled
+                            SearchKind.BOCHA -> bochaSearchEnabled && bochaConfigured
+                        }
                         DropdownMenuItem(
                             enabled = enabled,
                             text = {
                                 Text(
-                                    text = if (enabled) {
-                                        kind.label
-                                    } else {
-                                        "${kind.label} · 未配置"
+                                    text = when {
+                                        !enabled && kind == SearchKind.BOCHA && !bochaConfigured ->
+                                            "${kind.label} · 未配置"
+
+                                        !enabled -> "${kind.label} · 已禁用"
+                                        else -> kind.label
                                     },
                                     style = MaterialTheme.typography.bodyMedium,
                                     color = when {
@@ -348,15 +358,17 @@ private fun AttachButton(
     Box {
         Box(
             modifier = Modifier
+                .minimumInteractiveComponentSize()
                 .size(36.dp)
                 .clip(CircleShape)
                 .border(1.dp, colors.rule, CircleShape)
+                .semantics { contentDescription = "添加附件" }
                 .clickable(enabled = enabled) { open = true },
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 imageVector = Icons.Rounded.AttachFile,
-                contentDescription = "添加附件",
+                contentDescription = null,
                 tint = if (enabled) colors.inkSecondary else colors.inkTertiary,
                 modifier = Modifier.size(17.dp),
             )
@@ -452,9 +464,10 @@ private fun ModelChip(
     Box {
         Row(
             modifier = Modifier
+                .minimumInteractiveComponentSize()
                 .clip(shape)
                 .border(1.dp, colors.rule, shape)
-                .clickable { open = true }
+                .clickable(role = Role.Button) { open = true }
                 .padding(horizontal = 10.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -549,6 +562,7 @@ private fun SearchChip(
 
     Row(
         modifier = Modifier
+            .minimumInteractiveComponentSize()
             .clip(shape)
             .background(background)
             .border(1.dp, border, shape)
@@ -614,6 +628,7 @@ fun InkActionButton(
 
     Box(
         modifier = modifier
+            .minimumInteractiveComponentSize()
             .size(36.dp)
             .graphicsLayer {
                 scaleX = scale
@@ -621,6 +636,9 @@ fun InkActionButton(
             }
             .clip(CircleShape)
             .background(background)
+            .semantics {
+                contentDescription = if (isStreaming) "停止" else "发送"
+            }
             .clickable(
                 interactionSource = interaction,
                 indication = null,
@@ -631,7 +649,7 @@ fun InkActionButton(
     ) {
         Icon(
             imageVector = if (isStreaming) Icons.Rounded.Stop else Icons.Rounded.ArrowUpward,
-            contentDescription = if (isStreaming) "停止" else "发送",
+            contentDescription = null,
             tint = if (enabled) colors.paper else colors.inkTertiary,
             modifier = Modifier.size(18.dp),
         )

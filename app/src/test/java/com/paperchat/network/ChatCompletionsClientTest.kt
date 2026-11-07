@@ -1,0 +1,164 @@
+package com.paperchat.network
+
+import com.google.common.truth.Truth.assertThat
+import kotlinx.coroutines.flow.take
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import mockwebserver3.MockResponse
+import mockwebserver3.MockWebServer
+import okhttp3.OkHttpClient
+import org.junit.After
+import org.junit.Before
+import org.junit.Test
+
+class ChatCompletionsClientTest {
+
+    private lateinit var server: MockWebServer
+    private val client = ChatCompletionsClient(OkHttpClient())
+
+    @Before
+    fun setUp() {
+        server = MockWebServer()
+        server.start()
+    }
+
+    @After
+    fun tearDown() {
+        server.close()
+    }
+
+    @Test
+    fun parsesTextStreamAndSendsRequest() = runBlocking {
+        server.enqueue(
+            sse(
+                """
+                data: {"choices":[{"delta":{"content":"你"}}]}
+                data: {"choices":[{"delta":{"content":"好"}}]}
+                data: {"choices":[{"finish_reason":"stop"}]}
+                data: [DONE]
+                """.trimIndent(),
+            ),
+        )
+
+        val events = collect("chat-model")
+
+        assertThat(events.filterIsInstance<ChatStreamEvent.Delta>().map { it.text })
+            .containsExactly("你", "好")
+            .inOrder()
+        assertThat(events.filterIsInstance<ChatStreamEvent.Completed>().single().finishReason)
+            .isEqualTo("stop")
+
+        val request = server.takeRequest()
+        assertThat(request.url.encodedPath).isEqualTo("/v1/chat/completions")
+        assertThat(request.headers["Authorization"]).isEqualTo("Bearer test-key")
+        val body = request.body?.utf8().orEmpty()
+        assertThat(body).contains("\"model\":\"chat-model\"")
+        assertThat(body).contains("\"stream\":true")
+        assertThat(body).contains("\"role\":\"user\"")
+    }
+
+    @Test
+    fun accumulatesIncrementalToolCalls() = runBlocking {
+        server.enqueue(
+            sse(
+                """
+                data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"call_1","function":{"name":"web_search","arguments":"{\"query\":"}}]}}]}
+                data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"arguments":"\"kotlin\"}"}}]}}]}
+                data: {"choices":[{"finish_reason":"tool_calls"}]}
+                data: [DONE]
+                """.trimIndent(),
+            ),
+        )
+
+        val events = collect("m")
+        val calls = events.filterIsInstance<ChatStreamEvent.ToolCallsReady>().single().calls
+
+        assertThat(calls).hasSize(1)
+        assertThat(calls.single().id).isEqualTo("call_1")
+        assertThat(calls.single().name).isEqualTo("web_search")
+        assertThat(calls.single().arguments).isEqualTo("{\"query\":\"kotlin\"}")
+    }
+
+    @Test
+    fun sendsMultimodalImagePayload() = runBlocking {
+        server.enqueue(sse("data: [DONE]"))
+
+        client.streamChat(
+            apiKey = "test-key",
+            baseUrl = server.url("/v1").toString(),
+            model = "vision",
+            messages = listOf(
+                ChatApiMessage.User(
+                    text = "看图",
+                    images = listOf(ApiImage("image/jpeg", "abc123")),
+                ),
+            ),
+        ).toList()
+
+        val body = server.takeRequest().body?.utf8().orEmpty()
+        assertThat(body).contains("\"type\":\"image_url\"")
+        assertThat(body).contains("data:image/jpeg;base64,abc123")
+        assertThat(body).contains("\"type\":\"text\"")
+    }
+
+    @Test
+    fun mapsHttpErrorsToReadableMessages() = runBlocking {
+        val cases = listOf(
+            401 to "密钥无效或没有权限，请检查设置",
+            402 to "账户余额不足，请前往服务商充值",
+            429 to "请求过于频繁，请稍后再试",
+            500 to "服务暂时不可用，请稍后重试",
+        )
+
+        cases.forEach { (code, expected) ->
+            server.enqueue(
+                MockResponse.Builder()
+                    .code(code)
+                    .body("""{"error":{"message":"provider detail"}}""")
+                    .build(),
+            )
+            val events = collect("m")
+            assertThat(events.filterIsInstance<ChatStreamEvent.Failed>().single().message)
+                .isEqualTo(expected)
+        }
+    }
+
+    @Test
+    fun cancellingAfterFirstDeltaDoesNotHang() = runBlocking {
+        server.enqueue(
+            sse(
+                """
+                data: {"choices":[{"delta":{"content":"first"}}]}
+                data: {"choices":[{"delta":{"content":"second"}}]}
+                data: [DONE]
+                """.trimIndent(),
+            ),
+        )
+
+        val events = withTimeout(3_000) {
+            client.streamChat(
+                apiKey = "test-key",
+                baseUrl = server.url("/v1").toString(),
+                model = "m",
+                messages = listOf(ChatApiMessage.Text("user", "hi")),
+            ).take(1).toList()
+        }
+
+        assertThat(events).hasSize(1)
+        assertThat(events.single()).isEqualTo(ChatStreamEvent.Delta("first"))
+    }
+
+    private suspend fun collect(model: String): List<ChatStreamEvent> =
+        client.streamChat(
+            apiKey = "test-key",
+            baseUrl = server.url("/v1").toString(),
+            model = model,
+            messages = listOf(ChatApiMessage.Text("user", "hi")),
+        ).toList()
+
+    private fun sse(body: String): MockResponse = MockResponse.Builder()
+        .addHeader("Content-Type", "text/event-stream")
+        .body(body + "\n\n")
+        .build()
+}

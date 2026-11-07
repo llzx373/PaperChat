@@ -13,7 +13,7 @@ import androidx.room.RoomDatabase
         AttachmentEntity::class,
     ],
     version = 5,
-    exportSchema = false,
+    exportSchema = true,
 )
 abstract class PaperChatDatabase : RoomDatabase() {
     abstract fun chatDao(): ChatDao

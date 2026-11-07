@@ -2,6 +2,7 @@ package com.paperchat.data
 
 import androidx.room.withTransaction
 import com.paperchat.data.model.ModelDefaults2026
+import com.paperchat.data.model.ModelFallback
 import com.paperchat.data.settings.SecretStore
 import com.paperchat.data.settings.SettingsStore
 import com.paperchat.network.ProviderProtocol
@@ -418,8 +419,10 @@ class ProviderRepository(
         val now = System.currentTimeMillis()
         dao.updateModel(model.copy(enabled = enabled, updatedAt = now))
         if (!enabled && model.isDefault) {
-            val candidate = dao.getModels(model.providerId)
-                .firstOrNull { it.id != model.id && it.enabled && it.available && !it.hidden }
+            val candidate = ModelFallback.nextDefault(
+                models = dao.getModels(model.providerId),
+                excludingId = model.id,
+            )
             if (candidate != null) {
                 dao.setDefaultModel(model.providerId, candidate.id)
             } else {
@@ -447,8 +450,10 @@ class ProviderRepository(
         dao.clearConversationModel(modelId)
 
         if (model.isDefault) {
-            val candidate = dao.getModels(model.providerId)
-                .firstOrNull { it.id != model.id && it.enabled && it.available && !it.hidden }
+            val candidate = ModelFallback.nextDefault(
+                models = dao.getModels(model.providerId),
+                excludingId = model.id,
+            )
             if (candidate != null) {
                 dao.setDefaultModel(model.providerId, candidate.id)
             } else {

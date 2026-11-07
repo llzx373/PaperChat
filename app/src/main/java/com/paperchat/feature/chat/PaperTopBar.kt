@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -86,6 +87,7 @@ fun PaperTextButton(
     onClick: () -> Unit,
     color: Color = PaperTheme.colors.inkSecondary,
     style: TextStyle = MaterialTheme.typography.labelLarge,
+    enabled: Boolean = true,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
@@ -93,12 +95,20 @@ fun PaperTextButton(
     Text(
         text = text,
         style = style,
-        color = color.copy(alpha = if (pressed) 0.5f else 1f),
+        color = color.copy(
+            alpha = when {
+                !enabled -> 0.4f
+                pressed -> 0.5f
+                else -> 1f
+            },
+        ),
         modifier = Modifier
+            .minimumInteractiveComponentSize()
             .clickable(
                 interactionSource = interaction,
                 indication = null,
                 role = Role.Button,
+                enabled = enabled,
                 onClick = onClick,
             )
             .padding(horizontal = 10.dp, vertical = 12.dp),

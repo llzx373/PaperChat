@@ -30,6 +30,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -45,6 +46,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -122,7 +124,7 @@ private fun UserMessage(
             modifier = modifier
                 .fillMaxWidth()
                 .combinedClickable(
-                    onClick = {},
+                    onClick = { menuOpen = true },
                     onLongClick = {
                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                         menuOpen = true
@@ -335,14 +337,20 @@ private fun AssistantMessage(
                                 text = "继续生成",
                                 style = MaterialTheme.typography.labelMedium,
                                 color = colors.accent,
-                                modifier = Modifier.clickable(onClick = onContinue),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .clickable(role = Role.Button, onClick = onContinue)
+                                    .padding(vertical = 4.dp),
                             )
                         }
                         Text(
                             text = "重试",
                             style = MaterialTheme.typography.labelMedium,
                             color = colors.accent,
-                            modifier = Modifier.clickable(onClick = onRegenerate),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .clickable(role = Role.Button, onClick = onRegenerate)
+                                .padding(vertical = 4.dp),
                         )
                     }
                 }
@@ -393,7 +401,8 @@ private fun SourcesSection(
                 style = MaterialTheme.typography.labelMedium,
                 color = colors.accent.copy(alpha = 0.85f),
                 modifier = Modifier
-                    .clickable(onClick = onToggle)
+                    .minimumInteractiveComponentSize()
+                    .clickable(role = Role.Button, onClick = onToggle)
                     .padding(top = 4.dp, bottom = 2.dp),
             )
         }
@@ -424,9 +433,10 @@ private fun SourceRow(
         modifier = Modifier
             .fillMaxWidth()
             .then(bringModifier)
+            .minimumInteractiveComponentSize()
             .clip(RoundedCornerShape(10.dp))
             .background(background)
-            .clickable {
+            .clickable(role = Role.Button) {
                 val url = citation.url
                 if (url.startsWith("http://") || url.startsWith("https://")) {
                     uriHandler.openUri(url)
@@ -529,7 +539,10 @@ private fun FooterAction(
 ) {
     val colors = PaperTheme.colors
     Row(
-        modifier = Modifier.clickable(onClick = onClick),
+        modifier = Modifier
+            .minimumInteractiveComponentSize()
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(

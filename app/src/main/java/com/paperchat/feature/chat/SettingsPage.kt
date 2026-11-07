@@ -29,6 +29,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -143,17 +144,37 @@ fun SettingsPage(
             Spacer(Modifier.height(22.dp))
             PaperFieldLabel("默认搜索提供商")
             Spacer(Modifier.height(9.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 PaperChoiceChip(
-                    label = "DeepSeek",
+                    label = if (draft.deepSeekSearchEnabled) {
+                        "DeepSeek"
+                    } else {
+                        "DeepSeek · 已禁用"
+                    },
                     selected = draft.searchKind == SearchKind.DEEPSEEK,
+                    enabled = draft.deepSeekSearchEnabled,
                     onClick = { draft = draft.copy(searchProvider = SearchKind.DEEPSEEK.id) },
                 )
                 PaperChoiceChip(
-                    label = if (draft.bochaApiKey.isBlank()) "Bocha · 未配置" else "Bocha",
+                    label = when {
+                        !draft.bochaSearchEnabled -> "Bocha · 已禁用"
+                        draft.bochaApiKey.isBlank() -> "Bocha · 未配置"
+                        else -> "Bocha"
+                    },
                     selected = draft.searchKind == SearchKind.BOCHA,
-                    enabled = draft.bochaApiKey.isNotBlank(),
+                    enabled = draft.bochaSearchEnabled && draft.bochaApiKey.isNotBlank(),
                     onClick = { draft = draft.copy(searchProvider = SearchKind.BOCHA.id) },
+                )
+            }
+            if (draft.resolveSearchProvider() == null) {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = "当前没有启用的搜索提供商，搜索开关将无法开启。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.danger,
                 )
             }
 
@@ -204,7 +225,10 @@ fun SettingsPage(
             Spacer(Modifier.height(24.dp))
             PaperFieldLabel("新会话默认搜索")
             Spacer(Modifier.height(9.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 PaperChoiceChip(
                     label = "搜索开",
                     selected = SearchMode.isOn(draft.defaultSearchMode),
@@ -627,6 +651,7 @@ private fun StepButton(
     val colors = PaperTheme.colors
     Box(
         modifier = Modifier
+            .minimumInteractiveComponentSize()
             .size(32.dp)
             .clip(CircleShape)
             .border(1.dp, colors.rule, CircleShape)
@@ -669,6 +694,7 @@ private fun SwitchRow(
         PaperSwitch(
             checked = checked,
             onCheckedChange = onCheckedChange,
+            contentDescription = title,
         )
     }
 }

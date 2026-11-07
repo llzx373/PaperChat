@@ -29,6 +29,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.paperchat.feature.chat.PaperIcon
 import com.paperchat.feature.chat.PaperTopBar
@@ -101,7 +102,7 @@ private fun ProviderCardRow(
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
             .background(colors.wash.copy(alpha = 0.55f))
-            .clickable(onClick = onClick)
+            .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

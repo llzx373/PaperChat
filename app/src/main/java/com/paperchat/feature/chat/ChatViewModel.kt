@@ -48,6 +48,7 @@ import com.paperchat.network.search.SearchConfig
 import com.paperchat.network.search.SearchContext
 import com.paperchat.network.search.SearchKind
 import com.paperchat.network.search.SearchOutcome
+import com.paperchat.network.search.SearchProviderPolicy
 import com.paperchat.network.search.SearchService
 import com.paperchat.network.search.WEB_SEARCH_TOOL
 import kotlinx.coroutines.CancellationException
@@ -150,6 +151,8 @@ class ChatViewModel(
         deepSeekSearchBaseUrl = settingsStore.deepSeekSearchBaseUrl,
         bochaBaseUrl = settingsStore.bochaBaseUrl,
         searchProvider = settingsStore.searchProvider,
+        deepSeekSearchEnabled = settingsStore.deepSeekSearchEnabled,
+        bochaSearchEnabled = settingsStore.bochaSearchEnabled,
         searchCount = settingsStore.searchCount,
         fetchContent = settingsStore.searchFetch,
         searchTimeoutMs = settingsStore.searchTimeoutMs,
@@ -1161,6 +1164,19 @@ class ChatViewModel(
             )
         }
 
+        if (!settings.isSearchProviderAvailable(settings.searchKind)) {
+            return ToolExecution(
+                messages = calls.map {
+                    ChatApiMessage.Tool(
+                        toolCallId = it.id,
+                        name = it.name,
+                        content = "search_unavailable: 搜索提供商已禁用或未配置，请基于已有知识回答。",
+                    )
+                },
+                searchFailed = true,
+            )
+        }
+
         val config = SearchConfig(
             kind = settings.searchKind,
             deepSeekApiKey = settings.deepSeekSearchKey.ifBlank { credentials.apiKey },
@@ -1323,6 +1339,34 @@ class ChatViewModel(
     fun setSearchMode(mode: String) {
         val previous = _state.value.searchMode
         val normalized = SearchMode.normalize(mode)
+        if (SearchMode.isOn(normalized)) {
+            val settings = _state.value.settings
+            val resolved = settings.resolveSearchProvider()
+            if (resolved == null) {
+                _state.update {
+                    it.copy(
+                        searchMode = SearchMode.OFF,
+                        error = "请先在设置中启用搜索提供商",
+                    )
+                }
+                currentConversationId?.let { conversationId ->
+                    viewModelScope.launch {
+                        repository.updateSearchMode(conversationId, SearchMode.OFF)
+                    }
+                }
+                return
+            }
+            if (resolved.id != settings.searchProvider) {
+                _state.update {
+                    it.copy(settings = it.settings.copy(searchProvider = resolved.id))
+                }
+                viewModelScope.launch {
+                    withContext(Dispatchers.IO) {
+                        settingsStore.searchProvider = resolved.id
+                    }
+                }
+            }
+        }
         val showPrivacy = !SearchMode.isOn(previous) &&
             SearchMode.isOn(normalized) &&
             !settingsStore.searchPrivacyAcknowledged
@@ -1340,8 +1384,16 @@ class ChatViewModel(
 
     fun setSearchProvider(kind: SearchKind) {
         val settings = _state.value.settings
-        if (kind == SearchKind.BOCHA && settings.bochaApiKey.isBlank()) {
-            _state.update { it.copy(error = "请先在设置中填写 Bocha API Key") }
+        if (!settings.isSearchProviderAvailable(kind)) {
+            val message = when (kind) {
+                SearchKind.DEEPSEEK -> "DeepSeek 搜索已禁用"
+                SearchKind.BOCHA -> if (settings.bochaApiKey.isBlank()) {
+                    "请先在设置中填写 Bocha API Key"
+                } else {
+                    "Bocha 搜索已禁用"
+                }
+            }
+            _state.update { it.copy(error = message) }
             return
         }
         updateSearchPreferences(settings.copy(searchProvider = kind.id))
@@ -1368,6 +1420,8 @@ class ChatViewModel(
                     bochaBaseUrl = updated.bochaBaseUrl,
                     timeoutMs = updated.searchTimeoutMs,
                     freshness = updated.bochaFreshness,
+                    deepSeekEnabled = updated.deepSeekSearchEnabled,
+                    bochaEnabled = updated.bochaSearchEnabled,
                 )
             }
         }
@@ -1396,20 +1450,21 @@ class ChatViewModel(
             "oneDay", "oneWeek", "oneMonth", "oneYear" -> updated.bochaFreshness
             else -> SettingsStore.DEFAULT_FRESHNESS
         }
+        val bochaKey = updated.bochaApiKey.trim()
+        val requestedProvider = SearchKind.fromId(updated.searchProvider)
+        val resolvedProvider = SearchProviderPolicy.resolve(
+            selected = requestedProvider,
+            deepSeekEnabled = updated.deepSeekSearchEnabled,
+            bochaEnabled = updated.bochaSearchEnabled,
+            bochaKeyConfigured = bochaKey.isNotBlank(),
+        ) ?: requestedProvider
         val normalized = updated.copy(
-            bochaApiKey = updated.bochaApiKey.trim(),
+            bochaApiKey = bochaKey,
             deepSeekSearchKey = updated.deepSeekSearchKey.trim(),
             deepSeekSearchBaseUrl = updated.deepSeekSearchBaseUrl.trim(),
             bochaBaseUrl = updated.bochaBaseUrl.trim()
                 .ifBlank { SettingsStore.DEFAULT_BOCHA_BASE_URL },
-            searchProvider = if (
-                SearchKind.fromId(updated.searchProvider) == SearchKind.BOCHA &&
-                updated.bochaApiKey.isBlank()
-            ) {
-                SearchKind.DEEPSEEK.id
-            } else {
-                SearchKind.fromId(updated.searchProvider).id
-            },
+            searchProvider = resolvedProvider.id,
             searchCount = updated.searchCount.coerceIn(3, 10),
             searchTimeoutMs = updated.searchTimeoutMs.coerceIn(
                 SettingsStore.MIN_SEARCH_TIMEOUT_MS,
@@ -1436,6 +1491,8 @@ class ChatViewModel(
                     bochaBaseUrl = normalized.bochaBaseUrl,
                     timeoutMs = normalized.searchTimeoutMs,
                     freshness = normalized.bochaFreshness,
+                    deepSeekEnabled = normalized.deepSeekSearchEnabled,
+                    bochaEnabled = normalized.bochaSearchEnabled,
                 )
                 settingsStore.saveAppearance(
                     paperTone = normalized.paperTone,
@@ -1453,6 +1510,26 @@ class ChatViewModel(
     }
 
     fun testSearch(draft: ChatSettings) {
+        if (!draft.isSearchProviderAvailable(draft.searchKind)) {
+            val message = when (draft.searchKind) {
+                SearchKind.DEEPSEEK -> "DeepSeek 搜索已禁用"
+                SearchKind.BOCHA -> if (draft.bochaApiKey.isBlank()) {
+                    "Bocha API Key 未配置"
+                } else {
+                    "Bocha 搜索已禁用"
+                }
+            }
+            _state.update {
+                it.copy(
+                    searchTest = SearchTestState.Finished(
+                        kind = draft.searchKind,
+                        ok = false,
+                        message = message,
+                    ),
+                )
+            }
+            return
+        }
         _state.update { it.copy(searchTest = SearchTestState.Testing(draft.searchKind)) }
         viewModelScope.launch {
             val credentials = withContext(Dispatchers.IO) {

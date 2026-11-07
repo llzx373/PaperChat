@@ -3,6 +3,7 @@
 .env.*
 !.env.example
 local.properties
+keystore.properties
 *.jks
 *.keystore
 *.p12

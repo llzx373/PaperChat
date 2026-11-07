@@ -8,7 +8,7 @@
 | 平台 | Android |
 | 应用名 | PaperChat |
 | 包名 | `com.paperchat`（暂定） |
-| 当前版本 | `0.4.0-4`（仅 Debug） |
+| 当前版本 | `0.4.0-5`（仅 Debug） |
 | 目标版本 | `1.0.0` |
 | 最低版本 | Android 15（API 35） |
 
@@ -24,8 +24,8 @@
 
 ### 0.1 版本策略
 
-- 当前阶段**只发布 Debug 构建**：不配置 release 签名，不启用 R8 / resource shrink，不把 `assembleRelease` 作为交付物。
-- 版本名格式为 `n.n.n-x`，例如 `0.4.0-4`。
+- 当前阶段**只发布 Debug 构建**：Release 签名、R8 / resource shrink、Baseline Profile 与 Macrobenchmark 已提供工程配置；未配置 `keystore.properties` 时 Release 产出未签名 APK。
+- 版本名格式为 `n.n.n-x`，例如 `0.4.0-5`。
 - 除非明确提出，否则**只递增 `x`**；`n.n.n` 只有在功能阶段确认完成后才递增。
 - `versionCode` 每次构建递增，保持单调，避免覆盖安装失败。
 - APK 命名：`PaperChat-<versionName>-<variant>.apk`。
@@ -161,7 +161,7 @@ v1.0 明确不做：
 | 系统 | AI 生成内容标识、首次搜索提示 | P0 | `[x]` |
 | 系统 | 分享 | 不做 | — |
 | 分发 | Debug APK 构建 | P0 | `[x]` |
-| 分发 | Release 签名 / GitHub Releases | P1 | 后续 |
+| 分发 | Release 签名 / GitHub Releases | P1 | `[~]` 工程配置已加，需 secrets 与 remote |
 
 ### 3.2 对话
 
@@ -467,7 +467,7 @@ v1.0 只内置两家，不允许新增或删除：
 | 分组 | 项目 | 状态 |
 | --- | --- | --- |
 | AI 服务 | 服务商与模型入口、当前供应商 / 模型显示 | `[x]` |
-| 搜索服务 | 独立面板、提供商标记、端点 / Key、条目数、超时、默认开关、正文抓取、freshness、测试搜索 | `[x]` |
+| 搜索服务 | 独立面板、提供商标记、启用 / 禁用、端点 / Key、条目数、超时、默认开关、正文抓取、freshness、测试搜索 | `[x]` |
 | 外观 | 纸色（晨纸 / 米纸 / 冷纸）、深色模式（跟随系统 / 浅色 / 深色）、字号、动效强度 | `[x]` |
 | 对话 | 上下文预算、自动生成标题、发送后保持键盘、流式渲染开关 | `[x]` |
 | 数据 | 存储占用、清理缓存、删除全部会话 | `[x]` |
@@ -505,12 +505,12 @@ v1.0 只内置两家，不允许新增或删除：
 | 正文抓取失败 / 超时 | 回退该条摘要，不阻塞回答 | `[x]` |
 | 本地模型连不上 | 依次提示地址、`OLLAMA_HOST`、防火墙、HTTP/证书开关 | `[ ]` |
 | 数据库损坏 | 启动时检测，隔离损坏数据并提供导出 / 清空 | `[ ]` |
-| 低端机 | 自动降低动效（关闭模糊与纸纹动画） | `[ ]` |
+| 低端机 | 自动降低动效（关闭模糊与纸纹动画） | `[x]` |
 
 ### 3.11 分发与版本
 
 - 当前只产出 Debug APK；版本名 `n.n.n-x`，默认只递增 `x` `[x]`（构建配置已应用）
-- Release 签名、R8、GitHub Releases、SHA-256、隐私政策 `[ ]` 后续
+- Release 签名模板、R8、Baseline Profile、Macrobenchmark、GitHub Releases 工作流与 SHA-256 已加入 `[x]`；正式签名 APK 需配置 secrets 后执行
 - 不内置自动更新；后续评估「检查 GitHub Release」轻量提示 `[ ]`
 
 ---
@@ -781,7 +781,8 @@ InkPageTransition(
 | 构建 | Gradle KTS + Version Catalog |
 | SDK | minSdk 35 / target 36 / compileSdk 37 |
 | Java | 编译目标 17，构建 JDK 21 |
-| 测试 | JUnit4（ContextBudget / 导出 / 模型默认值 / 引用解析 / 附件预算） |
+| 测试 | JUnit4 + Truth + Turbine + MockWebServer + Room Testing + Compose UI Test |
+| 性能 | Baseline Profile + Macrobenchmark（`:baselineprofile` 模块） |
 
 与旧文档的差异：
 
@@ -1234,7 +1235,7 @@ OkHttpClient.Builder()
 - 流式：文本合并节流 50ms；Markdown 解析节流 100ms；未完成块纯文本渲染。
 - 图片：消息列表使用压缩发送图（长边 ≤ 1568px），全屏查看才加载原图；Coil 按显示尺寸采样。
 - 动画：只动 alpha / translation / scale；纸纹静态缓存。
-- 基线测试：Macrobenchmark 覆盖启动与滚动（后续）。
+- 基线测试：Macrobenchmark 覆盖启动与设置页滚动（`:baselineprofile` 模块）。
 
 ### 5.11 测试
 
@@ -1243,20 +1244,34 @@ OkHttpClient.Builder()
 | 文件 | 覆盖 |
 | --- | --- |
 | `ModelDefaults2026Test` | 2026 模型默认值、非对话模型过滤、显示名回退 |
-| `CitationParserTest` | 引用 `[n]` 解析 |
+| `ModelFallbackTest` | 禁用默认模型后的回退选择 |
+| `CitationParserTest` | 引用 `[n]` 解析、越界 / 重复 / 非数字边界 |
 | `ContextBudgetTest` | Token 估算、128k 预算、历史裁剪、最少保留、搜索两态与历史 `FORCE` 兼容 |
 | `ConversationMarkdownTest` | 会话 Markdown 导出、来源列表、空占位跳过、文件名清洗 |
 | `AttachmentBudgetTest` | 图片固定 token、文档文本 token 估算 |
+| `MarkdownParserTest` | 标题、列表、引用、代码块、表格、图片、引用上标、流式尾块 |
+| `SearchProviderPolicyTest` | 搜索提供商启用 / 禁用与回退 |
+| `MotionPolicyTest` | 系统移除动画与低端机动效上限 |
+| `ChatCompletionsClientTest` | SSE 文本、工具调用增量、图片 payload、错误映射、取消 |
+| `DeepSeekResponsesClientTest` | SSE 文本 / reasoning、工具调用、图片 payload、错误映射 |
+| `AnthropicClientTest` | SSE 文本 / thinking、工具调用、图片 payload、错误映射 |
+| `DeepSeekSearchClientTest` | 搜索 / Fetch 请求与响应、排序、错误映射 |
+| `BochaSearchClientTest` | 搜索请求、`datePublished`、未配置 Key |
+| `SearchServiceTest` | 超时、单条失败、全部失败、Fetch 跳过 |
+| `ChatDaoTest` | DAO、全文搜索、级联删除、附件排序（仪器测试） |
+| `DatabaseMigrationTest` | 迁移 1→5（仪器测试） |
+| `PaperComposerTest` | 发送、停止、附件菜单、搜索开关（Compose UI） |
+| `MessageItemTest` | 来源、AI 标识、文档附件打开（Compose UI） |
+| `SearchProvidersPageTest` | 提供商开关、保存回退（Compose UI） |
+| `AddProviderPageTest` | 新增供应商表单（Compose UI） |
 
 #### 待补
 
 | 层 | 工具 | 覆盖 |
 | --- | --- | --- |
-| 单元 | JUnit4 + Truth + Turbine | SSE 解析、上下文裁剪、token 估算、引用解析、Markdown 块解析 |
-| 网络 | MockWebServer | OpenAI / Responses / Anthropic 流式与工具调用、DeepSeek Search / Fetch、Bocha、超时、取消、错误映射 |
-| 数据库 | Room in-memory + MigrationTestHelper | DAO、级联删除、迁移 1→5、FTS |
-| UI | Compose UI Test | 发送、流式渲染、停止、搜索开关、来源、供应商表单、危险开关确认 |
-| 性能 | Macrobenchmark + Baseline Profile | 启动、滚动、流式 |
+| 数据库 | Room in-memory + MigrationTestHelper | FTS 索引、更多异常迁移路径 |
+| UI | Compose UI Test | 危险开关（随 7.4 暂缓）、完整 TalkBack 朗读顺序 |
+| 性能 | Macrobenchmark + Baseline Profile | 真机启动、滚动、流式回归与 profile 重新生成 |
 
 #### 调试入口（后续）
 
@@ -1282,18 +1297,23 @@ app/src/main/java/com/paperchat/
 │   ├── ConversationMarkdown.kt
 │   ├── ConversationRepository.kt
 │   ├── CitationEntity.kt
+│   ├── DatabaseMigrations.kt
 │   ├── PaperChatDatabase.kt
 │   ├── ProviderDao.kt
 │   ├── ProviderEntity.kt
 │   ├── ProviderRepository.kt
+│   ├── StorageManager.kt
 │   ├── attachments/
 │   │   ├── AttachmentBudget.kt
 │   │   ├── AttachmentProcessor.kt
 │   │   ├── AttachmentStore.kt
 │   │   └── DraftAttachment.kt
 │   ├── context/ContextBudget.kt
-│   ├── model/ModelDefaults.kt
+│   ├── model/
+│   │   ├── ModelDefaults.kt
+│   │   └── ModelFallback.kt
 │   └── settings/
+│       ├── MotionPolicy.kt
 │       ├── SecretStore.kt
 │       └── SettingsStore.kt
 ├── feature/
@@ -1348,7 +1368,40 @@ app/src/main/java/com/paperchat/
     ├── data/context/ContextBudgetTest.kt
     ├── data/ConversationMarkdownTest.kt
     ├── data/model/ModelDefaults2026Test.kt
-    └── network/search/CitationParserTest.kt
+    ├── data/model/ModelFallbackTest.kt
+    ├── data/settings/MotionPolicyTest.kt
+    ├── network/AnthropicClientTest.kt
+    ├── network/ChatCompletionsClientTest.kt
+    ├── network/DeepSeekResponsesClientTest.kt
+    ├── network/search/BochaSearchClientTest.kt
+    ├── network/search/CitationParserTest.kt
+    ├── network/search/DeepSeekSearchClientTest.kt
+    ├── network/search/SearchProviderPolicyTest.kt
+    ├── network/search/SearchServiceTest.kt
+    └── ui/markdown/MarkdownParserTest.kt
+
+app/src/androidTest/java/com/paperchat/
+├── data/
+│   ├── ChatDaoTest.kt
+│   └── DatabaseMigrationTest.kt
+└── feature/
+    ├── chat/
+    │   ├── MessageItemTest.kt
+    │   ├── PaperComposerTest.kt
+    │   └── SearchProvidersPageTest.kt
+    └── providers/AddProviderPageTest.kt
+
+baselineprofile/
+├── build.gradle.kts
+└── src/main/java/com/paperchat/baselineprofile/
+    ├── BaselineProfileGenerator.kt
+    ├── ScrollBenchmark.kt
+    └── StartupBenchmark.kt
+
+app/src/release/generated/baselineProfiles/baseline-prof.txt
+.github/workflows/release.yml
+docs/PRIVACY.md
+docs/RELEASE.md
 ```
 
 约定：
@@ -1426,6 +1479,11 @@ app/src/main/java/com/paperchat/
 - `[x]` PDF 文本层与扫描页、DOCX、TXT / MD 提取
 - `[x]` 三协议多模态映射、附件预算、附件卡片与全屏查看
 - `[x]` 附件消息渲染、保存到相册、非视觉模型降级
+- `[x]` 搜索提供商启用 / 禁用、快捷菜单禁用态与默认回退
+- `[x]` 系统字号 200% 布局、TalkBack 语义、48dp 触控、系统移除动画与低端机降级
+- `[x]` 单元 / 网络 / 搜索 / Markdown / 引用测试，Room DAO、迁移 1→5、Compose UI 测试
+- `[x]` R8 + resource shrink、Baseline Profile、Macrobenchmark、GitHub Releases 工作流、隐私政策
+- `[x]` 版本升至 `0.4.0-5`
 
 ### 7.3 P1 · 多模态
 
@@ -1464,7 +1522,7 @@ app/src/main/java/com/paperchat/
 - `[x]` 搜索提供商设为默认
 - `[x]` 删除旧的全局 Bocha Key 设置入口（迁移到搜索提供商面板）
 - `[x]` 搜索失败轻量提示与降级文案核对
-- `[ ]` 搜索提供商启用 / 禁用状态
+- `[x]` 搜索提供商启用 / 禁用状态
 - `[x]` 首次启用搜索隐私提示
 
 ### 7.6 P1 · 设置、引导与无障碍
@@ -1475,57 +1533,60 @@ app/src/main/java/com/paperchat/
 - `[x]` 关于：版本 / 隐私政策 / 开源许可 / 反馈
 - `[x]` 首次启动说明：AI 可能出错、数据仅存本地、搜索发给第三方
 - `[x]` 应用内动效强度（全效 / 精简 / 关闭）
-- `[ ]` 字体缩放 200% 布局验证
-- `[ ]` TalkBack 语义与朗读顺序
-- `[ ]` 48dp 触控区域检查
-- `[ ]` 系统「移除动画」与低端机降级
+- `[x]` 字体缩放 200% 布局验证
+- `[~]` TalkBack 语义与朗读顺序（语义、角色、开关状态已补；完整朗读回归待做）
+- `[x]` 48dp 触控区域检查
+- `[x]` 系统「移除动画」与低端机降级
 
 ### 7.7 测试补全
 
-- `[ ]` 增加 `mockwebserver`、`truth`、`turbine`、`room-testing`、Compose UI Test 依赖
-- `[ ]` OpenAI 兼容 SSE 解析、工具调用增量、取消
-- `[ ]` OpenAI Responses SSE 解析、工具调用、reasoning
-- `[ ]` Anthropic SSE 解析、工具调用
-- `[ ]` 错误映射 401 / 402 / 429 / 5xx
-- `[ ]` DeepSeek Search / Fetch 请求与响应
-- `[ ]` Bocha 请求与响应、`datePublished` 解析
-- `[ ]` 搜索超时、部分失败、全部失败降级
+- `[x]` 增加 `mockwebserver`、`truth`、`turbine`、`room-testing`、Compose UI Test 依赖
+- `[x]` OpenAI 兼容 SSE 解析、工具调用增量、取消
+- `[x]` OpenAI Responses SSE 解析、工具调用、reasoning
+- `[x]` Anthropic SSE 解析、工具调用
+- `[x]` 错误映射 401 / 402 / 429 / 5xx
+- `[x]` DeepSeek Search / Fetch 请求与响应
+- `[x]` Bocha 请求与响应、`datePublished` 解析
+- `[x]` 搜索超时、部分失败、全部失败降级
 - `[x]` TokenEstimator 与上下文裁剪（`ContextBudgetTest`）
 - `[x]` 上下文超限错误识别（`ContextOverflowTest`）
 - `[x]` 搜索开 / 关与历史 `FORCE` 兼容
 - `[x]` 会话 Markdown 导出格式与文件名清洗
 - `[x]` 附件预算估算（`AttachmentBudgetTest`）
-- `[ ]` 引用解析边界（越界、重复、非数字）
-- `[ ]` Markdown 块解析与流式尾块
-- `[ ]` Room DAO、级联删除、默认模型回退
-- `[ ]` 数据库迁移 1→2、2→3、3→4
-- `[ ]` Compose UI：发送、停止、搜索开关、来源、供应商表单、危险开关
+- `[x]` 引用解析边界（越界、重复、非数字）
+- `[x]` Markdown 块解析与流式尾块（`MarkdownParserTest`）
+- `[x]` Room DAO、级联删除、默认模型回退（`ChatDaoTest` / `ModelFallbackTest`）
+- `[x]` 数据库迁移 1→2、2→3、3→4、4→5（`DatabaseMigrationTest`）
+- `[~]` Compose UI：发送、停止、搜索开关、来源、供应商表单、搜索提供商开关已覆盖；危险开关随 7.4 暂缓
 
-### 7.8 Release 工程（暂缓）
+### 7.8 Release 工程
 
-- `[ ]` Release 签名配置
-- `[ ]` R8 + resource shrink
-- `[ ]` Baseline Profile
-- `[ ]` Macrobenchmark
-- `[ ]` GitHub Releases：签名 APK、SHA-256、Release Notes
-- `[ ]` 隐私政策与 AI 内容标识
-- `[ ]` Android 15 / 16 回归
+- `[x]` Release 签名配置（`keystore.properties` 模板；未配置时产出未签名 APK）
+- `[x]` R8 + resource shrink（Release 约 15MB）
+- `[x]` Baseline Profile（`:baselineprofile` 生成到 `app/src/release/generated`）
+- `[x]` Macrobenchmark（启动与设置页滚动）
+- `[~]` GitHub Releases：工作流、签名 APK、SHA-256 与 Release Notes 已配置；需仓库 secrets 与 remote 后实际执行
+- `[x]` 隐私政策与 AI 内容标识（`docs/PRIVACY.md`）
+- `[~]` Android 15 / 16 回归（API 36 模拟器已回归；API 35 真机待做）
 
 ### 7.9 已知问题
 
 - `MessageEntity` 缺少 usage / tool_calls 字段，调试与统计能力有限。
 - `SettingsStore` 使用 SharedPreferences，与旧文档中的 DataStore 不一致；当前不作为阻塞项。
 - 2026 模型默认值表为静态规则，需要随服务商模型更新复核。
-- 搜索提供商面板暂未提供启用 / 禁用状态。
 - 保存供应商后不会自动刷新模型列表，需要手动点「刷新」。
 - 搜索提供商面板与设置页都保留「默认搜索提供商 / 条目数」，属于快速设置与完整配置的双入口。
-- 应用内动效强度已覆盖页面转场、元素淡入与加载墨点；尚未跟随系统「移除动画」设置。
+- 应用内动效强度已跟随系统「移除动画」，低端机会把动效上限降到「精简」；完整 TalkBack 朗读回归仍待做。
 - 外观与对话偏好随设置页「保存」一次性生效，暂未做即时预览。
 - 导出 Markdown 不包含附件文件；附件 zip 导出仍未实现。
 - 扫描版 PDF 按页面生成图片附件，单条消息图片总数上限 10，超出部分会提示并丢弃。
 - 相机依赖系统相机应用（FileProvider 临时文件），未声明 CAMERA 权限。
 - 设置页「清理缓存」只清理临时缓存与相机临时文件，不删除已发送的附件。
 - 图片本地查看使用原图，发送使用压缩图；消息列表的缩略图由 Coil 即时解码，未单独生成缩略图文件。
+- Baseline Profile 当前在模拟器上生成，正式发布前建议在代表机型重新生成。
+- Release 签名依赖本地 `keystore.properties` 或 CI secrets；未配置时只产出未签名 APK。
+- Macrobenchmark 在模拟器上运行时会抑制 `EMULATOR` 错误，数值仅供回归参考；正式性能数据使用真机。
+- 200% 字号在模拟器上完成主要页面验证；TalkBack 完整朗读顺序与 48dp 触控仍建议在真机复核。
 
 ---
 

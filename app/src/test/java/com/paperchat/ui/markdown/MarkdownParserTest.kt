@@ -1,0 +1,96 @@
+package com.paperchat.ui.markdown
+
+import com.google.common.truth.Truth.assertThat
+import org.junit.Test
+
+class MarkdownParserTest {
+
+    @Test
+    fun parsesHeadingsParagraphsListsAndQuotes() {
+        val blocks = MarkdownParser.parse(
+            """
+            # 标题
+
+            第一段**粗体**与 `code`。
+
+            - 一
+            - 二
+
+            > 引用内容
+            """.trimIndent(),
+        )
+
+        assertThat(blocks[0]).isInstanceOf(MdBlock.Heading::class.java)
+        assertThat((blocks[0] as MdBlock.Heading).level).isEqualTo(1)
+        assertThat(blocks[1]).isInstanceOf(MdBlock.Paragraph::class.java)
+        assertThat(blocks[2]).isInstanceOf(MdBlock.BulletList::class.java)
+        assertThat((blocks[2] as MdBlock.BulletList).items).hasSize(2)
+        assertThat(blocks[3]).isInstanceOf(MdBlock.Quote::class.java)
+
+        val inlines = (blocks[1] as MdBlock.Paragraph).inlines
+        assertThat(inlines.filterIsInstance<MdInline.Styled>().single().bold).isTrue()
+        assertThat(inlines.filterIsInstance<MdInline.Code>().single().text).isEqualTo("code")
+    }
+
+    @Test
+    fun parsesTablesAndCodeFences() {
+        val blocks = MarkdownParser.parse(
+            """
+            ```kotlin
+            val x = 1
+            ```
+
+            | A | B |
+            | --- | --- |
+            | 1 | 2 |
+            """.trimIndent(),
+        )
+
+        val code = blocks[0] as MdBlock.Code
+        assertThat(code.language).isEqualTo("kotlin")
+        assertThat(code.code).contains("val x = 1")
+
+        val table = blocks[1] as MdBlock.Table
+        assertThat(table.header).hasSize(2)
+        assertThat(table.rows).hasSize(1)
+    }
+
+    @Test
+    fun parsesOnlyImageParagraphAsImageBlock() {
+        val blocks = MarkdownParser.parse("![封面](https://example.com/cover.png)")
+
+        assertThat(blocks).hasSize(1)
+        assertThat(blocks[0]).isEqualTo(
+            MdBlock.Image(
+                url = "https://example.com/cover.png",
+                alt = "封面",
+            ),
+        )
+    }
+
+    @Test
+    fun parsesCitationsButNotMarkdownLinks() {
+        val blocks = MarkdownParser.parse("结论[1]，参考 [链接](https://example.com)。")
+        val inlines = (blocks.single() as MdBlock.Paragraph).inlines
+
+        assertThat(inlines.filterIsInstance<MdInline.Citation>().map { it.index })
+            .containsExactly(1)
+        val link = inlines.filterIsInstance<MdInline.Link>().single()
+        assertThat(link.url).isEqualTo("https://example.com")
+        assertThat((link.children.single() as MdInline.Text).text).isEqualTo("链接")
+    }
+
+    @Test
+    fun keepsUnclosedFenceAsCodeBlockForStreaming() {
+        val blocks = MarkdownParser.parse(
+            """
+            ```kotlin
+            val partial = "stream"
+            """.trimIndent(),
+        )
+
+        val code = blocks.single() as MdBlock.Code
+        assertThat(code.language).isEqualTo("kotlin")
+        assertThat(code.code).contains("val partial = \"stream\"")
+    }
+}

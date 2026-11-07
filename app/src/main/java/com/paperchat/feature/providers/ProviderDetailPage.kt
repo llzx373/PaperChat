@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -34,6 +35,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -203,7 +205,9 @@ fun ProviderDetailPage(
                     PaperFieldLabel("协议")
                     Spacer(Modifier.height(9.dp))
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         ProviderProtocol.entries.forEach { item ->
@@ -306,6 +310,7 @@ fun ProviderDetailPage(
                             PaperSwitch(
                                 checked = provider.enabled,
                                 onCheckedChange = onSetProviderEnabled,
+                                contentDescription = "启用供应商",
                             )
                         }
                     }
@@ -627,6 +632,7 @@ private fun ModelRow(
             PaperSwitch(
                 checked = model.enabled,
                 onCheckedChange = onToggleEnabled,
+                contentDescription = "启用模型 ${model.displayName}",
             )
             SmallIconButton(
                 icon = Icons.Rounded.DeleteOutline,
@@ -662,8 +668,9 @@ private fun SmallIconButton(
 ) {
     Box(
         modifier = Modifier
+            .minimumInteractiveComponentSize()
             .size(34.dp)
-            .clickable(onClick = onClick),
+            .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
@@ -841,7 +848,11 @@ private fun ToggleRow(
             color = PaperTheme.colors.ink,
             modifier = Modifier.weight(1f),
         )
-        PaperSwitch(checked = checked, onCheckedChange = onCheckedChange)
+        PaperSwitch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            contentDescription = label,
+        )
     }
 }
 

@@ -16,6 +16,7 @@ import com.paperchat.data.settings.MotionScale
 import com.paperchat.data.settings.PaperTone
 import com.paperchat.data.settings.SettingsStore
 import com.paperchat.network.search.SearchKind
+import com.paperchat.network.search.SearchProviderPolicy
 
 data class ChatSettings(
     val bochaApiKey: String = "",
@@ -23,6 +24,8 @@ data class ChatSettings(
     val deepSeekSearchBaseUrl: String = "",
     val bochaBaseUrl: String = SettingsStore.DEFAULT_BOCHA_BASE_URL,
     val searchProvider: String = SearchKind.DEEPSEEK.id,
+    val deepSeekSearchEnabled: Boolean = true,
+    val bochaSearchEnabled: Boolean = true,
     val searchCount: Int = 5,
     val fetchContent: Boolean = true,
     val searchTimeoutMs: Int = SettingsStore.DEFAULT_SEARCH_TIMEOUT_MS,
@@ -39,6 +42,22 @@ data class ChatSettings(
 ) {
     val searchKind: SearchKind
         get() = SearchKind.fromId(searchProvider)
+
+    fun isSearchProviderAvailable(kind: SearchKind): Boolean =
+        SearchProviderPolicy.isAvailable(
+            kind = kind,
+            deepSeekEnabled = deepSeekSearchEnabled,
+            bochaEnabled = bochaSearchEnabled,
+            bochaKeyConfigured = bochaApiKey.isNotBlank(),
+        )
+
+    fun resolveSearchProvider(): SearchKind? =
+        SearchProviderPolicy.resolve(
+            selected = searchKind,
+            deepSeekEnabled = deepSeekSearchEnabled,
+            bochaEnabled = bochaSearchEnabled,
+            bochaKeyConfigured = bochaApiKey.isNotBlank(),
+        )
 }
 
 sealed interface SearchTestState {

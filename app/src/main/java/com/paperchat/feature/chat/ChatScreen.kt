@@ -43,6 +43,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
@@ -59,6 +60,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -593,6 +595,8 @@ private fun ChatPage(
                             searchProvider = state.settings.searchKind,
                             searchCount = state.settings.searchCount,
                             bochaConfigured = state.settings.bochaApiKey.isNotBlank(),
+                            deepSeekSearchEnabled = state.settings.deepSeekSearchEnabled,
+                            bochaSearchEnabled = state.settings.bochaSearchEnabled,
                             activeModelName = state.activeModel?.displayName ?: "",
                             activeModelId = state.activeModel?.id,
                             modelOptions = state.enabledModels,
@@ -748,9 +752,11 @@ private fun EmptyChatHeader(onSuggestion: (String) -> Unit) {
                 color = colors.inkTertiary,
                 modifier = Modifier
                     .fillMaxWidth()
+                    .minimumInteractiveComponentSize()
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
+                        role = Role.Button,
                         onClick = { onSuggestion(suggestion) },
                     )
                     .padding(vertical = 6.dp),
@@ -765,12 +771,14 @@ private fun KeyPrompt(onClick: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 2.dp, vertical = 2.dp)
+            .minimumInteractiveComponentSize()
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
+                role = Role.Button,
                 onClick = onClick,
-            ),
+            )
+            .padding(horizontal = 2.dp, vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
@@ -809,7 +817,6 @@ private fun ErrorBanner(
             )
             IconButton(
                 onClick = onDismiss,
-                modifier = Modifier.size(28.dp),
             ) {
                 Icon(
                     Icons.Rounded.Close,
@@ -850,9 +857,10 @@ private fun JumpToLatest(
     val colors = PaperTheme.colors
     Row(
         modifier = modifier
+            .minimumInteractiveComponentSize()
             .clip(RoundedCornerShape(50))
             .background(colors.paperElevated)
-            .clickable(onClick = onClick)
+            .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

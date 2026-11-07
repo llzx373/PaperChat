@@ -2,9 +2,9 @@
 
 把 AI 对话放回纸上的 Android 助手。
 
-当前是 **v0.4.0-4 多模态附件版（Debug）**：打开应用是一页纸，内容从纸面浮现；DeepSeek 默认使用 Responses API，支持流式对话、网页搜索与引用来源。供应商和模型动态管理；会话支持搜索、置顶、重命名、导出与清空；输入栏支持图片（相册 / 相机）与 PDF、Word、文本文件，图片可全屏缩放并保存到相册。设置页补齐外观、对话偏好、数据与关于；首次启动有说明页，搜索首次开启会提示隐私，助手回答带 AI 内容标识。
+当前是 **v0.4.0-5 搜索开关、无障碍与发布工程版（Debug）**：打开应用是一页纸，内容从纸面浮现；DeepSeek 默认使用 Responses API，支持流式对话、网页搜索与引用来源。供应商和模型动态管理；会话支持搜索、置顶、重命名、导出与清空；输入栏支持图片（相册 / 相机）与 PDF、Word、文本文件，图片可全屏缩放并保存到相册。搜索提供商支持独立启用 / 禁用；系统字号 200%、系统「移除动画」与低端机降级已处理；补全单元 / 网络 / Room / Compose 测试，并加入 R8、Baseline Profile、Macrobenchmark 与 GitHub Release 工作流。
 
-版本与发布：当前只发布 Debug 构建，版本号采用 `n.n.n-x`（如 `0.4.0-4`）。除非明确要求，否则只递增 `x`；功能完整并确认后再评估 Release。
+版本与发布：当前只发布 Debug 构建，版本号采用 `n.n.n-x`（如 `0.4.0-5`）。除非明确要求，否则只递增 `x`；功能完整并确认后再评估 Release。
 
 ## 已实现
 
@@ -21,7 +21,7 @@
 - 自研块级 Markdown 渲染：标题、段落、列表、引用、代码块、表格、图片
 - 网页搜索：DeepSeek Search（默认）与 Bocha，可在输入栏长按 chip 切换
 - 搜索开关：开 / 关两态，按会话记忆；开启后由模型决定是否检索，不强制搜索
-- 搜索提供商面板：DeepSeek / Bocha 独立配置端点、Key、条目数、超时、正文抓取与 freshness，并支持测试搜索
+- 搜索提供商面板：DeepSeek / Bocha 独立配置端点、Key、条目数、超时、正文抓取与 freshness，并支持启用 / 禁用与测试搜索
 - 搜索时间注入：开启搜索时向系统提示注入当前时间与时区，便于解析相对时间
 - 搜索参数：返回条目数 3–10、DeepSeek 正文抓取（前 3 条，默认开启）
 - 引用与来源：回答中的 `[n]` 上标可点击，自动滚动并高亮对应来源，来源随消息持久化
@@ -39,6 +39,10 @@
 - OpenAI 兼容 / Responses / Anthropic 三种协议的多模态映射，图片 Base64 随请求发送
 - 图片按 900 token/张、文档按提取文本计入上下文预算
 - 附件随消息持久化；删除会话 / 清空全部时级联删除文件，启动时清理孤儿文件
+- 搜索提供商启用 / 禁用：默认提供商自动回退，禁用后不出现在快捷菜单与搜索结果路径
+- 无障碍：系统字号 200% 布局、TalkBack 语义、48dp 触控区域、系统「移除动画」与低端机动效降级
+- 测试：SSE / 搜索客户端 / 引用 / Markdown / 附件预算单元测试，Room DAO、迁移 1→5、Compose UI 仪器测试
+- 发布工程：签名配置模板、R8 + resource shrink、Baseline Profile、Macrobenchmark、GitHub Releases 工作流
 - 本地会话持久化（Room），会话列表、新建、删除、自动标题与最后消息预览
 - 密钥使用 Android Keystore 加密存储
 - 页面墨散转场：同一张纸上墨滴扩散侵蚀、从墨点聚现（`InkPageTransition`）
@@ -47,7 +51,7 @@
 
 ## 本版暂未包含
 
-暂未包含：Ollama / LM Studio 本地模型与 HTTP/自签名证书选项、语音、公式、备份、分享。Gemini 不再支持；Anthropic 协议仍可作为自定义供应商协议使用。本地模型网络选项、系统「移除动画」与 TalkBack / 200% 字号回归仍在 PRD 执行看板中。
+暂未包含：Ollama / LM Studio 本地模型与 HTTP/自签名证书选项、语音、公式、备份、分享。Gemini 不再支持；Anthropic 协议仍可作为自定义供应商协议使用。TalkBack 完整朗读回归与 Android 15 真机回归仍在执行看板中。
 
 ## 开发约定
 
@@ -72,10 +76,12 @@ $env:JAVA_HOME='F:\SDK\jdk-21'
 .\gradlew.bat :app:assembleDebug
 
 # 3. 安装
-adb install -r app\build\outputs\apk\debug\PaperChat-0.4.0-4-debug.apk
+adb install -r app\build\outputs\apk\debug\PaperChat-0.4.0-5-debug.apk
 ```
 
-APK 路径：`app/build/outputs/apk/debug/PaperChat-0.4.0-4-debug.apk`
+APK 路径：`app/build/outputs/apk/debug/PaperChat-0.4.0-5-debug.apk`
+
+测试与发布：单元测试、仪器测试、Baseline Profile、Macrobenchmark、Release 签名与 GitHub Releases 见 `docs/RELEASE.md`。
 
 ## 说明
 

@@ -1,0 +1,133 @@
+package com.paperchat.network
+
+import com.google.common.truth.Truth.assertThat
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.runBlocking
+import mockwebserver3.MockResponse
+import mockwebserver3.MockWebServer
+import okhttp3.OkHttpClient
+import org.junit.After
+import org.junit.Before
+import org.junit.Test
+
+class AnthropicClientTest {
+
+    private lateinit var server: MockWebServer
+    private val client = AnthropicClient(OkHttpClient())
+
+    @Before
+    fun setUp() {
+        server = MockWebServer()
+        server.start()
+    }
+
+    @After
+    fun tearDown() {
+        server.close()
+    }
+
+    @Test
+    fun parsesTextAndThinkingBlocks() = runBlocking {
+        server.enqueue(
+            sse(
+                """
+                data: {"type":"content_block_start","index":0,"content_block":{"type":"thinking","thinking":"","signature":""}}
+                data: {"type":"content_block_delta","index":0,"delta":{"type":"thinking_delta","thinking":"推理"}}
+                data: {"type":"content_block_delta","index":0,"delta":{"type":"signature_delta","signature":"sig"}}
+                data: {"type":"content_block_stop","index":0}
+                data: {"type":"content_block_delta","index":1,"delta":{"type":"text_delta","text":"答案"}}
+                data: {"type":"message_delta","delta":{"stop_reason":"end_turn"}}
+                data: {"type":"message_stop"}
+                """.trimIndent(),
+            ),
+        )
+
+        val events = collect("claude")
+
+        assertThat(events.filterIsInstance<ChatStreamEvent.Reasoning>().map { it.text })
+            .containsExactly("推理")
+        assertThat(events.filterIsInstance<ChatStreamEvent.ReasoningItem>().single().item.toString())
+            .contains("\"signature\":\"sig\"")
+        assertThat(events.filterIsInstance<ChatStreamEvent.Delta>().map { it.text })
+            .containsExactly("答案")
+        assertThat(events.filterIsInstance<ChatStreamEvent.Completed>().single().finishReason)
+            .isEqualTo("end_turn")
+
+        val request = server.takeRequest()
+        assertThat(request.url.encodedPath).isEqualTo("/v1/messages")
+        assertThat(request.headers["x-api-key"]).isEqualTo("k")
+    }
+
+    @Test
+    fun parsesToolUseBlocks() = runBlocking {
+        server.enqueue(
+            sse(
+                """
+                data: {"type":"content_block_start","index":0,"content_block":{"type":"tool_use","id":"toolu_1","name":"web_search"}}
+                data: {"type":"content_block_delta","index":0,"delta":{"type":"input_json_delta","partial_json":"{\"query\":\"ai\"}"}}
+                data: {"type":"content_block_stop","index":0}
+                data: {"type":"message_delta","delta":{"stop_reason":"tool_use"}}
+                data: {"type":"message_stop"}
+                """.trimIndent(),
+            ),
+        )
+
+        val events = collect("m")
+        val calls = events.filterIsInstance<ChatStreamEvent.ToolCallsReady>().single().calls
+
+        assertThat(calls).hasSize(1)
+        assertThat(calls.single().id).isEqualTo("toolu_1")
+        assertThat(calls.single().name).isEqualTo("web_search")
+        assertThat(calls.single().arguments).isEqualTo("{\"query\":\"ai\"}")
+    }
+
+    @Test
+    fun sendsBase64ImageBlock() = runBlocking {
+        server.enqueue(sse("data: {\"type\":\"message_stop\"}"))
+
+        client.streamChat(
+            apiKey = "k",
+            baseUrl = "http://${server.hostName}:${server.port}",
+            model = "claude",
+            messages = listOf(
+                ChatApiMessage.User(
+                    text = "看图",
+                    images = listOf(ApiImage("image/jpeg", "abc")),
+                ),
+            ),
+        ).toList()
+
+        val body = server.takeRequest().body?.utf8().orEmpty()
+        assertThat(body).contains("\"type\":\"image\"")
+        assertThat(body).contains("\"media_type\":\"image/jpeg\"")
+        assertThat(body).contains("\"data\":\"abc\"")
+    }
+
+    @Test
+    fun mapsServerError() = runBlocking {
+        server.enqueue(
+            MockResponse.Builder()
+                .code(500)
+                .body("""{"error":{"message":"boom"}}""")
+                .build(),
+        )
+
+        val events = collect("m")
+
+        assertThat(events.filterIsInstance<ChatStreamEvent.Failed>().single().message)
+            .isEqualTo("Anthropic 服务暂时不可用，请稍后重试")
+    }
+
+    private suspend fun collect(model: String): List<ChatStreamEvent> =
+        client.streamChat(
+            apiKey = "k",
+            baseUrl = "http://${server.hostName}:${server.port}",
+            model = model,
+            messages = listOf(ChatApiMessage.Text("user", "hi")),
+        ).toList()
+
+    private fun sse(body: String): MockResponse = MockResponse.Builder()
+        .addHeader("Content-Type", "text/event-stream")
+        .body(body + "\n\n")
+        .build()
+}

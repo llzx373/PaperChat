@@ -49,6 +49,13 @@ class CitationParserTest {
         assertTrue(CitationParser.indexes("越界[9]").contains(9))
     }
 
+    @Test
+    fun ignoresOutOfRangeAndMalformedMarkers() {
+        val markdown = "[0] [1000] [12abc] [ 2 ] [] [999]"
+
+        assertEquals(listOf(999), CitationParser.indexes(markdown))
+    }
+
     private fun result(url: String, title: String) = SearchResult(
         title = title,
         url = url,

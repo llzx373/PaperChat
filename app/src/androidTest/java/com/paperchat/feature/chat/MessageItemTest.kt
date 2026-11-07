@@ -1,0 +1,117 @@
+package com.paperchat.feature.chat
+
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.google.common.truth.Truth.assertThat
+import com.paperchat.data.AttachmentEntity
+import com.paperchat.data.AttachmentKind
+import com.paperchat.data.CitationEntity
+import com.paperchat.data.MessageEntity
+import com.paperchat.data.MessageRole
+import com.paperchat.data.MessageStatus
+import com.paperchat.ui.theme.PaperChatTheme
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class MessageItemTest {
+
+    @get:Rule
+    val compose = createComposeRule()
+
+    @Test
+    fun assistantMessageShowsSourcesAndAiLabel() {
+        val message = MessageEntity(
+            id = "assistant",
+            conversationId = "c",
+            role = MessageRole.ASSISTANT,
+            content = "这是回答。[1]",
+            status = MessageStatus.COMPLETED,
+            createdAt = 1,
+        )
+        val citation = CitationEntity(
+            id = "citation",
+            messageId = "assistant",
+            idx = 1,
+            title = "来源标题",
+            url = "https://example.com",
+            domain = "example.com",
+            snippet = "来源摘要",
+            provider = "deepseek",
+        )
+
+        compose.setContent {
+            PaperChatTheme(motionScale = 0f) {
+                MessageItem(
+                    message = message,
+                    streamingContent = null,
+                    isStreaming = false,
+                    citations = listOf(citation),
+                    attachments = emptyList(),
+                    isSearching = false,
+                    canContinue = false,
+                    onRegenerate = {},
+                    onContinue = {},
+                    onQuote = {},
+                    onEdit = {},
+                    onOpenAttachment = {},
+                )
+            }
+        }
+
+        compose.onNodeWithText("[1] 来源标题").assertExists()
+        compose.onNodeWithText("内容由 AI 生成，请自行核实").assertExists()
+        compose.onNodeWithText("来源 · 1").assertExists()
+    }
+
+    @Test
+    fun userMessageShowsDocumentAttachmentAndOpensIt() {
+        var opened: AttachmentEntity? = null
+        val attachment = AttachmentEntity(
+            id = "attachment",
+            messageId = "user",
+            kind = AttachmentKind.DOCUMENT,
+            fileName = "论文.pdf",
+            mimeType = "application/pdf",
+            sizeBytes = 2048,
+            localPath = "/tmp/论文.pdf",
+            extractedText = "论文正文",
+            createdAt = 1,
+        )
+        val message = MessageEntity(
+            id = "user",
+            conversationId = "c",
+            role = MessageRole.USER,
+            content = "看看这个",
+            status = MessageStatus.COMPLETED,
+            createdAt = 1,
+        )
+
+        compose.setContent {
+            PaperChatTheme(motionScale = 0f) {
+                MessageItem(
+                    message = message,
+                    streamingContent = null,
+                    isStreaming = false,
+                    citations = emptyList(),
+                    attachments = listOf(attachment),
+                    isSearching = false,
+                    canContinue = false,
+                    onRegenerate = {},
+                    onContinue = {},
+                    onQuote = {},
+                    onEdit = {},
+                    onOpenAttachment = { opened = it },
+                )
+            }
+        }
+
+        compose.onNodeWithText("论文.pdf").assertExists()
+        compose.onNodeWithText("论文.pdf").performClick()
+
+        assertThat(opened).isEqualTo(attachment)
+    }
+}
