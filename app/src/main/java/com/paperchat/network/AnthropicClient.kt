@@ -88,6 +88,7 @@ class AnthropicClient(
 
                     val source = response.body.source()
                     val toolBlocks = linkedMapOf<Int, PendingToolUse>()
+                    val thinkingBlocks = linkedMapOf<Int, PendingThinking>()
                     var stopReason: String? = null
                     var finished = false
 
@@ -105,11 +106,20 @@ class AnthropicClient(
                             "content_block_start" -> {
                                 val index = event["index"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 0
                                 val block = event["content_block"]?.jsonObject
-                                if (block?.get("type")?.jsonPrimitive?.contentOrNull == "tool_use") {
-                                    toolBlocks[index] = PendingToolUse(
-                                        id = block["id"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-                                        name = block["name"]?.jsonPrimitive?.contentOrNull.orEmpty(),
-                                    )
+                                when (block?.get("type")?.jsonPrimitive?.contentOrNull) {
+                                    "tool_use" -> {
+                                        toolBlocks[index] = PendingToolUse(
+                                            id = block["id"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                                            name = block["name"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                                        )
+                                    }
+
+                                    "thinking" -> {
+                                        thinkingBlocks[index] = PendingThinking(
+                                            text = block["thinking"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                                            signature = block["signature"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                                        )
+                                    }
                                 }
                             }
 
@@ -125,14 +135,34 @@ class AnthropicClient(
 
                                     "thinking_delta" -> {
                                         delta["thinking"]?.jsonPrimitive?.contentOrNull
-                                            ?.takeIf { it.isNotEmpty() }
-                                            ?.let { trySend(ChatStreamEvent.Reasoning(it)) }
+                                            ?.let { text ->
+                                                thinkingBlocks.getOrPut(index) { PendingThinking() }
+                                                    .text.append(text)
+                                                if (text.isNotEmpty()) {
+                                                    trySend(ChatStreamEvent.Reasoning(text))
+                                                }
+                                            }
+                                    }
+
+                                    "signature_delta" -> {
+                                        delta["signature"]?.jsonPrimitive?.contentOrNull
+                                            ?.let { signature ->
+                                                thinkingBlocks.getOrPut(index) { PendingThinking() }
+                                                    .signature = signature
+                                            }
                                     }
 
                                     "input_json_delta" -> {
                                         delta["partial_json"]?.jsonPrimitive?.contentOrNull
                                             ?.let { toolBlocks.getOrPut(index) { PendingToolUse() }.arguments.append(it) }
                                     }
+                                }
+                            }
+
+                            "content_block_stop" -> {
+                                val index = event["index"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 0
+                                thinkingBlocks.remove(index)?.let { thinking ->
+                                    emitThinking(thinking)
                                 }
                             }
 
@@ -145,6 +175,8 @@ class AnthropicClient(
                             }
 
                             "message_stop" -> {
+                                thinkingBlocks.values.forEach { emitThinking(it) }
+                                thinkingBlocks.clear()
                                 emitToolCalls(toolBlocks)
                                 trySend(ChatStreamEvent.Completed(stopReason))
                                 finished = true
@@ -164,6 +196,7 @@ class AnthropicClient(
                     }
 
                     if (!finished && isActive) {
+                        thinkingBlocks.values.forEach { emitThinking(it) }
                         emitToolCalls(toolBlocks)
                         trySend(ChatStreamEvent.Completed(stopReason))
                     }
@@ -187,6 +220,23 @@ class AnthropicClient(
             reader.cancel()
         }
     }.buffer(Channel.UNLIMITED)
+
+    private fun kotlinx.coroutines.channels.SendChannel<ChatStreamEvent>.emitThinking(
+        thinking: PendingThinking,
+    ) {
+        if (thinking.text.isBlank() && thinking.signature.isBlank()) return
+        trySend(
+            ChatStreamEvent.ReasoningItem(
+                buildJsonObject {
+                    put("type", "thinking")
+                    put("thinking", thinking.text.toString())
+                    if (thinking.signature.isNotBlank()) {
+                        put("signature", thinking.signature)
+                    }
+                },
+            ),
+        )
+    }
 
     private fun kotlinx.coroutines.channels.SendChannel<ChatStreamEvent>.emitToolCalls(
         toolBlocks: Map<Int, PendingToolUse>,
@@ -229,6 +279,11 @@ class AnthropicClient(
                 }
 
                 is ChatApiMessage.Assistant -> {
+                    message.reasoningItems.forEach { item ->
+                        if (item["type"]?.jsonPrimitive?.contentOrNull == "thinking") {
+                            addBlock("assistant", item)
+                        }
+                    }
                     if (!message.content.isNullOrBlank()) {
                         addBlock("assistant", textBlock(message.content))
                     }
@@ -316,6 +371,13 @@ class AnthropicClient(
         val name: String = "",
         val arguments: StringBuilder = StringBuilder(),
     )
+
+    private class PendingThinking(
+        text: String = "",
+        var signature: String = "",
+    ) {
+        val text: StringBuilder = StringBuilder(text)
+    }
 
     private companion object {
         val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
