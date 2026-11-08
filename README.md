@@ -2,9 +2,9 @@
 
 把 AI 对话放回纸上的 Android 助手。
 
-当前是 **v0.4.0-5 搜索开关、无障碍与发布工程版（Debug）**：打开应用是一页纸，内容从纸面浮现；DeepSeek 默认使用 Responses API，支持流式对话、网页搜索与引用来源。供应商和模型动态管理；会话支持搜索、置顶、重命名、导出与清空；输入栏支持图片（相册 / 相机）与 PDF、Word、文本文件，图片可全屏缩放并保存到相册。搜索提供商支持独立启用 / 禁用；系统字号 200%、系统「移除动画」与低端机降级已处理；补全单元 / 网络 / Room / Compose 测试，并加入 R8、Baseline Profile、Macrobenchmark 与 GitHub Release 工作流。
+当前是 **v0.4.0-6 本地模型与网络选项版（Debug）**：打开应用是一页纸，内容从纸面浮现；DeepSeek 默认使用 Responses API，支持流式对话、网页搜索与引用来源。供应商和模型动态管理；新增 Ollama / LM Studio 预设与按供应商开放 HTTP、跳过 HTTPS 校验；会话支持搜索、置顶、重命名、导出与清空；输入栏支持图片（相册 / 相机）与 PDF、Word、文本文件，图片可全屏缩放并保存到相册。搜索提供商支持独立启用 / 禁用；系统字号 200%、系统「移除动画」与低端机降级已处理；补全单元 / 网络 / Room / Compose 测试，并加入 R8、Baseline Profile、Macrobenchmark 与 GitHub Release 工作流。
 
-版本与发布：当前只发布 Debug 构建，版本号采用 `n.n.n-x`（如 `0.4.0-5`）。除非明确要求，否则只递增 `x`；功能完整并确认后再评估 Release。
+版本与发布：当前只发布 Debug 构建，版本号采用 `n.n.n-x`（如 `0.4.0-6`）。除非明确要求，否则只递增 `x`；功能完整并确认后再评估 Release。
 
 ## 已实现
 
@@ -12,6 +12,9 @@
 - DeepSeek 流式对话（Responses API，默认 `deepseek-flash`），支持停止、重试、重写、复制
 - 供应商管理：卡片列表 → 供应商详情 → 模型列表三级页面
 - 新增/删除供应商：名称、API Key、协议（OpenAI / OpenAI Responses / Anthropic）、接入端点
+- 本地模型：Ollama / LM Studio 预设（OpenAI 兼容，模拟器用 `10.0.2.2`，真机填电脑局域网 IP），无需 API Key
+- 网络选项：按供应商允许 HTTP 明文、跳过 HTTPS 证书校验，均需二次确认；跳过校验的客户端使用独立连接池
+- 非安全标记：供应商列表与对话顶栏持续显示「非安全连接」；连接测试区分 DNS、连接拒绝、超时、证书与 401
 - DeepSeek 为锁定供应商（不可删除，固定 Responses API）；SiliconFlow 从 `.env` 预置，其余供应商可删除
 - 模型自动获取：OpenAI/Responses 走 `GET /models`，Anthropic 走 `GET /v1/models`，自动过滤非对话模型
 - 2026 模型默认值表：DeepSeek V4、Qwen3.5/3.6/3.8、GLM-5.x、Kimi K2.6/K2.7、LongCat 2.0、Step-3.5、Hy4、Xing4.0、GPT-6、Claude 5 等自动填入上下文、输出与视觉/工具/推理能力
@@ -41,7 +44,7 @@
 - 附件随消息持久化；删除会话 / 清空全部时级联删除文件，启动时清理孤儿文件
 - 搜索提供商启用 / 禁用：默认提供商自动回退，禁用后不出现在快捷菜单与搜索结果路径
 - 无障碍：系统字号 200% 布局、TalkBack 语义、48dp 触控区域、系统「移除动画」与低端机动效降级
-- 测试：SSE / 搜索客户端 / 引用 / Markdown / 附件预算单元测试，Room DAO、迁移 1→5、Compose UI 仪器测试
+- 测试：SSE / 搜索客户端 / 网络选项 / 引用 / Markdown / 附件预算单元测试，Room DAO、迁移 1→6、Compose UI 仪器测试
 - 发布工程：签名配置模板、R8 + resource shrink、Baseline Profile、Macrobenchmark、GitHub Releases 工作流
 - 本地会话持久化（Room），会话列表、新建、删除、自动标题与最后消息预览
 - 密钥使用 Android Keystore 加密存储
@@ -51,7 +54,7 @@
 
 ## 本版暂未包含
 
-暂未包含：Ollama / LM Studio 本地模型与 HTTP/自签名证书选项、语音、公式、备份、分享。Gemini 不再支持；Anthropic 协议仍可作为自定义供应商协议使用。TalkBack 完整朗读回归与 Android 15 真机回归仍在执行看板中。
+暂未包含：语音、公式、备份、分享。Gemini 不再支持；Anthropic 协议仍可作为自定义供应商协议使用。TalkBack 完整朗读回归与 Android 15 真机回归仍在执行看板中。
 
 ## 开发约定
 
@@ -76,10 +79,10 @@ $env:JAVA_HOME='F:\SDK\jdk-21'
 .\gradlew.bat :app:assembleDebug
 
 # 3. 安装
-adb install -r app\build\outputs\apk\debug\PaperChat-0.4.0-5-debug.apk
+adb install -r app\build\outputs\apk\debug\PaperChat-0.4.0-6-debug.apk
 ```
 
-APK 路径：`app/build/outputs/apk/debug/PaperChat-0.4.0-5-debug.apk`
+APK 路径：`app/build/outputs/apk/debug/PaperChat-0.4.0-6-debug.apk`
 
 测试与发布：单元测试、仪器测试、Baseline Profile、Macrobenchmark、Release 签名与 GitHub Releases 见 `docs/RELEASE.md`。
 

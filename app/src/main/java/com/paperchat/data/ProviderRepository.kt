@@ -5,6 +5,7 @@ import com.paperchat.data.model.ModelDefaults2026
 import com.paperchat.data.model.ModelFallback
 import com.paperchat.data.settings.SecretStore
 import com.paperchat.data.settings.SettingsStore
+import com.paperchat.network.NetworkSecurity
 import com.paperchat.network.ProviderProtocol
 import com.paperchat.network.models.FetchedModel
 import kotlinx.coroutines.sync.Mutex
@@ -139,6 +140,8 @@ class ProviderRepository(
         protocol: ProviderProtocol,
         baseUrl: String,
         apiKey: String,
+        allowCleartext: Boolean = false,
+        allowInsecureTls: Boolean = false,
     ): CreateProviderResult = database.withTransaction {
         val cleanName = name.trim()
         val cleanBase = normalizeBaseUrl(baseUrl)
@@ -147,6 +150,9 @@ class ProviderRepository(
         }
         if (cleanBase.isBlank()) {
             return@withTransaction CreateProviderResult.Error("请填写接入端点")
+        }
+        NetworkSecurity.validateEndpoint(cleanBase, allowCleartext)?.let { message ->
+            return@withTransaction CreateProviderResult.Error(message)
         }
         if (dao.getProviderByName(cleanName) != null) {
             return@withTransaction CreateProviderResult.Error("已存在同名供应商")
@@ -159,6 +165,8 @@ class ProviderRepository(
             key = apiKey.trim(),
             locked = false,
             isDefault = dao.getDefaultProvider() == null,
+            allowCleartext = allowCleartext,
+            allowInsecureTls = allowInsecureTls,
         )
         CreateProviderResult.Success(provider)
     }
@@ -166,8 +174,10 @@ class ProviderRepository(
     suspend fun updateProvider(
         provider: ProviderEntity,
         apiKey: String? = null,
-    ) {
+    ): String? {
         val cleanBase = normalizeBaseUrl(provider.baseUrl)
+        NetworkSecurity.validateEndpoint(cleanBase, provider.allowCleartext)
+            ?.let { return it }
         dao.updateProvider(
             provider.copy(
                 name = provider.name.trim(),
@@ -176,6 +186,7 @@ class ProviderRepository(
             ),
         )
         if (apiKey != null) saveKey(provider.id, apiKey.trim())
+        return null
     }
 
     suspend fun deleteProvider(providerId: String): Boolean = database.withTransaction {
@@ -539,6 +550,8 @@ class ProviderRepository(
         key: String,
         locked: Boolean,
         isDefault: Boolean,
+        allowCleartext: Boolean = false,
+        allowInsecureTls: Boolean = false,
     ): ProviderEntity {
         val providers = dao.getProviders()
         val now = System.currentTimeMillis()
@@ -547,6 +560,8 @@ class ProviderRepository(
             name = name.trim(),
             protocol = protocol.id,
             baseUrl = normalizeBaseUrl(baseUrl),
+            allowCleartext = allowCleartext,
+            allowInsecureTls = allowInsecureTls,
             enabled = true,
             isDefault = isDefault || providers.none { it.isDefault },
             isLocked = locked,

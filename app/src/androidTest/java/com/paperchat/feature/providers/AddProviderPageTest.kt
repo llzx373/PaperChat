@@ -28,8 +28,15 @@ class AddProviderPageTest {
                     saving = false,
                     error = null,
                     onBack = {},
-                    onCreate = { name, protocol, baseUrl, apiKey ->
-                        created = ProviderInput(name, protocol, baseUrl, apiKey)
+                    onCreate = { name, protocol, baseUrl, apiKey, allowCleartext, allowInsecureTls ->
+                        created = ProviderInput(
+                            name = name,
+                            protocol = protocol,
+                            baseUrl = baseUrl,
+                            apiKey = apiKey,
+                            allowCleartext = allowCleartext,
+                            allowInsecureTls = allowInsecureTls,
+                        )
                     },
                 )
             }
@@ -46,6 +53,8 @@ class AddProviderPageTest {
         assertThat(created!!.protocol).isEqualTo(ProviderProtocol.OPENAI)
         assertThat(created!!.baseUrl).contains("api.example.com")
         assertThat(created!!.apiKey).isEqualTo("secret")
+        assertThat(created!!.allowCleartext).isFalse()
+        assertThat(created!!.allowInsecureTls).isFalse()
     }
 
     private data class ProviderInput(
@@ -53,5 +62,7 @@ class AddProviderPageTest {
         val protocol: ProviderProtocol,
         val baseUrl: String,
         val apiKey: String,
+        val allowCleartext: Boolean,
+        val allowInsecureTls: Boolean,
     )
 }

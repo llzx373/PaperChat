@@ -90,7 +90,7 @@ v1.0 明确不做：
 - iOS / 桌面端。
 - 应用商店上架与商业化。
 
-保留但不作为默认：OpenAI、Anthropic 等海外服务商作为可选配置；Ollama / LM Studio 本地模型列入 M3。
+保留但不作为默认：OpenAI、Anthropic 等海外服务商作为可选配置；Ollama / LM Studio 本地模型已支持（0.4.0-6）。
 
 **关于 Key**：产品采用 BYOK。唯一例外是 Debug 构建可从仓库根目录 `.env` 注入 `DEEPSEEK_API_KEY`、`BOCHA_API_KEY`、`SILICONFLOW_API_KEY`，便于本地联调。Release 构建不内置任何 Key。
 
@@ -144,8 +144,8 @@ v1.0 明确不做：
 | 服务商 | 模型自动拉取与能力预设 | P0 | `[x]` |
 | 服务商 | 模型启用 / 默认 / 编辑 / 隐藏 / 自定义 | P0 | `[x]` |
 | 服务商 | 连接测试 | P0 | `[x]` |
-| 服务商 | Ollama / LM Studio 预设 | P0 | `[ ]` |
-| 服务商 | 允许 HTTP、跳过 HTTPS 校验 | P0 | `[ ]` |
+| 服务商 | Ollama / LM Studio 预设 | P0 | `[x]` |
+| 服务商 | 允许 HTTP、跳过 HTTPS 校验 | P0 | `[x]` |
 | 会话 | 会话列表、新建、选择、删除 | P0 | `[x]` |
 | 会话 | 重命名、预览摘要、置顶 | P0 | `[x]` |
 | 会话 | 全文搜索 | P1 | `[x]`（LIKE；FTS 索引后续优化） |
@@ -241,7 +241,7 @@ v1.0 明确不做：
 | 流式中断 | 保留已接收内容，底部显示「继续生成」 | `[x]` |
 | 上下文超限 | 自动裁剪后重试一次；仍失败则提示新建会话 | `[x]` |
 | 内容安全拦截 | 显示服务商给出的原因，提供修改后重试 | `[~]` 透传错误 |
-| 本地模型连接失败 | 提示检查地址、Ollama 监听、HTTP/证书选项 | `[ ]` |
+| 本地模型连接失败 | 提示检查地址、Ollama 监听、HTTP/证书选项 | `[x]` |
 
 ### 3.3 输入与附件
 
@@ -437,7 +437,7 @@ v1.0 只内置两家，不允许新增或删除：
 - 测试请求不计入会话。
 - 测试结果写入供应商卡片（最近一次成功 / 失败）。
 
-#### FR-LLM-05 本地模型与不安全连接 `[ ]`
+#### FR-LLM-05 本地模型与不安全连接 `[x]`
 
 - 预设 Ollama `http://<host>:11434/v1`、LM Studio `http://<host>:1234/v1`。
 - 每个供应商增加两个显式开关：
@@ -503,7 +503,7 @@ v1.0 只内置两家，不允许新增或删除：
 | 附件解析失败 | 保留原文件，提示失败原因 | `[x]` |
 | DeepSeek 402 | 提示余额不足，提供充值说明 | `[x]` |
 | 正文抓取失败 / 超时 | 回退该条摘要，不阻塞回答 | `[x]` |
-| 本地模型连不上 | 依次提示地址、`OLLAMA_HOST`、防火墙、HTTP/证书开关 | `[ ]` |
+| 本地模型连不上 | 依次提示地址、`OLLAMA_HOST`、防火墙、HTTP/证书开关 | `[x]` |
 | 数据库损坏 | 启动时检测，隔离损坏数据并提供导出 / 清空 | `[ ]` |
 | 低端机 | 自动降低动效（关闭模糊与纸纹动画） | `[x]` |
 
@@ -932,11 +932,11 @@ attachments(
 - `MIGRATION_2_3`：conversations 增加 `providerId` / `modelId`，新建 providers / models。
 - `MIGRATION_3_4`：conversations 增加 `pinned` / `preview`，并从最后一条消息回填预览。
 - `MIGRATION_4_5`：新建 attachments，messageId 外键级联删除。
+- `MIGRATION_5_6`：providers 增加 `allowCleartext` / `allowInsecureTls`，默认 `0`。
 
 #### 规划中的表与字段
 
 - 搜索提供商配置不新建表：固定两项，端点 / 条目数 / 超时 / freshness 存在 `SettingsStore`，Key 存在 `SecretStore`。若后续需要启用状态与测试历史，再评估 `search_providers` 表。
-- `providers` 增加 `allowCleartext`、`allowInsecureTls`（M3 本地模型）。
 - `messages` 可选增加 `usageJson`、`toolCallsJson`（统计与调试，非阻塞）。
 - `messages_fts`：Room FTS4/FTS5，作为全文搜索的后续索引优化；当前使用 SQL LIKE。
 
@@ -1188,7 +1188,7 @@ URL: https://...
 - `.env` 必须在 `.gitignore` 中；构建脚本不得打印 Key。
 - Release 构建不内置任何 Key。
 
-#### 明文 HTTP 与跳过证书校验（待做）
+#### 明文 HTTP 与跳过证书校验（已实现）
 
 - Manifest 设置 `android:usesCleartextTraffic="true"`，应用层默认拒绝非 HTTPS。
 - 仅当供应商 `allowCleartext=true` 时放行 `http://`。
@@ -1214,7 +1214,7 @@ OkHttpClient.Builder()
 
 - 独立连接池与缓存，不与安全客户端混用。
 - 开启任一开关需二次确认；列表和对话页持续显示「非安全连接」。
-- 公网预设隐藏该开关，仅自定义 / Ollama / LM Studio 可开启。
+- 任意供应商均可开启，二次确认时不区分预设；Ollama / LM Studio 预设填入 `10.0.2.2` 的 HTTP 端点并提示开启。
 
 ### 5.10 性能
 
@@ -1505,14 +1505,14 @@ docs/RELEASE.md
 
 ### 7.4 P1 · 本地模型与网络选项
 
-- `[ ]` `providers` 增加 `allowCleartext` / `allowInsecureTls`（Room v4）
-- `[ ]` Ollama / LM Studio 预设
-- `[ ]` 按供应商创建独立 OkHttpClient
-- `[ ]` Manifest `usesCleartextTraffic` + 应用层默认拒绝明文
-- `[ ]` 跳过证书校验的独立 TrustManager / HostnameVerifier
-- `[ ]` 危险开关二次确认
-- `[ ]` 列表与对话顶栏「非安全连接」标记
-- `[ ]` 连接测试区分 DNS、拒绝、超时、证书、401
+- `[x]` `providers` 增加 `allowCleartext` / `allowInsecureTls`（Room v6）
+- `[x]` Ollama / LM Studio 预设
+- `[x]` 按供应商创建独立 OkHttpClient
+- `[x]` Manifest `usesCleartextTraffic` + 应用层默认拒绝明文
+- `[x]` 跳过证书校验的独立 TrustManager / HostnameVerifier
+- `[x]` 危险开关二次确认
+- `[x]` 列表与对话顶栏「非安全连接」标记
+- `[x]` 连接测试区分 DNS、拒绝、超时、证书、401
 
 ### 7.5 P1 · 搜索增强
 
@@ -1607,7 +1607,7 @@ docs/RELEASE.md
 13. 深色模式、字号缩放、减少动效均正常，无布局破裂。
 14. API Key 不出现在日志、数据库、导出文件中；Release APK 不包含 `.env` 中的 Key。
 15. 断网、错误 Key、402 余额不足、429 限流、流式中断均有明确提示与恢复路径。
-16. Ollama / LM Studio 可通过局域网 HTTP 连接；开启跳过证书校验后可连接自签名 HTTPS 服务。
+16. `[x]` Ollama / LM Studio 可通过局域网 HTTP 连接；开启跳过证书校验后可连接自签名 HTTPS 服务。
 17. 通过 Android 15 / 16 两档设备的基础回归。
 18. 版本名符合 `n.n.n-x`，Debug APK 可覆盖安装。
 
@@ -1753,7 +1753,7 @@ freshness: noLimit
 超时: 8s
 ```
 
-### Ollama（规划）
+### Ollama（已实现）
 
 ```text
 类型: OpenAI 兼容
@@ -1765,7 +1765,7 @@ Key: 可空
 提示: OLLAMA_HOST=0.0.0.0；模拟器使用 10.0.2.2
 ```
 
-### LM Studio（规划）
+### LM Studio（已实现）
 
 ```text
 类型: OpenAI 兼容

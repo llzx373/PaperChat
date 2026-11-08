@@ -69,6 +69,7 @@ import com.paperchat.feature.providers.AddProviderPage
 import com.paperchat.feature.providers.ProviderDetailPage
 import com.paperchat.feature.providers.ProvidersPage
 import com.paperchat.feature.providers.ProvidersViewModel
+import com.paperchat.network.NetworkSecurity
 import com.paperchat.ui.motion.InkPageTransition
 import com.paperchat.ui.motion.LocalMotionScale
 import com.paperchat.ui.motion.PaperEase
@@ -271,12 +272,14 @@ fun ChatScreen(
                         },
                         onSave = providersViewModel::updateProvider,
                         onTest = providersViewModel::testConnection,
-                        onRefreshModels = { protocol, baseUrl, key ->
+                        onRefreshModels = { protocol, baseUrl, key, allowCleartext, allowInsecureTls ->
                             providersViewModel.refreshModels(
                                 providerId = current.providerId,
                                 protocol = protocol,
                                 baseUrl = baseUrl,
                                 apiKey = key,
+                                allowCleartext = allowCleartext,
+                                allowInsecureTls = allowInsecureTls,
                             )
                         },
                         onSetProviderEnabled = { enabled ->
@@ -307,8 +310,15 @@ fun ChatScreen(
                             providersViewModel.clearError()
                             page = PaperPage.Providers
                         },
-                        onCreate = { name, protocol, baseUrl, apiKey ->
-                            providersViewModel.createProvider(name, protocol, baseUrl, apiKey) { id ->
+                        onCreate = { name, protocol, baseUrl, apiKey, allowCleartext, allowInsecureTls ->
+                            providersViewModel.createProvider(
+                                name = name,
+                                protocol = protocol,
+                                baseUrl = baseUrl,
+                                apiKey = apiKey,
+                                allowCleartext = allowCleartext,
+                                allowInsecureTls = allowInsecureTls,
+                            ) { id ->
                                 page = PaperPage.ProviderDetail(id)
                             }
                         },
@@ -444,6 +454,21 @@ private fun ChatPage(
                 )
             },
             end = {
+                val insecure = state.activeProvider?.let { provider ->
+                    NetworkSecurity.isInsecureConnection(
+                        baseUrl = provider.baseUrl,
+                        allowCleartext = provider.allowCleartext,
+                        allowInsecureTls = provider.allowInsecureTls,
+                    )
+                } == true
+                if (insecure) {
+                    Text(
+                        text = "非安全连接",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.inkTertiary,
+                        modifier = Modifier.padding(end = 4.dp),
+                    )
+                }
                 PaperIcon(
                     icon = Icons.Rounded.Add,
                     contentDescription = "新对话",

@@ -1,5 +1,7 @@
 package com.paperchat.network.models
 
+import com.paperchat.network.NetworkErrors
+import com.paperchat.network.NetworkSecurity
 import com.paperchat.network.ProviderProtocol
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -28,6 +30,7 @@ class ModelListClient(
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
         .build(),
+    private val insecureClient: OkHttpClient = NetworkSecurity.insecureClient(),
 ) {
     private val json = Json {
         ignoreUnknownKeys = true
@@ -38,20 +41,32 @@ class ModelListClient(
         protocol: ProviderProtocol,
         baseUrl: String,
         apiKey: String,
+        allowCleartext: Boolean = false,
+        allowInsecureTls: Boolean = false,
     ): ModelListOutcome = withContext(Dispatchers.IO) {
-        if (baseUrl.isBlank()) return@withContext ModelListOutcome.Failed("请先填写接入端点")
-        if (apiKey.isBlank()) return@withContext ModelListOutcome.Failed("请先填写 API Key")
+        NetworkSecurity.validateEndpoint(baseUrl, allowCleartext)?.let { message ->
+            return@withContext ModelListOutcome.Failed(message)
+        }
+        if (apiKey.isBlank() && protocol != ProviderProtocol.OPENAI) {
+            return@withContext ModelListOutcome.Failed("请先填写 API Key")
+        }
+
+        val httpClient = if (allowInsecureTls) insecureClient else client
 
         when (protocol) {
             ProviderProtocol.OPENAI,
             ProviderProtocol.OPENAI_RESPONSES,
-            -> fetchOpenAiCompatible(baseUrl, apiKey)
+            -> fetchOpenAiCompatible(httpClient, baseUrl, apiKey)
 
-            ProviderProtocol.ANTHROPIC -> fetchAnthropic(baseUrl, apiKey)
+            ProviderProtocol.ANTHROPIC -> fetchAnthropic(httpClient, baseUrl, apiKey)
         }
     }
 
-    private fun fetchOpenAiCompatible(baseUrl: String, apiKey: String): ModelListOutcome {
+    private fun fetchOpenAiCompatible(
+        httpClient: OkHttpClient,
+        baseUrl: String,
+        apiKey: String,
+    ): ModelListOutcome {
         val url = baseUrl.trim().trimEnd('/') + "/models"
         val request = Request.Builder()
             .url(url)
@@ -62,7 +77,7 @@ class ModelListClient(
             .build()
 
         return try {
-            client.newCall(request).execute().use { response ->
+            httpClient.newCall(request).execute().use { response ->
                 val body = response.body.string()
                 if (!response.isSuccessful) {
                     return@use ModelListOutcome.Failed(readableError(response.code, body))
@@ -81,13 +96,17 @@ class ModelListClient(
                 ModelListOutcome.Success(models)
             }
         } catch (error: IOException) {
-            ModelListOutcome.Failed(error.message ?: "模型列表连接失败")
+            ModelListOutcome.Failed(NetworkErrors.readable(error))
         } catch (error: Exception) {
             ModelListOutcome.Failed(error.message ?: "模型列表请求失败")
         }
     }
 
-    private fun fetchAnthropic(baseUrl: String, apiKey: String): ModelListOutcome {
+    private fun fetchAnthropic(
+        httpClient: OkHttpClient,
+        baseUrl: String,
+        apiKey: String,
+    ): ModelListOutcome {
         val base = baseUrl.trim().trimEnd('/')
         val firstUrl = if (base.endsWith("/v1")) {
             "$base/models?limit=1000"
@@ -108,7 +127,7 @@ class ModelListClient(
                 .build()
 
             try {
-                client.newCall(request).execute().use { response ->
+                httpClient.newCall(request).execute().use { response ->
                     val body = response.body.string()
                     if (!response.isSuccessful) {
                         return ModelListOutcome.Failed(readableError(response.code, body))
@@ -139,7 +158,7 @@ class ModelListClient(
                     }
                 }
             } catch (error: IOException) {
-                return ModelListOutcome.Failed(error.message ?: "模型列表连接失败")
+                return ModelListOutcome.Failed(NetworkErrors.readable(error))
             } catch (error: Exception) {
                 return ModelListOutcome.Failed(error.message ?: "模型列表请求失败")
             }

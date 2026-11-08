@@ -41,6 +41,7 @@ import com.paperchat.network.ApiImage
 import com.paperchat.network.ChatApiMessage
 import com.paperchat.network.ChatStreamEvent
 import com.paperchat.network.LlmClientFactory
+import com.paperchat.network.NetworkSecurity
 import com.paperchat.network.ProviderProtocol
 import com.paperchat.network.ToolCall
 import com.paperchat.network.search.IndexedResult
@@ -966,7 +967,18 @@ class ChatViewModel(
                         toolRounds < MAX_TOOL_ROUNDS
                     val tools = if (allowTools) listOf(WEB_SEARCH_TOOL) else emptyList()
                     val provider = active.provider
-                    val client = clientFactory.clientFor(ProviderProtocol.fromId(provider.protocol))
+                    val endpointError = NetworkSecurity.validateEndpoint(
+                        baseUrl = provider.baseUrl,
+                        allowCleartext = provider.allowCleartext,
+                    )
+                    if (endpointError != null) {
+                        failure = endpointError
+                        break
+                    }
+                    val client = clientFactory.clientFor(
+                        protocol = ProviderProtocol.fromId(provider.protocol),
+                        allowInsecureTls = provider.allowInsecureTls,
+                    )
 
                     val roundContent = StringBuilder()
                     val roundReasoningItems = mutableListOf<JsonObject>()

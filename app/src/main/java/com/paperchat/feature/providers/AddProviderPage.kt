@@ -44,7 +44,14 @@ fun AddProviderPage(
     saving: Boolean,
     error: String?,
     onBack: () -> Unit,
-    onCreate: (name: String, protocol: ProviderProtocol, baseUrl: String, apiKey: String) -> Unit,
+    onCreate: (
+        name: String,
+        protocol: ProviderProtocol,
+        baseUrl: String,
+        apiKey: String,
+        allowCleartext: Boolean,
+        allowInsecureTls: Boolean,
+    ) -> Unit,
 ) {
     val colors = PaperTheme.colors
 
@@ -54,6 +61,8 @@ fun AddProviderPage(
     var apiKey by remember { mutableStateOf("") }
     var revealKey by remember { mutableStateOf(false) }
     var preset by remember { mutableStateOf("custom") }
+    var allowCleartext by remember { mutableStateOf(false) }
+    var allowInsecureTls by remember { mutableStateOf(false) }
 
     fun applyProtocol(next: ProviderProtocol) {
         if (baseUrl.isBlank() || baseUrl == protocol.endpointHint) {
@@ -79,7 +88,16 @@ fun AddProviderPage(
                 PaperTextButton(
                     text = if (saving) "保存中…" else "保存",
                     onClick = {
-                        if (!saving) onCreate(name, protocol, baseUrl, apiKey)
+                        if (!saving) {
+                            onCreate(
+                                name,
+                                protocol,
+                                baseUrl,
+                                apiKey,
+                                allowCleartext,
+                                allowInsecureTls,
+                            )
+                        }
                     },
                     color = colors.accent,
                 )
@@ -114,12 +132,43 @@ fun AddProviderPage(
                     },
                 )
                 PaperChoiceChip(
+                    label = "Ollama",
+                    selected = preset == "ollama",
+                    onClick = {
+                        preset = "ollama"
+                        name = "Ollama"
+                        protocol = ProviderProtocol.OPENAI
+                        baseUrl = "http://10.0.2.2:11434/v1"
+                    },
+                )
+                PaperChoiceChip(
+                    label = "LM Studio",
+                    selected = preset == "lmstudio",
+                    onClick = {
+                        preset = "lmstudio"
+                        name = "LM Studio"
+                        protocol = ProviderProtocol.OPENAI
+                        baseUrl = "http://10.0.2.2:1234/v1"
+                    },
+                )
+                PaperChoiceChip(
                     label = "自定义",
                     selected = preset == "custom",
                     onClick = {
                         preset = "custom"
-                        if (name == "SiliconFlow") name = ""
+                        if (name == "SiliconFlow" || name == "Ollama" || name == "LM Studio") {
+                            name = ""
+                        }
                     },
+                )
+            }
+            if (preset == "ollama" || preset == "lmstudio") {
+                Text(
+                    text = "本地预设的 10.0.2.2 供模拟器访问电脑本机；真机请改成电脑的局域网 IP，" +
+                        "并在下方开启「允许 HTTP 明文连接」。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.inkTertiary,
+                    modifier = Modifier.padding(top = 6.dp),
                 )
             }
 
@@ -189,6 +238,14 @@ fun AddProviderPage(
                         tint = colors.inkTertiary,
                     )
                 },
+            )
+
+            Spacer(Modifier.height(20.dp))
+            NetworkSecuritySection(
+                allowCleartext = allowCleartext,
+                allowInsecureTls = allowInsecureTls,
+                onAllowCleartextChange = { allowCleartext = it },
+                onAllowInsecureTlsChange = { allowInsecureTls = it },
             )
 
             Spacer(Modifier.height(16.dp))

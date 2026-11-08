@@ -20,12 +20,14 @@ class ConnectionTester(
         apiKey: String,
         baseUrl: String,
         model: String,
+        allowCleartext: Boolean = false,
+        allowInsecureTls: Boolean = false,
     ): ConnectionTestResult = withContext(Dispatchers.IO) {
         if (model.isBlank()) {
             return@withContext ConnectionTestResult(false, 0, "请先添加并启用一个模型")
         }
-        if (baseUrl.isBlank()) {
-            return@withContext ConnectionTestResult(false, 0, "请填写接入端点")
+        NetworkSecurity.validateEndpoint(baseUrl, allowCleartext)?.let { message ->
+            return@withContext ConnectionTestResult(false, 0, message)
         }
         if (apiKey.isBlank() && protocol != ProviderProtocol.OPENAI) {
             return@withContext ConnectionTestResult(false, 0, "请填写 API Key")
@@ -39,7 +41,7 @@ class ConnectionTester(
 
         try {
             withTimeout(20_000) {
-                factory.clientFor(protocol).streamChat(
+                factory.clientFor(protocol, allowInsecureTls).streamChat(
                     apiKey = apiKey,
                     baseUrl = baseUrl,
                     model = model,
@@ -70,7 +72,7 @@ class ConnectionTester(
         } catch (timeout: TimeoutCancellationException) {
             failure = "连接超时"
         } catch (error: Exception) {
-            failure = error.message ?: "连接失败"
+            failure = NetworkErrors.readable(error)
         }
 
         val latency = (firstOutputAt ?: System.currentTimeMillis()) - start

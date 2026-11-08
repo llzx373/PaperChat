@@ -16,16 +16,19 @@ class DatabaseMigrationTest {
     private val context = ApplicationProvider.getApplicationContext<Context>()
 
     @Test
-    fun migratesFromVersion1To5() = verifyMigration(startVersion = 1)
+    fun migratesFromVersion1To6() = verifyMigration(startVersion = 1)
 
     @Test
-    fun migratesFromVersion2To5() = verifyMigration(startVersion = 2)
+    fun migratesFromVersion2To6() = verifyMigration(startVersion = 2)
 
     @Test
-    fun migratesFromVersion3To5() = verifyMigration(startVersion = 3)
+    fun migratesFromVersion3To6() = verifyMigration(startVersion = 3)
 
     @Test
-    fun migratesFromVersion4To5() = verifyMigration(startVersion = 4)
+    fun migratesFromVersion4To6() = verifyMigration(startVersion = 4)
+
+    @Test
+    fun migratesFromVersion5To6() = verifyMigration(startVersion = 5)
 
     private fun verifyMigration(startVersion: Int) = runBlocking {
         val name = "migration-$startVersion.db"
@@ -61,7 +64,10 @@ class DatabaseMigrationTest {
                 assertThat(dao.getCitations(CONVERSATION_ID)).hasSize(1)
             }
             if (startVersion >= 3) {
-                assertThat(providerDao.getProvider(PROVIDER_ID)).isNotNull()
+                val provider = providerDao.getProvider(PROVIDER_ID)
+                assertThat(provider).isNotNull()
+                assertThat(provider!!.allowCleartext).isFalse()
+                assertThat(provider.allowInsecureTls).isFalse()
                 assertThat(providerDao.getModel(MODEL_ID)).isNotNull()
             }
             if (startVersion >= 4) {
@@ -83,7 +89,7 @@ class DatabaseMigrationTest {
                 ),
             )
             assertThat(dao.getAttachments(MESSAGE_ID)).hasSize(1)
-            assertThat(room.openHelper.writableDatabase.version).isEqualTo(5)
+            assertThat(room.openHelper.writableDatabase.version).isEqualTo(6)
         } finally {
             room.close()
             context.deleteDatabase(name)
@@ -210,6 +216,35 @@ class DatabaseMigrationTest {
                 "ALTER TABLE conversations ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0",
             )
             db.execSQL("ALTER TABLE conversations ADD COLUMN preview TEXT")
+        }
+
+        if (version >= 5) {
+            db.execSQL(
+                """
+                CREATE TABLE `attachments` (
+                    `id` TEXT NOT NULL,
+                    `messageId` TEXT NOT NULL,
+                    `kind` TEXT NOT NULL,
+                    `fileName` TEXT NOT NULL,
+                    `mimeType` TEXT NOT NULL,
+                    `sizeBytes` INTEGER NOT NULL,
+                    `localPath` TEXT NOT NULL,
+                    `sendPath` TEXT,
+                    `width` INTEGER,
+                    `height` INTEGER,
+                    `extractedText` TEXT,
+                    `textTruncated` INTEGER NOT NULL,
+                    `sortOrder` INTEGER NOT NULL,
+                    `createdAt` INTEGER NOT NULL,
+                    PRIMARY KEY(`id`),
+                    FOREIGN KEY(`messageId`) REFERENCES `messages`(`id`)
+                        ON UPDATE NO ACTION ON DELETE CASCADE
+                )
+                """.trimIndent(),
+            )
+            db.execSQL(
+                "CREATE INDEX `index_attachments_messageId` ON `attachments` (`messageId`)",
+            )
         }
     }
 

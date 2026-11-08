@@ -140,11 +140,22 @@ class ProvidersViewModel(
         protocol: ProviderProtocol,
         baseUrl: String,
         apiKey: String,
+        allowCleartext: Boolean,
+        allowInsecureTls: Boolean,
         onCreated: (String) -> Unit,
     ) {
         viewModelScope.launch {
             _state.update { it.copy(saving = true, error = null) }
-            when (val result = providerRepository.createProvider(name, protocol, baseUrl, apiKey)) {
+            when (
+                val result = providerRepository.createProvider(
+                    name = name,
+                    protocol = protocol,
+                    baseUrl = baseUrl,
+                    apiKey = apiKey,
+                    allowCleartext = allowCleartext,
+                    allowInsecureTls = allowInsecureTls,
+                )
+            ) {
                 is com.paperchat.data.CreateProviderResult.Success -> {
                     _state.update { it.copy(saving = false, error = null) }
                     onCreated(result.provider.id)
@@ -160,11 +171,11 @@ class ProvidersViewModel(
     fun updateProvider(provider: ProviderEntity, key: String) {
         viewModelScope.launch {
             _state.update { it.copy(saving = true, error = null) }
-            withContext(Dispatchers.IO) {
+            val error = withContext(Dispatchers.IO) {
                 providerRepository.updateProvider(provider, key)
             }
-            _state.update { it.copy(saving = false) }
-            openProvider(provider.id)
+            _state.update { it.copy(saving = false, error = error) }
+            if (error == null) openProvider(provider.id)
         }
     }
 
@@ -194,6 +205,8 @@ class ProvidersViewModel(
         protocol: ProviderProtocol? = null,
         baseUrl: String? = null,
         apiKey: String? = null,
+        allowCleartext: Boolean? = null,
+        allowInsecureTls: Boolean? = null,
     ) {
         val provider = _state.value.selectedProvider
         if (provider == null || providerId == null || provider.id != providerId) return
@@ -205,6 +218,8 @@ class ProvidersViewModel(
                     protocol = protocol ?: ProviderProtocol.fromId(provider.protocol),
                     baseUrl = baseUrl ?: provider.baseUrl,
                     apiKey = key,
+                    allowCleartext = allowCleartext ?: provider.allowCleartext,
+                    allowInsecureTls = allowInsecureTls ?: provider.allowInsecureTls,
                 )
             ) {
                 is ModelListOutcome.Success -> {
@@ -330,6 +345,8 @@ class ProvidersViewModel(
                 apiKey = key,
                 baseUrl = provider.baseUrl,
                 model = model.apiName,
+                allowCleartext = provider.allowCleartext,
+                allowInsecureTls = provider.allowInsecureTls,
             )
             withContext(Dispatchers.IO) {
                 providerRepository.updateProviderTest(provider.id, result.ok, result.message)

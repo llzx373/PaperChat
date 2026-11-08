@@ -33,6 +33,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.paperchat.feature.chat.PaperIcon
 import com.paperchat.feature.chat.PaperTopBar
+import com.paperchat.network.NetworkSecurity
 import com.paperchat.network.ProviderProtocol
 import com.paperchat.ui.theme.PaperTheme
 
@@ -143,6 +144,24 @@ private fun ProviderCardRow(
                         modifier = Modifier
                             .clip(RoundedCornerShape(50))
                             .background(colors.inkTertiary.copy(alpha = 0.08f))
+                            .padding(horizontal = 7.dp, vertical = 2.dp),
+                    )
+                }
+                if (
+                    NetworkSecurity.isInsecureConnection(
+                        provider.baseUrl,
+                        provider.allowCleartext,
+                        provider.allowInsecureTls,
+                    )
+                ) {
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = "非安全连接",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = colors.accentWarm,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(colors.accentWarm.copy(alpha = 0.1f))
                             .padding(horizontal = 7.dp, vertical = 2.dp),
                     )
                 }

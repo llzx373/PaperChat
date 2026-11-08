@@ -12,6 +12,8 @@ data class ProviderEntity(
     val name: String,
     val protocol: String,
     val baseUrl: String,
+    val allowCleartext: Boolean = false,
+    val allowInsecureTls: Boolean = false,
     val enabled: Boolean = true,
     val isDefault: Boolean = false,
     val isLocked: Boolean = false,

@@ -79,7 +79,7 @@ fun ProviderDetailPage(
     onBack: () -> Unit,
     onSave: (ProviderEntity, String) -> Unit,
     onTest: (ProviderEntity, String) -> Unit,
-    onRefreshModels: (ProviderProtocol, String, String) -> Unit,
+    onRefreshModels: (ProviderProtocol, String, String, Boolean, Boolean) -> Unit,
     onSetProviderEnabled: (Boolean) -> Unit,
     onAddCustomModel: (String, String) -> Unit,
     onUpdateModel: (ModelEntity) -> Unit,
@@ -98,6 +98,8 @@ fun ProviderDetailPage(
     var key by remember(providerId) { mutableStateOf("") }
     var keyEdited by remember(providerId) { mutableStateOf(false) }
     var revealKey by remember { mutableStateOf(false) }
+    var allowCleartext by remember(providerId) { mutableStateOf(false) }
+    var allowInsecureTls by remember(providerId) { mutableStateOf(false) }
     var initialized by remember(providerId) { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
     var showHidden by remember { mutableStateOf(false) }
@@ -115,6 +117,8 @@ fun ProviderDetailPage(
             protocol = ProviderProtocol.fromId(current.protocol)
             baseUrl = current.baseUrl
             key = selectedKey
+            allowCleartext = current.allowCleartext
+            allowInsecureTls = current.allowInsecureTls
             initialized = true
         } else if (!keyEdited) {
             key = selectedKey
@@ -149,6 +153,8 @@ fun ProviderDetailPage(
                                         name = name.trim(),
                                         protocol = protocol.id,
                                         baseUrl = baseUrl.trim(),
+                                        allowCleartext = allowCleartext,
+                                        allowInsecureTls = allowInsecureTls,
                                     ),
                                     key,
                                 )
@@ -279,6 +285,14 @@ fun ProviderDetailPage(
                         },
                     )
 
+                    Spacer(Modifier.height(20.dp))
+                    NetworkSecuritySection(
+                        allowCleartext = allowCleartext,
+                        allowInsecureTls = allowInsecureTls,
+                        onAllowCleartextChange = { allowCleartext = it },
+                        onAllowInsecureTlsChange = { allowInsecureTls = it },
+                    )
+
                     Spacer(Modifier.height(16.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -347,6 +361,8 @@ fun ProviderDetailPage(
                                         name = name.trim(),
                                         protocol = protocol.id,
                                         baseUrl = baseUrl.trim(),
+                                        allowCleartext = allowCleartext,
+                                        allowInsecureTls = allowInsecureTls,
                                     ),
                                     key,
                                 )
@@ -389,7 +405,15 @@ fun ProviderDetailPage(
                         Spacer(Modifier.weight(1f))
                         PaperTextButton(
                             text = "刷新",
-                            onClick = { onRefreshModels(protocol, baseUrl.trim(), key) },
+                            onClick = {
+                                onRefreshModels(
+                                    protocol,
+                                    baseUrl.trim(),
+                                    key,
+                                    allowCleartext,
+                                    allowInsecureTls,
+                                )
+                            },
                             color = colors.accent,
                             style = MaterialTheme.typography.labelMedium,
                         )
@@ -447,7 +471,15 @@ fun ProviderDetailPage(
                             )
                             PaperTextButton(
                                 text = "重试",
-                                onClick = { onRefreshModels(protocol, baseUrl.trim(), key) },
+                                onClick = {
+                                onRefreshModels(
+                                    protocol,
+                                    baseUrl.trim(),
+                                    key,
+                                    allowCleartext,
+                                    allowInsecureTls,
+                                )
+                            },
                                 color = colors.accent,
                                 style = MaterialTheme.typography.labelMedium,
                             )

@@ -165,7 +165,7 @@ class ChatCompletionsClient(
                 }
             } catch (error: IOException) {
                 if (isActive) {
-                    trySend(ChatStreamEvent.Failed(error.message ?: "网络连接失败"))
+                    trySend(ChatStreamEvent.Failed(NetworkErrors.readable(error)))
                 }
                 close()
             } catch (error: Exception) {
