@@ -53,7 +53,8 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
-import com.paperchat.ui.motion.paperFade
+import com.paperchat.ui.motion.inkBloom
+import com.paperchat.ui.motion.paperEmerge
 import com.paperchat.ui.theme.PaperColors
 import com.paperchat.ui.theme.PaperTheme
 import kotlinx.coroutines.delay
@@ -277,6 +278,7 @@ object MarkdownParser {
 fun MarkdownView(
     content: String,
     modifier: Modifier = Modifier,
+    streaming: Boolean = false,
     onCitationClick: (Int) -> Unit = {},
 ) {
     val blocks = remember(content) { MarkdownParser.parse(content) }
@@ -286,12 +288,21 @@ fun MarkdownView(
     ) {
         blocks.forEachIndexed { index, block ->
             key(index) {
+                val isStreamingTail = streaming && index == blocks.lastIndex
                 MarkdownBlockView(
                     block = block,
                     onCitationClick = onCitationClick,
-                    modifier = Modifier.paperFade(
-                        delayMillis = (index.coerceAtMost(6)) * 30,
-                    ),
+                    modifier = Modifier
+                        .paperEmerge(
+                            delayMillis = (index.coerceAtMost(6)) * 30,
+                        )
+                        .then(
+                            if (isStreamingTail) {
+                                Modifier.inkBloom(content)
+                            } else {
+                                Modifier
+                            },
+                        ),
                 )
             }
         }

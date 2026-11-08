@@ -1,0 +1,303 @@
+package com.paperchat.feature.chat
+
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.paperchat.data.EnabledModel
+import com.paperchat.data.SearchMode
+import com.paperchat.network.search.SearchKind
+import com.paperchat.ui.theme.PaperTheme
+
+@Composable
+fun ChatHeading(
+    title: String,
+    activeModelName: String,
+    activeModelId: String?,
+    modelOptions: List<EnabledModel>,
+    onSelectModel: (String, String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = PaperTheme.colors
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = title.ifBlank { "新纸" },
+            style = MaterialTheme.typography.titleLarge.copy(
+                fontSize = 17.sp,
+                lineHeight = 22.sp,
+            ),
+            color = colors.ink.copy(alpha = 0.88f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        Spacer(Modifier.width(6.dp))
+        ModelLabel(
+            activeModelName = activeModelName,
+            activeModelId = activeModelId,
+            options = modelOptions,
+            onSelect = onSelectModel,
+        )
+    }
+}
+
+@Composable
+private fun ModelLabel(
+    activeModelName: String,
+    activeModelId: String?,
+    options: List<EnabledModel>,
+    onSelect: (String, String) -> Unit,
+) {
+    val colors = PaperTheme.colors
+    var open by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(50)
+
+    Box {
+        Row(
+            modifier = Modifier
+                .minimumInteractiveComponentSize()
+                .clip(shape)
+                .clickable(role = Role.Button) { open = true }
+                .padding(horizontal = 4.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = activeModelName.ifBlank { "选择模型" },
+                style = MaterialTheme.typography.labelMedium,
+                color = colors.inkSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = 108.dp),
+            )
+            Spacer(Modifier.width(3.dp))
+            Text(
+                text = "▾",
+                style = MaterialTheme.typography.labelMedium.copy(fontSize = 9.sp),
+                color = colors.inkTertiary,
+            )
+        }
+
+        DropdownMenu(
+            expanded = open,
+            onDismissRequest = { open = false },
+            containerColor = colors.paperElevated,
+            shape = RoundedCornerShape(16.dp),
+        ) {
+            if (options.isEmpty()) {
+                MenuLabel("还没有启用模型")
+            } else {
+                var lastProvider = ""
+                options.forEach { option ->
+                    if (option.providerName != lastProvider) {
+                        MenuLabel(option.providerName)
+                        lastProvider = option.providerName
+                    }
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                text = option.model.displayName,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = if (option.model.id == activeModelId) {
+                                    colors.accent
+                                } else {
+                                    colors.ink
+                                },
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        },
+                        trailingIcon = {
+                            if (option.model.id == activeModelId) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Check,
+                                    contentDescription = null,
+                                    tint = colors.accent,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                            }
+                        },
+                        onClick = {
+                            onSelect(option.model.providerId, option.model.id)
+                            open = false
+                        },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun SearchAction(
+    searchMode: String,
+    provider: SearchKind,
+    count: Int,
+    bochaConfigured: Boolean,
+    deepSeekSearchEnabled: Boolean,
+    bochaSearchEnabled: Boolean,
+    onToggleSearch: () -> Unit,
+    onSelectProvider: (SearchKind) -> Unit,
+    onSelectCount: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = PaperTheme.colors
+    val searchOn = SearchMode.isOn(searchMode)
+    var menuOpen by remember { mutableStateOf(false) }
+
+    Box(modifier = modifier) {
+        Box(
+            modifier = Modifier
+                .minimumInteractiveComponentSize()
+                .size(44.dp)
+                .clip(CircleShape)
+                .then(
+                    if (searchOn) Modifier.background(colors.wash) else Modifier,
+                )
+                .semantics {
+                    contentDescription = if (searchOn) "搜索已开启" else "搜索已关闭"
+                }
+                .combinedClickable(
+                    role = Role.Button,
+                    onClick = onToggleSearch,
+                    onLongClick = { menuOpen = true },
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Search,
+                contentDescription = null,
+                tint = if (searchOn) colors.accent else colors.inkTertiary,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+
+        DropdownMenu(
+            expanded = menuOpen,
+            onDismissRequest = { menuOpen = false },
+            containerColor = colors.paperElevated,
+            shape = RoundedCornerShape(16.dp),
+        ) {
+            MenuLabel("搜索服务")
+            SearchKind.entries.forEach { kind ->
+                val enabled = when (kind) {
+                    SearchKind.DEEPSEEK -> deepSeekSearchEnabled
+                    SearchKind.BOCHA -> bochaSearchEnabled && bochaConfigured
+                }
+                DropdownMenuItem(
+                    enabled = enabled,
+                    text = {
+                        Text(
+                            text = when {
+                                !enabled && kind == SearchKind.BOCHA && !bochaConfigured ->
+                                    "${kind.label} · 未配置"
+
+                                !enabled -> "${kind.label} · 已禁用"
+                                else -> kind.label
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = when {
+                                !enabled -> colors.inkTertiary
+                                kind == provider -> colors.accent
+                                else -> colors.ink
+                            },
+                        )
+                    },
+                    trailingIcon = {
+                        if (kind == provider) {
+                            Icon(
+                                imageVector = Icons.Rounded.Check,
+                                contentDescription = null,
+                                tint = colors.accent,
+                                modifier = Modifier.size(14.dp),
+                            )
+                        }
+                    },
+                    onClick = {
+                        onSelectProvider(kind)
+                        menuOpen = false
+                    },
+                )
+            }
+
+            HorizontalDivider(color = colors.rule.copy(alpha = 0.7f))
+            MenuLabel("返回条目")
+            listOf(3, 5, 8, 10).forEach { option ->
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            text = "$option 条",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = if (option == count) colors.accent else colors.ink,
+                        )
+                    },
+                    trailingIcon = {
+                        if (option == count) {
+                            Icon(
+                                imageVector = Icons.Rounded.Check,
+                                contentDescription = null,
+                                tint = colors.accent,
+                                modifier = Modifier.size(14.dp),
+                            )
+                        }
+                    },
+                    onClick = {
+                        onSelectCount(option)
+                        menuOpen = false
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun MenuLabel(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelMedium,
+        color = PaperTheme.colors.inkTertiary,
+        modifier = Modifier.padding(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 3.dp),
+    )
+}

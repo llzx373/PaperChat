@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="desk">#171512</color>
+    <color name="paper">#F6F1E7</color>
     <color name="launcher_background">#F6F1E7</color>
 </resources>

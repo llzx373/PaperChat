@@ -247,6 +247,7 @@ private fun AssistantMessage(
                 content.isNotBlank() -> {
                     MarkdownView(
                         content = content,
+                        streaming = isStreaming,
                         onCitationClick = onCitationClick,
                     )
                 }

@@ -1349,7 +1349,6 @@ class ChatViewModel(
     }
 
     fun setSearchMode(mode: String) {
-        val previous = _state.value.searchMode
         val normalized = SearchMode.normalize(mode)
         if (SearchMode.isOn(normalized)) {
             val settings = _state.value.settings
@@ -1379,15 +1378,7 @@ class ChatViewModel(
                 }
             }
         }
-        val showPrivacy = !SearchMode.isOn(previous) &&
-            SearchMode.isOn(normalized) &&
-            !settingsStore.searchPrivacyAcknowledged
-        _state.update {
-            it.copy(
-                searchMode = normalized,
-                showSearchPrivacyPrompt = it.showSearchPrivacyPrompt || showPrivacy,
-            )
-        }
+        _state.update { it.copy(searchMode = normalized) }
         val conversationId = currentConversationId ?: return
         viewModelScope.launch {
             repository.updateSearchMode(conversationId, normalized)

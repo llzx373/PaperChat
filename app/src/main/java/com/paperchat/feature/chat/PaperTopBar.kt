@@ -33,6 +33,7 @@ import com.paperchat.ui.theme.PaperTheme
 fun PaperTopBar(
     modifier: Modifier = Modifier,
     start: @Composable RowScope.() -> Unit,
+    center: @Composable RowScope.() -> Unit = {},
     end: @Composable RowScope.() -> Unit,
 ) {
     val statusTop = WindowInsets.statusBars
@@ -46,7 +47,12 @@ fun PaperTopBar(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         start()
-        Spacer(Modifier.weight(1f))
+        Row(
+            modifier = Modifier.weight(1f),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            center()
+        }
         end()
     }
 }

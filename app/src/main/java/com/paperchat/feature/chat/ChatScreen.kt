@@ -33,7 +33,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Menu
@@ -73,7 +72,7 @@ import com.paperchat.network.NetworkSecurity
 import com.paperchat.ui.motion.InkPageTransition
 import com.paperchat.ui.motion.LocalMotionScale
 import com.paperchat.ui.motion.PaperEase
-import com.paperchat.ui.motion.paperFade
+import com.paperchat.ui.motion.paperEmerge
 import com.paperchat.ui.paper.PaperSurface
 import com.paperchat.ui.theme.PaperTheme
 import kotlinx.coroutines.launch
@@ -144,12 +143,11 @@ fun ChatScreen(
     Box(
         Modifier
             .fillMaxSize()
-            .background(colors.desk),
+            .background(colors.paperBottom),
     ) {
         PaperSurface(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(6.dp)
                 .graphicsLayer {
                     scaleX = paperScale
                     scaleY = paperScale
@@ -180,7 +178,6 @@ fun ChatScreen(
                         viewModel = viewModel,
                         listState = listState,
                         onOpenConversations = { page = PaperPage.Conversations },
-                        onNewChat = { viewModel.newConversation() },
                         onOpenSettings = { page = PaperPage.Settings },
                     )
 
@@ -336,7 +333,6 @@ private fun ChatPage(
     viewModel: ChatViewModel,
     listState: LazyListState,
     onOpenConversations: () -> Unit,
-    onNewChat: () -> Unit,
     onOpenSettings: () -> Unit,
 ) {
     val focusRequester = remember { FocusRequester() }
@@ -346,7 +342,7 @@ private fun ChatPage(
     val messages = state.messages
     val hasOmitted = state.omittedMessages > 0 && messages.isNotEmpty()
     val headerCount = (if (messages.isEmpty()) 1 else 0) + (if (hasOmitted) 1 else 0)
-    val composerIndex = headerCount + messages.size
+    val tailIndex = headerCount + messages.size
     var composerFocused by remember { mutableStateOf(false) }
     var unreadCount by remember { mutableStateOf(0) }
     var lastMessageCount by remember { mutableStateOf(messages.size) }
@@ -422,21 +418,15 @@ private fun ChatPage(
     }
 
     LaunchedEffect(state.conversationId, firstMessageId, lastMessageId) {
-        listState.scrollToItem(composerIndex)
+        listState.scrollToItem(tailIndex)
     }
 
     LaunchedEffect(state.streamingContent.length) {
-        if (nearBottom) listState.scrollToItem(composerIndex)
-    }
-
-    LaunchedEffect(state.draftAttachments.size, state.attachmentsBusy) {
-        if (state.attachmentsBusy || state.draftAttachments.isNotEmpty()) {
-            listState.animateScrollToItem(composerIndex)
-        }
+        if (nearBottom) listState.scrollToItem(tailIndex)
     }
 
     LaunchedEffect(composerFocused) {
-        if (composerFocused) listState.animateScrollToItem(composerIndex)
+        if (composerFocused) listState.animateScrollToItem(tailIndex)
     }
 
     Column(
@@ -451,6 +441,15 @@ private fun ChatPage(
                     icon = Icons.Rounded.Menu,
                     contentDescription = "纸页",
                     onClick = onOpenConversations,
+                )
+            },
+            center = {
+                ChatHeading(
+                    title = state.title,
+                    activeModelName = state.activeModel?.displayName ?: "",
+                    activeModelId = state.activeModel?.id,
+                    modelOptions = state.enabledModels,
+                    onSelectModel = viewModel::selectModel,
                 )
             },
             end = {
@@ -469,14 +468,16 @@ private fun ChatPage(
                         modifier = Modifier.padding(end = 4.dp),
                     )
                 }
-                PaperIcon(
-                    icon = Icons.Rounded.Add,
-                    contentDescription = "新对话",
-                    onClick = {
-                        onNewChat()
-                        focusRequester.requestFocus()
-                        keyboard?.show()
-                    },
+                SearchAction(
+                    searchMode = state.searchMode,
+                    provider = state.settings.searchKind,
+                    count = state.settings.searchCount,
+                    bochaConfigured = state.settings.bochaApiKey.isNotBlank(),
+                    deepSeekSearchEnabled = state.settings.deepSeekSearchEnabled,
+                    bochaSearchEnabled = state.settings.bochaSearchEnabled,
+                    onToggleSearch = viewModel::toggleSearch,
+                    onSelectProvider = viewModel::setSearchProvider,
+                    onSelectCount = viewModel::setSearchCount,
                 )
                 PaperIcon(
                     icon = Icons.Rounded.Tune,
@@ -549,125 +550,12 @@ private fun ChatPage(
                             keyboard?.show()
                         },
                         onOpenAttachment = { viewerAttachment = it },
-                        modifier = Modifier.paperFade(),
+                        modifier = Modifier.paperEmerge(),
                     )
                 }
 
-                item(key = "composer") {
-                    Column {
-                        AnimatedVisibility(
-                            visible = state.activeProvider == null || state.activeModel == null,
-                            enter = fadeIn(tween(200, easing = PaperEase)),
-                            exit = fadeOut(tween(160)),
-                        ) {
-                            KeyPrompt(onClick = onOpenSettings)
-                        }
-
-                        state.error?.let { error ->
-                            ErrorBanner(
-                                message = error,
-                                onDismiss = viewModel::clearError,
-                                onRetry = viewModel::retryLast,
-                                onOpenSettings = {
-                                    viewModel.clearError()
-                                    onOpenSettings()
-                                },
-                            )
-                        }
-
-                        state.searchNotice?.let { notice ->
-                            SearchNotice(
-                                message = notice,
-                                onDismiss = viewModel::clearSearchNotice,
-                            )
-                        }
-
-                        state.attachmentNotice?.let { notice ->
-                            SearchNotice(
-                                message = notice,
-                                onDismiss = viewModel::clearAttachmentNotice,
-                            )
-                        }
-
-                        if (state.editingMessageId != null) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 2.dp, vertical = 2.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    text = "正在编辑这条消息，发送后将重新生成后续回答",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = colors.inkTertiary,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                PaperTextButton(
-                                    text = "取消",
-                                    onClick = viewModel::cancelEdit,
-                                    color = colors.inkTertiary,
-                                    style = MaterialTheme.typography.labelMedium,
-                                )
-                            }
-                        }
-
-                        PaperComposer(
-                            value = state.input,
-                            onValueChange = viewModel::updateInput,
-                            isStreaming = state.isStreaming,
-                            hasHistory = messages.isNotEmpty(),
-                            searchMode = state.searchMode,
-                            searchProvider = state.settings.searchKind,
-                            searchCount = state.settings.searchCount,
-                            bochaConfigured = state.settings.bochaApiKey.isNotBlank(),
-                            deepSeekSearchEnabled = state.settings.deepSeekSearchEnabled,
-                            bochaSearchEnabled = state.settings.bochaSearchEnabled,
-                            activeModelName = state.activeModel?.displayName ?: "",
-                            activeModelId = state.activeModel?.id,
-                            modelOptions = state.enabledModels,
-                            supportsVision = state.activeModel?.supportsVision == true,
-                            draftAttachments = state.draftAttachments,
-                            attachmentsBusy = state.attachmentsBusy,
-                            editing = state.editingMessageId != null,
-                            onToggleSearch = viewModel::toggleSearch,
-                            onSelectProvider = viewModel::setSearchProvider,
-                            onSelectCount = viewModel::setSearchCount,
-                            onSelectModel = viewModel::selectModel,
-                            onPickImages = {
-                                imagePicker.launch(
-                                    PickVisualMediaRequest(
-                                        ActivityResultContracts.PickVisualMedia.ImageOnly,
-                                    ),
-                                )
-                            },
-                            onTakePhoto = takePhoto,
-                            onPickDocuments = {
-                                documentPicker.launch(
-                                    arrayOf(
-                                        "application/pdf",
-                                        "application/vnd.openxmlformats-officedocument." +
-                                            "wordprocessingml.document",
-                                        "text/plain",
-                                        "text/markdown",
-                                        "image/*",
-                                    ),
-                                )
-                            },
-                            onRemoveAttachment = viewModel::removeDraftAttachment,
-                            onSend = {
-                                viewModel.send()
-                                if (state.settings.keepKeyboardEnabled) {
-                                    focusRequester.requestFocus()
-                                    keyboard?.show()
-                                } else {
-                                    keyboard?.hide()
-                                }
-                            },
-                            onStop = viewModel::stop,
-                            focusRequester = focusRequester,
-                            onFocusStateChanged = { composerFocused = it },
-                        )
-                    }
+                item(key = "tail") {
+                    Spacer(Modifier.height(6.dp))
                 }
             }
 
@@ -676,13 +564,119 @@ private fun ChatPage(
                     count = unreadCount,
                     onClick = {
                         unreadCount = 0
-                        scope.launch { listState.animateScrollToItem(composerIndex) }
+                        scope.launch { listState.animateScrollToItem(tailIndex) }
                     },
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
                         .padding(end = 22.dp, bottom = 10.dp),
                 )
             }
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 22.dp),
+        ) {
+            AnimatedVisibility(
+                visible = state.activeProvider == null || state.activeModel == null,
+                enter = fadeIn(tween(200, easing = PaperEase)),
+                exit = fadeOut(tween(160)),
+            ) {
+                KeyPrompt(onClick = onOpenSettings)
+            }
+
+            state.error?.let { error ->
+                ErrorBanner(
+                    message = error,
+                    onDismiss = viewModel::clearError,
+                    onRetry = viewModel::retryLast,
+                    onOpenSettings = {
+                        viewModel.clearError()
+                        onOpenSettings()
+                    },
+                )
+            }
+
+            state.searchNotice?.let { notice ->
+                SearchNotice(
+                    message = notice,
+                    onDismiss = viewModel::clearSearchNotice,
+                )
+            }
+
+            state.attachmentNotice?.let { notice ->
+                SearchNotice(
+                    message = notice,
+                    onDismiss = viewModel::clearAttachmentNotice,
+                )
+            }
+
+            if (state.editingMessageId != null) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 2.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "正在编辑这条消息，发送后将重新生成后续回答",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.inkTertiary,
+                        modifier = Modifier.weight(1f),
+                    )
+                    PaperTextButton(
+                        text = "取消",
+                        onClick = viewModel::cancelEdit,
+                        color = colors.inkTertiary,
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                }
+            }
+
+            PaperComposer(
+                value = state.input,
+                onValueChange = viewModel::updateInput,
+                isStreaming = state.isStreaming,
+                hasHistory = messages.isNotEmpty(),
+                supportsVision = state.activeModel?.supportsVision == true,
+                draftAttachments = state.draftAttachments,
+                attachmentsBusy = state.attachmentsBusy,
+                editing = state.editingMessageId != null,
+                onPickImages = {
+                    imagePicker.launch(
+                        PickVisualMediaRequest(
+                            ActivityResultContracts.PickVisualMedia.ImageOnly,
+                        ),
+                    )
+                },
+                onTakePhoto = takePhoto,
+                onPickDocuments = {
+                    documentPicker.launch(
+                        arrayOf(
+                            "application/pdf",
+                            "application/vnd.openxmlformats-officedocument." +
+                                "wordprocessingml.document",
+                            "text/plain",
+                            "text/markdown",
+                            "image/*",
+                        ),
+                    )
+                },
+                onRemoveAttachment = viewModel::removeDraftAttachment,
+                onSend = {
+                    viewModel.send()
+                    if (state.settings.keepKeyboardEnabled) {
+                        focusRequester.requestFocus()
+                        keyboard?.show()
+                    } else {
+                        keyboard?.hide()
+                    }
+                },
+                onStop = viewModel::stop,
+                focusRequester = focusRequester,
+                onFocusStateChanged = { composerFocused = it },
+            )
         }
     }
 
@@ -722,13 +716,13 @@ private fun SearchPrivacyDialog(
         },
         text = {
             Text(
-                text = "开启搜索后，你的问题会发送给所选的搜索服务商（DeepSeek / Bocha），用于检索公开网页。",
+                text = "开启搜索后，你的问题会发送给所选的搜索服务商（DeepSeek / Bocha），用于检索公开网页。确认后不再提示。",
                 style = MaterialTheme.typography.bodyMedium,
             )
         },
         confirmButton = {
             PaperTextButton(
-                text = "知道了",
+                text = "同意，不再提示",
                 onClick = onConfirm,
                 color = colors.accent,
             )
@@ -751,7 +745,7 @@ private fun EmptyChatHeader(onSuggestion: (String) -> Unit) {
         modifier = Modifier
             .fillMaxWidth()
             .padding(top = 26.dp, bottom = 6.dp)
-            .paperFade(delayMillis = 120),
+            .paperEmerge(delayMillis = 120),
     ) {
         Text(
             text = "今天想读点什么？",
