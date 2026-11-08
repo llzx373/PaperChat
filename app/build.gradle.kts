@@ -40,8 +40,8 @@ android {
         applicationId = "com.paperchat"
         minSdk = 35
         targetSdk = 36
-        versionCode = 13
-        versionName = "0.4.0-9"
+        versionCode = 14
+        versionName = "0.4.0-10"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 

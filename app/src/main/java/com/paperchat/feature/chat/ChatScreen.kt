@@ -75,6 +75,7 @@ import com.paperchat.ui.motion.LocalMotionScale
 import com.paperchat.ui.motion.PaperEase
 import com.paperchat.ui.motion.paperEmerge
 import com.paperchat.ui.paper.PaperSurface
+import com.paperchat.ui.paper.edgeDissolve
 import com.paperchat.ui.theme.PaperTheme
 import kotlinx.coroutines.launch
 import java.io.File
@@ -403,6 +404,21 @@ private fun ChatPage(
         }
     }
 
+    val scrolledFromTop by remember {
+        derivedStateOf {
+            listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0
+        }
+    }
+    val motion = LocalMotionScale.current
+    val topEdgeFade by animateFloatAsState(
+        targetValue = if (scrolledFromTop) 1f else 0f,
+        animationSpec = tween(
+            durationMillis = (180 * motion).toInt().coerceAtLeast(1),
+            easing = PaperEase,
+        ),
+        label = "topEdgeFade",
+    )
+
     val firstMessageId = messages.firstOrNull()?.id
     val lastMessageId = messages.lastOrNull()?.id
 
@@ -491,7 +507,9 @@ private fun ChatPage(
         ) {
             LazyColumn(
                 state = listState,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier
+                    .fillMaxSize()
+                    .edgeDissolve(top = 32.dp, intensity = topEdgeFade),
                 contentPadding = PaddingValues(start = 22.dp, end = 22.dp, top = 8.dp, bottom = 0.dp),
                 verticalArrangement = Arrangement.spacedBy(18.dp),
             ) {
