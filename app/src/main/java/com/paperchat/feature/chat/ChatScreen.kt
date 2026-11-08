@@ -12,6 +12,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -51,6 +52,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -446,6 +448,7 @@ private fun ChatPage(
         .calculateTopPadding()
     var topBarHeight by remember { mutableStateOf(statusTop + 52.dp) }
     val topInset = topBarHeight + 8.dp
+    var listHeight by remember { mutableIntStateOf(0) }
 
     Box(
         modifier = Modifier
@@ -458,6 +461,13 @@ private fun ChatPage(
                 state = listState,
                 modifier = Modifier
                     .fillMaxSize()
+                    .onSizeChanged { size ->
+                        val shrink = listHeight - size.height
+                        listHeight = size.height
+                        if (shrink > 0 && composerFocused) {
+                            scope.launch { listState.scrollBy(shrink.toFloat()) }
+                        }
+                    }
                     .edgeDissolve(
                         top = topInset,
                         intensity = if (scrolledFromTop) 1f else 0f,
