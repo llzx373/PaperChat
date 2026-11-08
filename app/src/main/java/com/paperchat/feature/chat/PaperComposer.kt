@@ -60,6 +60,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import com.paperchat.data.attachments.DraftAttachment
+import com.paperchat.network.search.SearchKind
 import com.paperchat.ui.component.InkTextCursor
 import com.paperchat.ui.theme.PaperTheme
 
@@ -73,6 +74,15 @@ fun PaperComposer(
     draftAttachments: List<DraftAttachment>,
     attachmentsBusy: Boolean,
     editing: Boolean,
+    searchMode: String,
+    searchProvider: SearchKind,
+    searchCount: Int,
+    bochaConfigured: Boolean,
+    deepSeekSearchEnabled: Boolean,
+    bochaSearchEnabled: Boolean,
+    onToggleSearch: () -> Unit,
+    onSelectProvider: (SearchKind) -> Unit,
+    onSelectCount: (Int) -> Unit,
     onPickImages: () -> Unit,
     onTakePhoto: () -> Unit,
     onPickDocuments: () -> Unit,
@@ -162,6 +172,18 @@ fun PaperComposer(
                     onPickImages = onPickImages,
                     onTakePhoto = onTakePhoto,
                     onPickDocuments = onPickDocuments,
+                )
+                Spacer(Modifier.width(2.dp))
+                SearchAction(
+                    searchMode = searchMode,
+                    provider = searchProvider,
+                    count = searchCount,
+                    bochaConfigured = bochaConfigured,
+                    deepSeekSearchEnabled = deepSeekSearchEnabled,
+                    bochaSearchEnabled = bochaSearchEnabled,
+                    onToggleSearch = onToggleSearch,
+                    onSelectProvider = onSelectProvider,
+                    onSelectCount = onSelectCount,
                 )
             }
 

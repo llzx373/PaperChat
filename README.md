@@ -2,9 +2,9 @@
 
 把 AI 对话放回纸上的 Android 助手。
 
-当前是 **v0.4.0-7 本地模型与网络选项版（Debug）**：打开应用是一页纸，内容从纸面浮现；DeepSeek 默认使用 Responses API，支持流式对话、网页搜索与引用来源。供应商和模型动态管理；新增 Ollama / LM Studio 预设与按供应商开放 HTTP、跳过 HTTPS 校验；会话支持搜索、置顶、重命名、导出与清空；输入栏支持图片（相册 / 相机）与 PDF、Word、文本文件，图片可全屏缩放并保存到相册。搜索提供商支持独立启用 / 禁用；系统字号 200%、系统「移除动画」与低端机降级已处理；补全单元 / 网络 / Room / Compose 测试，并加入 R8、Baseline Profile、Macrobenchmark 与 GitHub Release 工作流。
+当前是 **v0.4.0-8 本地模型与网络选项版（Debug）**：打开应用是一页纸，内容从纸面浮现；DeepSeek 默认使用 Responses API，支持流式对话、网页搜索与引用来源。供应商和模型动态管理；新增 Ollama / LM Studio 预设与按供应商开放 HTTP、跳过 HTTPS 校验；会话支持搜索、置顶、重命名、导出与清空；输入栏支持图片（相册 / 相机）与 PDF、Word、文本文件，图片可全屏缩放并保存到相册。搜索提供商支持独立启用 / 禁用；系统字号 200%、系统「移除动画」与低端机降级已处理；补全单元 / 网络 / Room / Compose 测试，并加入 R8、Baseline Profile、Macrobenchmark 与 GitHub Release 工作流。
 
-版本与发布：当前只发布 Debug 构建，版本号采用 `n.n.n-x`（如 `0.4.0-7`）。除非明确要求，否则只递增 `x`；功能完整并确认后再评估 Release。
+版本与发布：当前只发布 Debug 构建，版本号采用 `n.n.n-x`（如 `0.4.0-8`）。除非明确要求，否则只递增 `x`；功能完整并确认后再评估 Release。
 
 ## 已实现
 
@@ -79,10 +79,10 @@ $env:JAVA_HOME='F:\SDK\jdk-21'
 .\gradlew.bat :app:assembleDebug
 
 # 3. 安装
-adb install -r app\build\outputs\apk\debug\PaperChat-0.4.0-7-debug.apk
+adb install -r app\build\outputs\apk\debug\PaperChat-0.4.0-8-debug.apk
 ```
 
-APK 路径：`app/build/outputs/apk/debug/PaperChat-0.4.0-7-debug.apk`
+APK 路径：`app/build/outputs/apk/debug/PaperChat-0.4.0-8-debug.apk`
 
 测试与发布：单元测试、仪器测试、Baseline Profile、Macrobenchmark、Release 签名与 GitHub Releases 见 `docs/RELEASE.md`。
 

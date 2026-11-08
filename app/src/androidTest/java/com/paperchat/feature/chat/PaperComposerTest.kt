@@ -11,6 +11,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.google.common.truth.Truth.assertThat
+import com.paperchat.data.SearchMode
+import com.paperchat.network.search.SearchKind
 import com.paperchat.ui.theme.PaperChatTheme
 import org.junit.Rule
 import org.junit.Test
@@ -42,6 +44,15 @@ class PaperComposerTest {
                         draftAttachments = emptyList(),
                         attachmentsBusy = false,
                         editing = false,
+                        searchMode = SearchMode.OFF,
+                        searchProvider = SearchKind.DEEPSEEK,
+                        searchCount = 5,
+                        bochaConfigured = false,
+                        deepSeekSearchEnabled = true,
+                        bochaSearchEnabled = true,
+                        onToggleSearch = {},
+                        onSelectProvider = {},
+                        onSelectCount = {},
                         onPickImages = onPickImages,
                         onTakePhoto = {},
                         onPickDocuments = {},

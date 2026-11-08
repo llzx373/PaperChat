@@ -190,7 +190,7 @@ fun SearchAction(
         Box(
             modifier = Modifier
                 .minimumInteractiveComponentSize()
-                .size(44.dp)
+                .size(36.dp)
                 .clip(CircleShape)
                 .then(
                     if (searchOn) Modifier.background(colors.wash) else Modifier,
@@ -209,7 +209,7 @@ fun SearchAction(
                 imageVector = Icons.Rounded.Search,
                 contentDescription = null,
                 tint = if (searchOn) colors.accent else colors.inkTertiary,
-                modifier = Modifier.size(18.dp),
+                modifier = Modifier.size(17.dp),
             )
         }
 
