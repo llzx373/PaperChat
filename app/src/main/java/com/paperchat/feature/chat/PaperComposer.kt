@@ -49,6 +49,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
@@ -95,6 +96,10 @@ fun PaperComposer(
 ) {
     val colors = PaperTheme.colors
     var focused by remember { mutableStateOf(false) }
+    val lineHeight = with(LocalDensity.current) {
+        MaterialTheme.typography.bodyLarge.lineHeight.toDp()
+    }
+    val textTopPadding = (24.dp - lineHeight / 2).coerceAtLeast(0.dp)
 
     Column(
         modifier = modifier
@@ -109,13 +114,14 @@ fun PaperComposer(
 
         Row(
             modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.Bottom,
+            verticalAlignment = Alignment.Top,
         ) {
             BasicTextField(
                 value = value,
                 onValueChange = onValueChange,
                 modifier = Modifier
                     .weight(1f)
+                    .padding(top = textTopPadding)
                     .focusRequester(focusRequester)
                     .onFocusChanged {
                         focused = it.isFocused

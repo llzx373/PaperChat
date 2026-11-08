@@ -44,6 +44,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
@@ -197,6 +198,9 @@ private fun AssistantMessage(
     var highlighted by remember(message.id) { mutableStateOf<Int?>(null) }
     var sourcesExpanded by remember(message.id) { mutableStateOf(false) }
     val sourceRequester = remember { BringIntoViewRequester() }
+    val statusHeight = with(LocalDensity.current) {
+        MaterialTheme.typography.bodySmall.lineHeight.toDp()
+    }
 
     LaunchedEffect(highlighted) {
         val current = highlighted ?: return@LaunchedEffect
@@ -261,27 +265,26 @@ private fun AssistantMessage(
                 }
             }
 
-            if (isStreaming && isSearching && content.isNotBlank()) {
+            if (isStreaming) {
                 Row(
-                    modifier = Modifier.padding(top = 8.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 8.dp)
+                        .height(statusHeight),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    ThinkingDots(Modifier.size(36.dp, 14.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = "正在翻阅资料…",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.inkTertiary,
-                    )
+                    InkTextCursor(Modifier.size(width = 2.dp, height = 18.dp))
+                    if (isSearching && content.isNotBlank()) {
+                        Spacer(Modifier.width(8.dp))
+                        ThinkingDots(Modifier.size(36.dp, 14.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = "正在翻阅资料…",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.inkTertiary,
+                        )
+                    }
                 }
-            }
-
-            if (isStreaming) {
-                InkTextCursor(
-                    Modifier
-                        .padding(top = 1.dp)
-                        .size(width = 2.dp, height = 18.dp),
-                )
             }
 
             if (!isStreaming) {

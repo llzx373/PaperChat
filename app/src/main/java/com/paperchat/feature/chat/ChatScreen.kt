@@ -399,7 +399,7 @@ private fun ChatPage(
         derivedStateOf {
             val info = listState.layoutInfo
             info.totalItemsCount == 0 ||
-                (info.visibleItemsInfo.lastOrNull()?.index ?: 0) >= info.totalItemsCount - 2
+                (info.visibleItemsInfo.lastOrNull()?.index ?: -1) >= info.totalItemsCount - 1
         }
     }
 
@@ -422,10 +422,6 @@ private fun ChatPage(
 
     LaunchedEffect(state.conversationId, firstMessageId, lastMessageId) {
         listState.scrollToItem(composerIndex)
-    }
-
-    LaunchedEffect(state.streamingContent.length) {
-        if (nearBottom) listState.scrollToItem(composerIndex)
     }
 
     LaunchedEffect(composerFocused) {
