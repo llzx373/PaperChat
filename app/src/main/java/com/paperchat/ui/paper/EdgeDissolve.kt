@@ -18,6 +18,12 @@ fun Modifier.edgeDissolve(
     val strength = intensity.coerceIn(0f, 1f)
     if (strength <= 0.001f) return this
 
+    val stops = Array(9) { index ->
+        val t = index / 8f
+        val ramp = ((t - 0.62f) / 0.38f).coerceIn(0f, 1f)
+        t to Color.Black.copy(alpha = 1f - strength * (1f - ramp * ramp))
+    }
+
     return this
         .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
         .drawWithContent {
@@ -26,8 +32,7 @@ fun Modifier.edgeDissolve(
             if (edge <= 0f) return@drawWithContent
             drawRect(
                 brush = Brush.verticalGradient(
-                    0f to Color.Black.copy(alpha = 1f - strength),
-                    1f to Color.Black,
+                    *stops,
                     startY = 0f,
                     endY = edge,
                 ),

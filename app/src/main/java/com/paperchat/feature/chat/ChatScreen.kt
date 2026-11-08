@@ -19,6 +19,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -26,6 +28,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
@@ -58,7 +61,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
@@ -409,15 +414,6 @@ private fun ChatPage(
             listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0
         }
     }
-    val motion = LocalMotionScale.current
-    val topEdgeFade by animateFloatAsState(
-        targetValue = if (scrolledFromTop) 1f else 0f,
-        animationSpec = tween(
-            durationMillis = (180 * motion).toInt().coerceAtLeast(1),
-            easing = PaperEase,
-        ),
-        label = "topEdgeFade",
-    )
 
     val firstMessageId = messages.firstOrNull()?.id
     val lastMessageId = messages.lastOrNull()?.id
@@ -444,73 +440,34 @@ private fun ChatPage(
         if (composerFocused) listState.animateScrollToItem(composerIndex)
     }
 
-    Column(
+    val density = LocalDensity.current
+    val statusTop = WindowInsets.statusBars
+        .asPaddingValues()
+        .calculateTopPadding()
+    var topBarHeight by remember { mutableStateOf(statusTop + 52.dp) }
+    val topInset = topBarHeight + 8.dp
+
+    Box(
         modifier = Modifier
             .fillMaxSize()
             .navigationBarsPadding()
             .imePadding(),
     ) {
-        PaperTopBar(
-            start = {
-                PaperIcon(
-                    icon = Icons.Rounded.Menu,
-                    contentDescription = "纸页",
-                    onClick = onOpenConversations,
-                )
-            },
-            center = {
-                ChatHeading(
-                    title = state.title,
-                    activeModelName = state.activeModel?.displayName ?: "",
-                    activeModelId = state.activeModel?.id,
-                    modelOptions = state.enabledModels,
-                    onSelectModel = viewModel::selectModel,
-                )
-            },
-            end = {
-                val insecure = state.activeProvider?.let { provider ->
-                    NetworkSecurity.isInsecureConnection(
-                        baseUrl = provider.baseUrl,
-                        allowCleartext = provider.allowCleartext,
-                        allowInsecureTls = provider.allowInsecureTls,
-                    )
-                } == true
-                if (insecure) {
-                    Text(
-                        text = "非安全连接",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = colors.inkTertiary,
-                        modifier = Modifier.padding(end = 4.dp),
-                    )
-                }
-                PaperIcon(
-                    icon = Icons.Rounded.Add,
-                    contentDescription = "新对话",
-                    onClick = {
-                        onNewChat()
-                        focusRequester.requestFocus()
-                        keyboard?.show()
-                    },
-                )
-                PaperIcon(
-                    icon = Icons.Rounded.Tune,
-                    contentDescription = "设置",
-                    onClick = onOpenSettings,
-                )
-            },
-        )
-
-        Box(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth(),
-        ) {
+        Box(Modifier.fillMaxSize()) {
             LazyColumn(
                 state = listState,
                 modifier = Modifier
                     .fillMaxSize()
-                    .edgeDissolve(top = 32.dp, intensity = topEdgeFade),
-                contentPadding = PaddingValues(start = 22.dp, end = 22.dp, top = 8.dp, bottom = 0.dp),
+                    .edgeDissolve(
+                        top = topInset,
+                        intensity = if (scrolledFromTop) 1f else 0f,
+                    ),
+                contentPadding = PaddingValues(
+                    start = 22.dp,
+                    end = 22.dp,
+                    top = topInset,
+                    bottom = 0.dp,
+                ),
                 verticalArrangement = Arrangement.spacedBy(18.dp),
             ) {
                 if (messages.isEmpty()) {
@@ -696,6 +653,59 @@ private fun ChatPage(
                 )
             }
         }
+
+        PaperTopBar(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .onSizeChanged { topBarHeight = with(density) { it.height.toDp() } },
+            start = {
+                PaperIcon(
+                    icon = Icons.Rounded.Menu,
+                    contentDescription = "纸页",
+                    onClick = onOpenConversations,
+                )
+            },
+            center = {
+                ChatHeading(
+                    title = state.title,
+                    activeModelName = state.activeModel?.displayName ?: "",
+                    activeModelId = state.activeModel?.id,
+                    modelOptions = state.enabledModels,
+                    onSelectModel = viewModel::selectModel,
+                )
+            },
+            end = {
+                val insecure = state.activeProvider?.let { provider ->
+                    NetworkSecurity.isInsecureConnection(
+                        baseUrl = provider.baseUrl,
+                        allowCleartext = provider.allowCleartext,
+                        allowInsecureTls = provider.allowInsecureTls,
+                    )
+                } == true
+                if (insecure) {
+                    Text(
+                        text = "非安全连接",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.inkTertiary,
+                        modifier = Modifier.padding(end = 4.dp),
+                    )
+                }
+                PaperIcon(
+                    icon = Icons.Rounded.Add,
+                    contentDescription = "新对话",
+                    onClick = {
+                        onNewChat()
+                        focusRequester.requestFocus()
+                        keyboard?.show()
+                    },
+                )
+                PaperIcon(
+                    icon = Icons.Rounded.Tune,
+                    contentDescription = "设置",
+                    onClick = onOpenSettings,
+                )
+            },
+        )
     }
 
     if (state.showSearchPrivacyPrompt) {
