@@ -6,6 +6,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.paperchat.data.settings.MotionScale
@@ -52,7 +53,10 @@ class InkPageTransitionTest {
         compose.runOnIdle { page.value = "新页" }
         compose.mainClock.advanceTimeBy(16)
         compose.onNodeWithText("旧页").assertExists()
-        compose.mainClock.advanceTimeBy(600)
+        compose.mainClock.autoAdvance = true
+        compose.waitUntil(timeoutMillis = 5_000) {
+            compose.onAllNodesWithText("旧页").fetchSemanticsNodes().isEmpty()
+        }
 
         compose.onNodeWithText("新页").assertExists()
         compose.onNodeWithText("旧页").assertDoesNotExist()
@@ -96,7 +100,11 @@ class InkPageTransitionTest {
         compose.runOnIdle { page.value = "B" }
         compose.mainClock.advanceTimeBy(100)
         compose.runOnIdle { page.value = "C" }
-        compose.mainClock.advanceTimeBy(600)
+        compose.mainClock.autoAdvance = true
+        compose.waitUntil(timeoutMillis = 5_000) {
+            compose.onAllNodesWithText("A").fetchSemanticsNodes().isEmpty() &&
+                compose.onAllNodesWithText("B").fetchSemanticsNodes().isEmpty()
+        }
 
         compose.onNodeWithText("C").assertExists()
         compose.onNodeWithText("A").assertDoesNotExist()

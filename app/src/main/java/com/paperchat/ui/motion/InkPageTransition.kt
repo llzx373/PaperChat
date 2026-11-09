@@ -14,7 +14,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import com.paperchat.data.settings.MotionScale
 
@@ -32,8 +31,8 @@ object InkTransitionDefaults {
 /**
  * 在同一张纸上用原位渐隐、渐现切换页面。
  *
- * 旧页面轻微下沉、模糊并淡去；短暂留白后，新页面反向浮现。
- * 纸面本身不参与转场，调用方应把本组件放在纸张容器内部。
+ * 旧页面的文字墨点在原位分批模糊淡去；短暂留白后，新页面的墨点按字团浮现。
+ * 动画结束后恢复实时、清晰的页面。纸面本身不参与转场。
  *
  * ```
  * var page by rememberSaveable { mutableStateOf(Page.Chat) }
@@ -57,6 +56,7 @@ fun <T> InkPageTransition(
 ) {
     var current by remember { mutableStateOf(target) }
     var outgoing by remember { mutableStateOf<T?>(null) }
+    var glyphReady by remember { mutableStateOf(false) }
     val progress = remember { Animatable(1f) }
     val motion = LocalMotionScale.current.coerceIn(0f, 1f)
 
@@ -65,12 +65,23 @@ fun <T> InkPageTransition(
             if (outgoing != null) {
                 progress.snapTo(1f)
                 outgoing = null
+                glyphReady = false
             }
             return@LaunchedEffect
         }
         outgoing = current
         current = target
+        glyphReady = false
         progress.snapTo(0f)
+        if (motion <= 0f) {
+            progress.snapTo(1f)
+            outgoing = null
+        }
+    }
+
+    LaunchedEffect(glyphReady, motion, current, outgoing) {
+        val ready = motion <= MotionScale.REDUCED || glyphReady
+        if (!ready || outgoing == null) return@LaunchedEffect
         if (motion <= 0f) {
             progress.snapTo(1f)
         } else {
@@ -83,6 +94,7 @@ fun <T> InkPageTransition(
             )
         }
         outgoing = null
+        glyphReady = false
     }
 
     val p = if (motion <= 0f) 1f else progress.value
@@ -91,47 +103,29 @@ fun <T> InkPageTransition(
         (p - InkTransitionDefaults.InDelayFraction) /
             (1f - InkTransitionDefaults.InDelayFraction)
         ).coerceIn(0f, 1f)
-    val travelPx = with(LocalDensity.current) { InkTransitionDefaults.Travel.toPx() }
-    val transitioning = outgoing != null
 
     Box(modifier) {
-        outgoing?.let { old ->
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer {
-                        translationY = if (motion <= MotionScale.REDUCED) {
-                            0f
-                        } else {
-                            (1f - outProgress) * travelPx
-                        }
-                    }
-                    .inkDissolve(
-                        progress = outProgress,
-                        seed = InkTransitionDefaults.OutSeed,
-                    )
-                    .blockPointerInput(),
-            ) {
-                content(old)
-            }
-        }
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer {
-                    translationY = if (motion <= MotionScale.REDUCED) {
-                        0f
-                    } else {
-                        (1f - inProgress) * travelPx
-                    }
+        val old = outgoing
+        if (old != null) {
+            if (motion <= MotionScale.REDUCED) {
+                Box(Modifier.fillMaxSize().graphicsLayer { alpha = outProgress }) {
+                    content(old)
                 }
-                .inkDissolve(
-                    progress = inProgress,
-                    seed = InkTransitionDefaults.InSeed,
+                Box(Modifier.fillMaxSize().graphicsLayer { alpha = inProgress }) {
+                    content(current)
+                }
+            } else {
+                InkGlyphTransition(
+                    outgoing = old,
+                    current = current,
+                    progress = p,
+                    onReady = { glyphReady = it },
+                    content = content,
                 )
-                .then(if (transitioning) Modifier.blockPointerInput() else Modifier),
-        ) {
-            content(current)
+            }
+            Box(Modifier.fillMaxSize().blockPointerInput())
+        } else {
+            Box(Modifier.fillMaxSize()) { content(current) }
         }
     }
 }
