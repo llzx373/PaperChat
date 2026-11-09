@@ -87,6 +87,22 @@ class MarkdownViewTest {
     }
 
     @Test
+    fun streamingAppendKeepsPreviousText() {
+        val content = androidx.compose.runtime.mutableStateOf("已经出现的文字")
+        compose.setContent {
+            PaperChatTheme(motionScale = 0f) {
+                MarkdownView(content = content.value, streaming = true)
+            }
+        }
+        compose.onNodeWithText("已经出现的文字").assertExists()
+
+        compose.runOnIdle { content.value = "已经出现的文字，加上新到达的文字" }
+
+        compose.onNodeWithText("已经出现的文字", substring = true).assertExists()
+        compose.onNodeWithText("加上新到达的文字", substring = true).assertExists()
+    }
+
+    @Test
     fun rendersCodeBlockWithCopyAction() {
         show("```kotlin\nfun answer(): Int = 42\n```")
 

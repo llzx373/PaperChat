@@ -651,15 +651,14 @@ v1.0 只内置两家，不允许新增或删除：
 | 启动：纸面展开 | 700ms | emerge | 裁剪区域扩展，scale 0.98→1，alpha 0→1 |
 | 启动：首屏内容 | 480ms，40ms 步进 | emerge | y 10dp→0，alpha 0→1，blur 4dp→0 |
 | 新消息块浮现 | 320ms，30ms 步进 | emerge | y 8dp→0，alpha 0→1，blur 3dp→0 |
-| 流式新文本 | 120ms | linear | alpha 0.7→1 |
-| 流式光标 | 1200ms 循环 | easeInOut | 2dp 墨点 alpha 1→0.2 |
+| 流式新文本 | 120ms | emerge | 新到字符 alpha 0→1；已有内容不重复动画，不显示文字光标 |
 | 发送按钮 | 260ms | springMedium | scale 0.9→1 |
 | 发送墨晕 | 380ms | easeOut | 圆环 scale 0.6→1.4，alpha 0.5→0 |
 | 输入栏聚焦 | 260ms | springGentle | 高度、阴影、附件区展开 |
 | 搜索中 | 1600ms 循环 | easeInOut | 三个墨点依次扩散，步进 260ms |
 | 来源展开 | 240ms | standard | 高度 + alpha |
 | 图片出现 | 360ms | springMedium | scale 0.94→1，alpha 0→1 |
-| 页面转场 | 500ms | `InkEase` | 旧页抖动后被墨滴侵蚀，新页从墨块聚现；纸面不动 |
+| 页面转场 | 500ms | `InkEase` | 旧页原位模糊淡出，短暂留白后新页反向浮现；纸面不动 |
 | 错误条 | 200ms | standard | alpha + 高度 |
 | 引用定位高亮 | 600ms | standard | 背景 wash 30%→0 |
 
@@ -685,17 +684,17 @@ InkPageTransition(
 约定：
 
 - 新增页面只增加页面枚举值和对应 `when` 分支。
-- 时长、散开比例、延迟、抖动区间、种子集中在 `InkTransitionDefaults`。
+- 时长、淡出比例、延迟、空间错相、模糊、位移与种子集中在 `InkTransitionDefaults`。
 - `PaperSurface` 只画一次；页面内容不再自带纸张背景、阴影或圆角。
 - 单个元素进出使用 `Modifier.inkDissolve`，不要套整页转场。
-- 转场期间旧页拦截指针事件，新页在上层。
+- 转场期间两层页面均拦截指针事件，新页在上层。
 - 降级时在 `InkPageTransition` 内部统一退回淡入，页面调用点不改。
 
 #### 性能与降级
 
 - minSdk 35，`Modifier.blur` 全量可用。
-- 系统关闭动画或应用内「精简 / 关闭」时：位移归零、模糊归零、时长 120ms，仅保留透明度。
-- 低端机自动关闭模糊与纸纹动态效果。
+- 系统关闭动画或应用内「关闭」时直接切换；「精简」时只保留透明度，不执行模糊、位移与空间噪声。
+- 低端机通过动效强度上限自动进入精简效果，并关闭纸纹动态效果。
 - 纸纹、柔光、暗角静态缓存，不参与动画。
 - 流式文本不人为放慢，只做到达淡入。
 

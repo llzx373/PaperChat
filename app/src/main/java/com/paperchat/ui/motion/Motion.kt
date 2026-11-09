@@ -1,8 +1,6 @@
 package com.paperchat.ui.motion
 
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
@@ -78,27 +76,3 @@ fun Modifier.paperEmerge(
         }
     }
 }
-
-@Composable
-fun Modifier.inkBloom(trigger: Any): Modifier {
-    val scale = LocalMotionScale.current.coerceIn(0f, 1f)
-    val alpha = remember { Animatable(1f) }
-
-    LaunchedEffect(trigger, scale) {
-        if (scale <= 0f) {
-            alpha.snapTo(1f)
-            return@LaunchedEffect
-        }
-        alpha.snapTo(0.62f)
-        alpha.animateTo(
-            targetValue = 1f,
-            animationSpec = tween(
-                durationMillis = (180 * scale).toInt().coerceAtLeast(1),
-                easing = LinearEasing,
-            ),
-        )
-    }
-
-    return this.graphicsLayer { this.alpha = alpha.value }
-}
-

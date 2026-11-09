@@ -51,7 +51,7 @@
 - 发布工程：签名配置模板、R8 + resource shrink、Baseline Profile、Macrobenchmark（启动、滚动、流式 Markdown）、GitHub Releases 工作流
 - 本地会话持久化（Room），会话列表、新建、删除、自动标题与最后消息预览
 - 密钥使用 Android Keystore 加密存储
-- 页面墨散转场：同一张纸上墨滴扩散侵蚀、从墨点聚现（`InkPageTransition`）
+- 页面墨迹渐隐转场：旧页原位模糊淡出，短暂留白后新页反向浮现（`InkPageTransition`）
 - 消息流顶栏渐隐：列表延伸到标题栏背后，滚动时在标题栏区域内溶解进纸面（`Modifier.edgeDissolve`）
 - 深色「夜纸」模式
 - Debug 构建从仓库根目录 `.env` 注入 `DEEPSEEK_API_KEY`、`BOCHA_API_KEY` 与 `SILICONFLOW_API_KEY`

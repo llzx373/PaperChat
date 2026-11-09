@@ -57,7 +57,6 @@ import com.paperchat.data.CitationEntity
 import com.paperchat.data.MessageEntity
 import com.paperchat.data.MessageRole
 import com.paperchat.data.MessageStatus
-import com.paperchat.ui.component.InkTextCursor
 import com.paperchat.ui.component.ThinkingDots
 import com.paperchat.ui.markdown.MarkdownView
 import com.paperchat.ui.theme.PaperTheme
@@ -265,7 +264,7 @@ private fun AssistantMessage(
                 }
             }
 
-            if (isStreaming) {
+            if (isStreaming && isSearching && content.isNotBlank()) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -273,17 +272,13 @@ private fun AssistantMessage(
                         .height(statusHeight),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    InkTextCursor(Modifier.size(width = 2.dp, height = 18.dp))
-                    if (isSearching && content.isNotBlank()) {
-                        Spacer(Modifier.width(8.dp))
-                        ThinkingDots(Modifier.size(36.dp, 14.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = "正在翻阅资料…",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.inkTertiary,
-                        )
-                    }
+                    ThinkingDots(Modifier.size(36.dp, 14.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = "正在翻阅资料…",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.inkTertiary,
+                    )
                 }
             }
 

@@ -1,5 +1,7 @@
 package com.paperchat.ui.markdown
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -76,7 +78,8 @@ import coil3.compose.AsyncImage
 import com.paperchat.data.AttachmentEntity
 import com.paperchat.data.AttachmentKind
 import com.paperchat.feature.chat.ImageAttachmentDialog
-import com.paperchat.ui.motion.inkBloom
+import com.paperchat.ui.motion.LocalMotionScale
+import com.paperchat.ui.motion.PaperEase
 import com.paperchat.ui.motion.paperEmerge
 import com.paperchat.ui.theme.PaperColors
 import com.paperchat.ui.theme.PaperTheme
@@ -440,7 +443,6 @@ fun MarkdownView(
                                 block = block,
                                 onCitationClick = onCitationClick,
                                 emergeDelayMillis = index.coerceAtMost(6) * 30,
-                                bloomTrigger = if (isStreamingTail) content else null,
                                 streaming = isStreamingTail,
                             )
                         }
@@ -490,7 +492,6 @@ private fun MarkdownBlockView(
     onCitationClick: (Int) -> Unit,
     modifier: Modifier = Modifier,
     emergeDelayMillis: Int = -1,
-    bloomTrigger: String? = null,
     streaming: Boolean = false,
 ) {
     val colors = PaperTheme.colors
@@ -502,13 +503,13 @@ private fun MarkdownBlockView(
                 Modifier
             },
         )
-        .then(if (bloomTrigger != null) Modifier.inkBloom(bloomTrigger) else Modifier)
     when (block) {
         is MdBlock.Paragraph -> MarkdownParagraphText(
             inlines = block.inlines,
             onCitationClick = onCitationClick,
             color = colors.ink,
             style = MaterialTheme.typography.bodyLarge,
+            streaming = streaming,
             modifier = decorated,
         )
 
@@ -959,6 +960,7 @@ private fun MarkdownParagraphText(
     onCitationClick: (Int) -> Unit,
     color: Color,
     style: TextStyle,
+    streaming: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val colors = PaperTheme.colors
@@ -988,8 +990,43 @@ private fun MarkdownParagraphText(
             )
         }
     }
+
+    val motion = LocalMotionScale.current
+    val arrival = remember { Animatable(1f) }
+    var arrivalStart by remember { mutableStateOf(0) }
+    var previousText by remember { mutableStateOf<AnnotatedString?>(null) }
+    LaunchedEffect(rendered.text, streaming, motion) {
+        val previous = previousText
+        previousText = rendered.text
+        val previousLength = previous?.length ?: 0
+        val isAppend = previous != null &&
+            rendered.text.text.startsWith(previous.text) &&
+            rendered.text.length > previousLength
+        if (!streaming || motion <= 0f || !isAppend) {
+            arrival.snapTo(1f)
+            arrivalStart = rendered.text.length
+        } else {
+            if (arrival.value >= 0.999f) arrivalStart = previousLength
+            arrival.animateTo(
+                targetValue = 1f,
+                animationSpec = tween((120 * motion).toInt().coerceAtLeast(1), easing = PaperEase),
+            )
+        }
+    }
+    val text = if (streaming && arrival.value < 0.999f && arrivalStart < rendered.text.length) {
+        buildAnnotatedString {
+            append(rendered.text)
+            addStyle(
+                SpanStyle(color = color.copy(alpha = arrival.value)),
+                start = arrivalStart,
+                end = rendered.text.length,
+            )
+        }
+    } else {
+        rendered.text
+    }
     Text(
-        text = rendered.text,
+        text = text,
         color = color,
         style = style,
         inlineContent = inlineContent,
