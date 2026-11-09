@@ -2,6 +2,7 @@ package com.paperchat.ui.markdown
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -12,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -25,18 +27,21 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
@@ -53,11 +58,16 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import com.paperchat.data.AttachmentEntity
+import com.paperchat.data.AttachmentKind
+import com.paperchat.feature.chat.ImageAttachmentDialog
 import com.paperchat.ui.motion.inkBloom
 import com.paperchat.ui.motion.paperEmerge
 import com.paperchat.ui.theme.PaperColors
 import com.paperchat.ui.theme.PaperTheme
 import kotlinx.coroutines.delay
+import org.commonmark.ext.gfm.strikethrough.Strikethrough
+import org.commonmark.ext.gfm.strikethrough.StrikethroughExtension
 import org.commonmark.ext.gfm.tables.TableBlock
 import org.commonmark.ext.gfm.tables.TableBody
 import org.commonmark.ext.gfm.tables.TableCell
@@ -119,7 +129,7 @@ sealed interface MdInline {
 
 object MarkdownParser {
     private val parser = Parser.builder()
-        .extensions(listOf(TablesExtension.create()))
+        .extensions(listOf(TablesExtension.create(), StrikethroughExtension.create()))
         .build()
 
     fun parse(markdown: String): List<MdBlock> {
@@ -237,6 +247,7 @@ object MarkdownParser {
         is CmText -> MdInline.Text(node.literal)
         is Emphasis -> MdInline.Styled(toInlines(node), italic = true)
         is StrongEmphasis -> MdInline.Styled(toInlines(node), bold = true)
+        is Strikethrough -> MdInline.Styled(toInlines(node), strike = true)
         is Code -> MdInline.Code(node.literal)
         is Link -> MdInline.Link(node.destination, toInlines(node))
         is SoftLineBreak -> MdInline.Break(hard = false)
@@ -274,6 +285,14 @@ object MarkdownParser {
     }
 }
 
+internal fun isSafeWebUrl(url: String): Boolean {
+    val scheme = runCatching { java.net.URI(url).scheme }.getOrNull()
+    return scheme?.equals("http", ignoreCase = true) == true ||
+        scheme?.equals("https", ignoreCase = true) == true
+}
+
+private val LocalMarkdownImageOpener = staticCompositionLocalOf<(MdBlock.Image) -> Unit> { {} }
+
 @Composable
 fun MarkdownView(
     content: String,
@@ -282,30 +301,51 @@ fun MarkdownView(
     onCitationClick: (Int) -> Unit = {},
 ) {
     val blocks = remember(content) { MarkdownParser.parse(content) }
-    Column(
-        modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+    var viewerImage by remember { mutableStateOf<MdBlock.Image?>(null) }
+    CompositionLocalProvider(
+        LocalMarkdownImageOpener provides { image -> viewerImage = image },
     ) {
-        blocks.forEachIndexed { index, block ->
-            key(index) {
-                val isStreamingTail = streaming && index == blocks.lastIndex
-                MarkdownBlockView(
-                    block = block,
-                    onCitationClick = onCitationClick,
-                    modifier = Modifier
-                        .paperEmerge(
-                            delayMillis = (index.coerceAtMost(6)) * 30,
-                        )
-                        .then(
-                            if (isStreamingTail) {
-                                Modifier.inkBloom(content)
-                            } else {
-                                Modifier
-                            },
-                        ),
-                )
+        Column(
+            modifier = modifier,
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            blocks.forEachIndexed { index, block ->
+                key(index) {
+                    val isStreamingTail = streaming && index == blocks.lastIndex
+                    MarkdownBlockView(
+                        block = block,
+                        onCitationClick = onCitationClick,
+                        modifier = Modifier
+                            .paperEmerge(
+                                delayMillis = (index.coerceAtMost(6)) * 30,
+                            )
+                            .then(
+                                if (isStreamingTail) {
+                                    Modifier.inkBloom(content)
+                                } else {
+                                    Modifier
+                                },
+                            ),
+                    )
+                }
             }
         }
+    }
+    viewerImage?.let { image ->
+        ImageAttachmentDialog(
+            attachment = AttachmentEntity(
+                id = image.url,
+                messageId = "",
+                kind = AttachmentKind.IMAGE,
+                fileName = image.alt.ifBlank { "Markdown 图片" },
+                mimeType = "image/jpeg",
+                sizeBytes = 0,
+                localPath = image.url,
+                sendPath = image.url,
+                createdAt = 0,
+            ),
+            onDismiss = { viewerImage = null },
+        )
     }
 }
 
@@ -412,15 +452,7 @@ private fun MarkdownBlockView(
 
         is MdBlock.Code -> CodeBlockView(block, modifier)
 
-        is MdBlock.Image -> AsyncImage(
-            model = block.url,
-            contentDescription = block.alt.ifBlank { "图片" },
-            contentScale = ContentScale.FillWidth,
-            modifier = modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .background(colors.wash.copy(alpha = 0.55f)),
-        )
+        is MdBlock.Image -> MarkdownImageView(block, modifier)
 
         is MdBlock.Table -> TableView(block, onCitationClick, modifier)
 
@@ -428,6 +460,71 @@ private fun MarkdownBlockView(
             color = colors.rule,
             modifier = modifier.fillMaxWidth(),
         )
+    }
+}
+
+@Composable
+private fun MarkdownImageView(block: MdBlock.Image, modifier: Modifier = Modifier) {
+    val colors = PaperTheme.colors
+    val opener = LocalMarkdownImageOpener.current
+    val uriHandler = LocalUriHandler.current
+    val supported = isSafeWebUrl(block.url) || block.url.startsWith("data:image/")
+    var loading by remember(block.url) { mutableStateOf(true) }
+    var failed by remember(block.url) { mutableStateOf(false) }
+
+    if (!supported) {
+        Text(
+            text = block.alt.ifBlank { "不支持的图片地址" },
+            style = MaterialTheme.typography.bodySmall,
+            color = colors.inkTertiary,
+            modifier = modifier,
+        )
+        return
+    }
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 80.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(colors.wash.copy(alpha = 0.55f))
+            .clickable(enabled = !loading && !failed) { opener(block) },
+        contentAlignment = Alignment.Center,
+    ) {
+        AsyncImage(
+            model = block.url,
+            contentDescription = block.alt.ifBlank { "图片" },
+            contentScale = ContentScale.FillWidth,
+            onLoading = { loading = true },
+            onSuccess = {
+                loading = false
+                failed = false
+            },
+            onError = {
+                loading = false
+                failed = true
+            },
+            modifier = Modifier.fillMaxWidth(),
+        )
+        if (loading) {
+            Text(
+                text = "图片加载中…",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.inkTertiary,
+            )
+        }
+        if (failed) {
+            Text(
+                text = if (isSafeWebUrl(block.url)) "图片加载失败 · 打开链接" else "图片加载失败",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.accent,
+                modifier = Modifier
+                    .clickable(enabled = isSafeWebUrl(block.url)) {
+                        uriHandler.openUri(block.url)
+                    }
+                    .padding(16.dp),
+            )
+        }
     }
 }
 
@@ -598,19 +695,23 @@ private fun AnnotatedString.Builder.appendInlines(
                 append(inline.text)
             }
 
-            is MdInline.Link -> withLink(
-                LinkAnnotation.Url(
-                    url = inline.url,
-                    styles = TextLinkStyles(
-                        style = style.merge(
-                            SpanStyle(
-                                color = colors.accent,
-                                textDecoration = TextDecoration.Underline,
+            is MdInline.Link -> if (isSafeWebUrl(inline.url)) {
+                withLink(
+                    LinkAnnotation.Url(
+                        url = inline.url,
+                        styles = TextLinkStyles(
+                            style = style.merge(
+                                SpanStyle(
+                                    color = colors.accent,
+                                    textDecoration = TextDecoration.Underline,
+                                ),
                             ),
                         ),
                     ),
-                ),
-            ) {
+                ) {
+                    appendInlines(inline.children, style, colors, onCitationClick)
+                }
+            } else {
                 appendInlines(inline.children, style, colors, onCitationClick)
             }
 

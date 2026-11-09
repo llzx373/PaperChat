@@ -118,6 +118,55 @@ class AnthropicClientTest {
             .isEqualTo("Anthropic 服务暂时不可用，请稍后重试")
     }
 
+    @Test
+    fun eofWithoutMessageStopFails() = runBlocking {
+        server.enqueue(
+            sse("data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"partial\"}}"),
+        )
+
+        val events = collect("m")
+
+        assertThat(events.filterIsInstance<ChatStreamEvent.Delta>().single().text)
+            .isEqualTo("partial")
+        assertThat(events.filterIsInstance<ChatStreamEvent.Failed>().single().message)
+            .contains("连接中断")
+        assertThat(events.filterIsInstance<ChatStreamEvent.Completed>()).isEmpty()
+    }
+
+    @Test
+    fun nonStreamingResponseParsesContentAndOutputLimit() = runBlocking {
+        server.enqueue(
+            MockResponse.Builder()
+                .addHeader("Content-Type", "application/json")
+                .body(
+                    """{"stop_reason":"end_turn","content":[{"type":"thinking","thinking":"推理","signature":"sig"},{"type":"text","text":"完整答案"}]}""",
+                )
+                .build(),
+        )
+
+        val events = client.streamChat(
+            apiKey = "k",
+            baseUrl = "http://${server.hostName}:${server.port}",
+            model = "m",
+            messages = listOf(ChatApiMessage.Text("user", "hi")),
+            maxOutputTokens = 8192,
+            streaming = false,
+        ).toList()
+
+        assertThat(events.filterIsInstance<ChatStreamEvent.Delta>().single().text)
+            .isEqualTo("完整答案")
+        assertThat(events.filterIsInstance<ChatStreamEvent.Reasoning>().single().text)
+            .isEqualTo("推理")
+        assertThat(events.filterIsInstance<ChatStreamEvent.ReasoningItem>()).hasSize(1)
+        assertThat(events.filterIsInstance<ChatStreamEvent.Completed>().single().finishReason)
+            .isEqualTo("end_turn")
+        val request = server.takeRequest()
+        assertThat(request.headers["Accept"]).isEqualTo("application/json")
+        val body = request.body?.utf8().orEmpty()
+        assertThat(body).contains("\"stream\":false")
+        assertThat(body).contains("\"max_tokens\":8192")
+    }
+
     private suspend fun collect(model: String): List<ChatStreamEvent> =
         client.streamChat(
             apiKey = "k",

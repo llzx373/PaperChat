@@ -1,0 +1,329 @@
+package com.paperchat.feature.chat
+
+import android.content.Context
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.google.common.truth.Truth.assertThat
+import com.paperchat.data.ConversationRepository
+import com.paperchat.data.MessageStatus
+import com.paperchat.data.PaperChatDatabase
+import com.paperchat.data.ProviderRepository
+import com.paperchat.data.SearchMode
+import com.paperchat.data.StorageManager
+import com.paperchat.data.attachments.AttachmentProcessor
+import com.paperchat.data.attachments.AttachmentStore
+import com.paperchat.data.settings.SecretStore
+import com.paperchat.data.settings.SettingsStore
+import com.paperchat.network.ChatApiMessage
+import com.paperchat.network.ChatStreamEvent
+import com.paperchat.network.LlmClient
+import com.paperchat.network.LlmClientFactory
+import com.paperchat.network.NetworkStatus
+import com.paperchat.network.ToolDefinition
+import com.paperchat.network.search.SearchService
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+import org.junit.After
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.util.Collections
+
+@RunWith(AndroidJUnit4::class)
+class ChatViewModelTest {
+    private lateinit var context: Context
+    private lateinit var database: PaperChatDatabase
+    private lateinit var attachmentStore: AttachmentStore
+    private lateinit var providerRepository: ProviderRepository
+    private lateinit var repository: ConversationRepository
+    private lateinit var fakeClient: FakeLlmClient
+    private lateinit var viewModelStore: ViewModelStore
+    private lateinit var viewModel: ChatViewModel
+    private var online = true
+
+    @Before
+    fun setUp() {
+        context = ApplicationProvider.getApplicationContext()
+        context.getSharedPreferences("paperchat_settings", Context.MODE_PRIVATE)
+            .edit().clear().commit()
+        context.getSharedPreferences("paperchat_secrets", Context.MODE_PRIVATE)
+            .edit().clear().commit()
+        database = Room.inMemoryDatabaseBuilder(context, PaperChatDatabase::class.java).build()
+        attachmentStore = AttachmentStore(context)
+        attachmentStore.clearAll()
+        val secrets = SecretStore(context)
+        val settings = SettingsStore(context, secrets).apply {
+            searchPrivacyAcknowledged = true
+            searchDefaultMode = SearchMode.OFF
+        }
+        repository = ConversationRepository(database.chatDao(), database, attachmentStore)
+        providerRepository = ProviderRepository(
+            database.providerDao(),
+            database,
+            secrets,
+            settings,
+        )
+        fakeClient = FakeLlmClient()
+        online = true
+        viewModelStore = ViewModelStore()
+        val factory = object : ViewModelProvider.Factory {
+            override fun <T : ViewModel> create(modelClass: Class<T>): T {
+                @Suppress("UNCHECKED_CAST")
+                return ChatViewModel(
+                    repository = repository,
+                    providerRepository = providerRepository,
+                    settingsStore = settings,
+                    clientFactory = LlmClientFactory(fakeClient, fakeClient, fakeClient),
+                    searchService = SearchService(),
+                    storageManager = StorageManager(context),
+                    attachmentProcessor = AttachmentProcessor(context, attachmentStore),
+                    networkStatus = NetworkStatus { online },
+                ) as T
+            }
+        }
+        viewModel = ViewModelProvider(viewModelStore, factory)[ChatViewModel::class.java]
+        runBlocking { awaitState { it.ready && it.conversationId != null && it.activeModel != null } }
+    }
+
+    @After
+    fun tearDown() {
+        viewModelStore.clear()
+        database.close()
+        attachmentStore.clearAll()
+    }
+
+    @Test
+    fun clearAllCreatesUsableConversationWithoutStateRace() = runBlocking {
+        fakeClient.respond("first answer")
+        viewModel.updateInput("first")
+        viewModel.send()
+        awaitState { state ->
+            state.messages.lastOrNull()?.content == "first answer" && !state.isStreaming
+        }
+
+        viewModel.clearAllConversations()
+        awaitState {
+            it.conversationId != null && it.conversations.size == 1 && it.messages.isEmpty()
+        }
+
+        fakeClient.respond("after clear")
+        viewModel.updateInput("next")
+        viewModel.send()
+        awaitState { state ->
+            state.messages.lastOrNull()?.content == "after clear" && !state.isStreaming
+        }
+        assertThat(viewModel.state.value.conversationId).isNotNull()
+    }
+
+    @Test
+    fun switchingConversationStopsOldStreamAndAllowsNewSend() = runBlocking {
+        fakeClient.handler = {
+            flow {
+                emit(ChatStreamEvent.Delta("old"))
+                awaitCancellation()
+            }
+        }
+        viewModel.updateInput("first")
+        viewModel.send()
+        awaitState { it.streamingContent == "old" }
+
+        viewModel.newConversation()
+        awaitState { !it.isStreaming && it.messages.isEmpty() }
+        val newConversationId = viewModel.state.value.conversationId
+
+        fakeClient.respond("new answer")
+        viewModel.updateInput("second")
+        viewModel.send()
+        awaitState { state ->
+            state.conversationId == newConversationId &&
+                state.messages.lastOrNull()?.content == "new answer" &&
+                !state.isStreaming
+        }
+
+        val conversations = repository.observeConversations().first()
+        val oldMessages = conversations.firstOrNull { it.id != newConversationId }
+            ?.let { repository.getMessages(it.id) }
+            .orEmpty()
+        assertThat(oldMessages.lastOrNull()?.status).isEqualTo(MessageStatus.STOPPED)
+        assertThat(oldMessages.lastOrNull()?.content).isEqualTo("old")
+    }
+
+    @Test
+    fun failedPartialResponseCanContinueWithoutLosingReasoning() = runBlocking {
+        fakeClient.handler = {
+            flowOf(
+                ChatStreamEvent.Reasoning("before"),
+                ChatStreamEvent.Delta("partial"),
+                ChatStreamEvent.Failed("network"),
+            )
+        }
+        viewModel.updateInput("question")
+        viewModel.send()
+        awaitState { state ->
+            state.messages.lastOrNull()?.status == MessageStatus.FAILED && !state.isStreaming
+        }
+        val assistant = viewModel.state.value.messages.last()
+
+        fakeClient.respond(" continued")
+        viewModel.continueGeneration(assistant.id)
+        awaitState { state ->
+            state.messages.lastOrNull()?.status == MessageStatus.COMPLETED && !state.isStreaming
+        }
+
+        val continued = viewModel.state.value.messages.last()
+        assertThat(continued.content).isEqualTo("partial continued")
+        assertThat(continued.reasoning).isEqualTo("before")
+    }
+
+    @Test
+    fun streamingContentIsPersistedBeforeCompletion() = runBlocking {
+        fakeClient.handler = {
+            flow {
+                emit(ChatStreamEvent.Delta("checkpoint"))
+                delay(5_300)
+                emit(ChatStreamEvent.Delta(" done"))
+                emit(ChatStreamEvent.Completed("stop"))
+            }
+        }
+        viewModel.updateInput("question")
+        viewModel.send()
+        awaitState(8_000) { it.streamingContent == "checkpoint" }
+        val conversationId = viewModel.state.value.conversationId!!
+
+        withTimeout(8_000) {
+            while (repository.getMessages(conversationId).lastOrNull()?.content != "checkpoint") {
+                delay(20)
+            }
+        }
+        awaitState(8_000) { state ->
+            state.messages.lastOrNull()?.status == MessageStatus.COMPLETED && !state.isStreaming
+        }
+        assertThat(repository.getMessages(conversationId).last().content)
+            .isEqualTo("checkpoint done")
+    }
+
+    @Test
+    fun offlineSendPreservesInputAndDoesNotWriteMessage() = runBlocking {
+        online = false
+        viewModel.refreshNetworkStatus()
+        viewModel.updateInput("keep me")
+        viewModel.send()
+
+        assertThat(viewModel.state.value.input).isEqualTo("keep me")
+        assertThat(viewModel.state.value.error).contains("无网络")
+        assertThat(viewModel.state.value.messages).isEmpty()
+        assertThat(viewModel.state.value.isStreaming).isFalse()
+
+        online = true
+        fakeClient.respond("online")
+        viewModel.send()
+        awaitState { it.messages.lastOrNull()?.content == "online" }
+    }
+
+    @Test
+    fun modelOutputAndStreamingCapabilitiesReachClient() = runBlocking {
+        val model = viewModel.state.value.activeModel!!
+        providerRepository.updateModel(
+            model.copy(maxOutputTokens = 12_345, supportsStreaming = false),
+        )
+        awaitState { it.activeModel?.maxOutputTokens == 12_345 }
+        fakeClient.respond("answer")
+
+        viewModel.updateInput("question")
+        viewModel.send()
+        awaitState { it.messages.lastOrNull()?.content == "answer" && !it.isStreaming }
+
+        assertThat(fakeClient.requests.single().maxOutputTokens).isEqualTo(12_345)
+        assertThat(fakeClient.requests.single().streaming).isFalse()
+    }
+
+    @Test
+    fun overflowRetryDropsMoreThanTheMinimumInitialHistory() = runBlocking {
+        val model = viewModel.state.value.activeModel!!
+        providerRepository.updateModel(model.copy(contextWindow = 200, maxOutputTokens = 1))
+        awaitState { it.activeModel?.contextWindow == 200 }
+        val conversationId = viewModel.state.value.conversationId!!
+        repeat(3) { index ->
+            repository.addUserMessage(conversationId, "user-$index " + "long ".repeat(40))
+            val assistant = repository.addAssistantPlaceholder(conversationId)
+            repository.updateAssistant(
+                assistant.id,
+                "assistant-$index " + "answer ".repeat(40),
+                "",
+                MessageStatus.COMPLETED,
+            )
+        }
+        awaitState { it.messages.size == 6 }
+        fakeClient.handler = {
+            if (fakeClient.requests.size == 1) {
+                flowOf(ChatStreamEvent.Failed("context_length_exceeded"))
+            } else {
+                flowOf(ChatStreamEvent.Delta("ok"), ChatStreamEvent.Completed("stop"))
+            }
+        }
+
+        viewModel.updateInput("latest " + "question ".repeat(40))
+        viewModel.send()
+        awaitState { state ->
+            state.messages.lastOrNull()?.content == "ok" && !state.isStreaming
+        }
+
+        assertThat(fakeClient.requests).hasSize(2)
+        assertThat(fakeClient.requests[0].messageCount).isEqualTo(5)
+        assertThat(fakeClient.requests[1].messageCount).isEqualTo(2)
+        assertThat(viewModel.state.value.omittedMessages).isGreaterThan(0)
+    }
+
+    private suspend fun awaitState(
+        timeoutMs: Long = 5_000,
+        predicate: (ChatUiState) -> Boolean,
+    ) {
+        withContext(Dispatchers.Default) {
+            withTimeout(timeoutMs) {
+                while (!predicate(viewModel.state.value)) delay(20)
+            }
+        }
+    }
+
+    private class FakeLlmClient : LlmClient {
+        val requests = Collections.synchronizedList(mutableListOf<Request>())
+        var handler: () -> Flow<ChatStreamEvent> = { flowOf(ChatStreamEvent.Completed("stop")) }
+
+        fun respond(text: String) {
+            handler = {
+                flowOf(ChatStreamEvent.Delta(text), ChatStreamEvent.Completed("stop"))
+            }
+        }
+
+        override fun streamChat(
+            apiKey: String,
+            baseUrl: String,
+            model: String,
+            messages: List<ChatApiMessage>,
+            tools: List<ToolDefinition>,
+            maxOutputTokens: Int,
+            streaming: Boolean,
+        ): Flow<ChatStreamEvent> {
+            requests += Request(maxOutputTokens, streaming, messages.size)
+            return handler()
+        }
+    }
+
+    private data class Request(
+        val maxOutputTokens: Int,
+        val streaming: Boolean,
+        val messageCount: Int,
+    )
+}

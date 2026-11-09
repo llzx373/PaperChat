@@ -12,7 +12,7 @@ import org.junit.Test
 class DeepSeekSearchClientTest {
 
     private lateinit var server: MockWebServer
-    private val client = DeepSeekSearchClient(OkHttpClient())
+    private val client = DeepSeekSearchClient(OkHttpClient(), allowCleartext = true)
 
     @Before
     fun setUp() {
@@ -101,5 +101,20 @@ class DeepSeekSearchClientTest {
         )
 
         assertThat((outcome as SearchOutcome.Failed).message).isEqualTo("密钥无效，请检查服务商设置")
+    }
+
+    @Test
+    fun cleartextEndpointIsRejectedByDefault() = runBlocking {
+        val secureClient = DeepSeekSearchClient(OkHttpClient())
+        val outcome = secureClient.search(
+            apiKey = "secret",
+            baseUrl = "http://search.example.com",
+            query = "q",
+            originalQuestion = null,
+            count = 3,
+        )
+
+        assertThat((outcome as SearchOutcome.Failed).message).contains("HTTPS")
+        assertThat(server.requestCount).isEqualTo(0)
     }
 }

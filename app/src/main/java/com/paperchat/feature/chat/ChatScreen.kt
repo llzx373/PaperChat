@@ -171,7 +171,7 @@ fun ChatScreen(
                 ) { current ->
                 when (current) {
                     PaperPage.Onboarding -> OnboardingPage(
-                        hasModel = state.activeModel != null,
+                        hasModel = state.activeServiceReady,
                         onStart = {
                             viewModel.completeOnboarding()
                             page = PaperPage.Chat
@@ -539,11 +539,18 @@ private fun ChatPage(
                 item(key = "composer") {
                     Column {
                         AnimatedVisibility(
-                            visible = state.activeProvider == null || state.activeModel == null,
+                            visible = !state.activeServiceReady,
                             enter = fadeIn(tween(200, easing = PaperEase)),
                             exit = fadeOut(tween(160)),
                         ) {
-                            KeyPrompt(onClick = onOpenSettings)
+                            KeyPrompt(
+                                message = if (state.activeModel == null) {
+                                    "还没有可用模型 · 去设置"
+                                } else {
+                                    "请填写 API Key · 去设置"
+                                },
+                                onClick = onOpenSettings,
+                            )
                         }
 
                         state.error?.let { error ->
@@ -600,6 +607,8 @@ private fun ChatPage(
                             isStreaming = state.isStreaming,
                             hasHistory = messages.isNotEmpty(),
                             supportsVision = state.activeModel?.supportsVision == true,
+                            supportsTools = state.activeModel?.supportsTools == true,
+                            online = state.isOnline,
                             draftAttachments = state.draftAttachments,
                             attachmentsBusy = state.attachmentsBusy,
                             editing = state.editingMessageId != null,
@@ -607,6 +616,8 @@ private fun ChatPage(
                             searchProvider = state.settings.searchKind,
                             searchCount = state.settings.searchCount,
                             bochaConfigured = state.settings.bochaApiKey.isNotBlank(),
+                            deepSeekConfigured = state.settings.deepSeekSearchKey.isNotBlank() ||
+                                state.settings.deepSeekProviderKeyConfigured,
                             deepSeekSearchEnabled = state.settings.deepSeekSearchEnabled,
                             bochaSearchEnabled = state.settings.bochaSearchEnabled,
                             onToggleSearch = viewModel::toggleSearch,
@@ -726,6 +737,41 @@ private fun ChatPage(
         )
     }
 
+    if (state.databaseRecoveryRequired) {
+        if (state.databaseRecoveryComplete) {
+            AlertDialog(
+                onDismissRequest = {},
+                title = { Text("本地数据已重置") },
+                text = { Text("请重新打开应用。损坏的会话与附件已清除，其他设置保留。") },
+                confirmButton = {
+                    PaperTextButton(
+                        text = "退出应用",
+                        onClick = { kotlin.system.exitProcess(0) },
+                        color = colors.accent,
+                    )
+                },
+            )
+        } else {
+            AlertDialog(
+                onDismissRequest = {},
+                title = { Text("本地数据库无法读取") },
+                text = {
+                    Text(
+                        "应用无法恢复已损坏的会话数据库。你可以清除损坏的会话和附件后重新打开应用；此操作无法撤销。" +
+                            state.error?.let { "\n\n$it" }.orEmpty(),
+                    )
+                },
+                confirmButton = {
+                    PaperTextButton(
+                        text = "清除并重置",
+                        onClick = viewModel::recoverAfterDatabaseFailure,
+                        color = colors.danger,
+                    )
+                },
+            )
+        }
+    }
+
     viewerAttachment?.let { attachment ->
         AttachmentViewerDialog(
             attachment = attachment,
@@ -823,7 +869,7 @@ private fun EmptyChatHeader(onSuggestion: (String) -> Unit) {
 }
 
 @Composable
-private fun KeyPrompt(onClick: () -> Unit) {
+private fun KeyPrompt(message: String, onClick: () -> Unit) {
     val colors = PaperTheme.colors
     Row(
         modifier = Modifier
@@ -839,7 +885,7 @@ private fun KeyPrompt(onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            text = "还没有可用模型 · 去设置",
+            text = message,
             style = MaterialTheme.typography.bodySmall,
             color = colors.accent,
             modifier = Modifier.weight(1f),

@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
@@ -44,14 +45,16 @@ class DeepSeekResponsesClient(
         model: String,
         messages: List<ChatApiMessage>,
         tools: List<ToolDefinition>,
+        maxOutputTokens: Int,
+        streaming: Boolean,
     ): Flow<ChatStreamEvent> = callbackFlow {
         val endpoint = baseUrl.trim().trimEnd('/') + "/responses"
 
         val payload = buildJsonObject {
             put("model", model)
-            put("stream", true)
+            put("stream", streaming)
             put("temperature", 0.7)
-            put("max_output_tokens", 4096)
+            put("max_output_tokens", maxOutputTokens.coerceAtLeast(1))
             put("input", buildInput(messages))
             if (tools.isNotEmpty()) {
                 putJsonArray("tools") {
@@ -71,8 +74,8 @@ class DeepSeekResponsesClient(
             .url(endpoint)
             .header("Authorization", "Bearer $apiKey")
             .header("Content-Type", "application/json")
-            .header("Accept", "text/event-stream")
-            .header("User-Agent", "PaperChat/0.3 Android")
+            .header("Accept", if (streaming) "text/event-stream" else "application/json")
+            .header("User-Agent", "PaperChat/0.4 Android")
             .post(payload.toString().toRequestBody(JSON_MEDIA_TYPE))
             .build()
 
@@ -88,120 +91,158 @@ class DeepSeekResponsesClient(
                         return@launch
                     }
 
-                    val source = response.body.source()
                     val calls = linkedMapOf<String, ToolCall>()
                     var finishReason: String? = null
                     var completed = false
 
-                    while (isActive) {
-                        val line = source.readUtf8Line() ?: break
-                        if (line.isBlank() || !line.startsWith("data:")) continue
-                        val data = line.removePrefix("data:").trim()
-                        if (data == "[DONE]") break
-                        if (data.isEmpty()) continue
-
-                        val event = runCatching {
-                            json.parseToJsonElement(data).jsonObject
-                        }.getOrNull() ?: continue
-
-                        when (event["type"]?.jsonPrimitive?.contentOrNull) {
-                            "response.output_text.delta" -> {
-                                event["delta"]?.jsonPrimitive?.contentOrNull
-                                    ?.takeIf { it.isNotEmpty() }
-                                    ?.let { trySend(ChatStreamEvent.Delta(it)) }
+                    fun collectOutputItem(item: JsonObject) {
+                        when (item["type"]?.jsonPrimitive?.contentOrNull) {
+                            "reasoning" -> trySend(ChatStreamEvent.ReasoningItem(item))
+                            "function_call" -> {
+                                val callId = item["call_id"]?.jsonPrimitive?.contentOrNull
+                                val name = item["name"]?.jsonPrimitive?.contentOrNull
+                                if (!callId.isNullOrBlank() && !name.isNullOrBlank()) {
+                                    calls[callId] = ToolCall(
+                                        id = callId,
+                                        name = name,
+                                        arguments = item["arguments"]?.jsonPrimitive?.contentOrNull
+                                            ?: "{}",
+                                    )
+                                }
                             }
-
-                            "response.reasoning_text.delta" -> {
-                                event["delta"]?.jsonPrimitive?.contentOrNull
-                                    ?.takeIf { it.isNotEmpty() }
-                                    ?.let { trySend(ChatStreamEvent.Reasoning(it)) }
-                            }
-
-                            "response.output_item.done" -> {
-                                val item = runCatching { event["item"]?.jsonObject }.getOrNull()
-                                when (item?.get("type")?.jsonPrimitive?.contentOrNull) {
-                                    "reasoning" -> {
-                                        trySend(ChatStreamEvent.ReasoningItem(item))
-                                    }
-
-                                    "function_call" -> {
-                                        val callId = item["call_id"]?.jsonPrimitive?.contentOrNull
-                                        val name = item["name"]?.jsonPrimitive?.contentOrNull
-                                        if (!callId.isNullOrBlank() && !name.isNullOrBlank()) {
-                                            calls[callId] = ToolCall(
-                                                id = callId,
-                                                name = name,
-                                                arguments = item["arguments"]?.jsonPrimitive?.contentOrNull
-                                                    ?: "{}",
-                                            )
-                                        }
+                            "message" -> {
+                                item["content"]?.jsonArray?.forEach { part ->
+                                    val content = runCatching { part.jsonObject }.getOrNull()
+                                    if (content?.get("type")?.jsonPrimitive?.contentOrNull == "output_text") {
+                                        content["text"]?.jsonPrimitive?.contentOrNull
+                                            ?.takeIf { it.isNotEmpty() }
+                                            ?.let { trySend(ChatStreamEvent.Delta(it)) }
                                     }
                                 }
-                            }
-
-                            "response.completed" -> {
-                                val result = event["response"]?.jsonObject
-                                if (calls.isEmpty()) {
-                                    result?.get("output")?.jsonArray
-                                        ?.filterIsInstance<kotlinx.serialization.json.JsonObject>()
-                                        ?.forEach { item ->
-                                            if (item["type"]?.jsonPrimitive?.contentOrNull == "function_call") {
-                                                val callId = item["call_id"]?.jsonPrimitive?.contentOrNull
-                                                val name = item["name"]?.jsonPrimitive?.contentOrNull
-                                                if (!callId.isNullOrBlank() && !name.isNullOrBlank()) {
-                                                    calls[callId] = ToolCall(
-                                                        id = callId,
-                                                        name = name,
-                                                        arguments = item["arguments"]?.jsonPrimitive
-                                                            ?.contentOrNull ?: "{}",
-                                                    )
-                                                }
-                                            }
-                                        }
-                                }
-                                finishReason = result?.get("status")?.jsonPrimitive?.contentOrNull
-                                if (calls.isNotEmpty()) {
-                                    trySend(ChatStreamEvent.ToolCallsReady(calls.values.toList()))
-                                }
-                                trySend(ChatStreamEvent.Completed(finishReason))
-                                completed = true
-                                close()
-                                return@launch
-                            }
-
-                            "response.failed", "response.incomplete" -> {
-                                val result = event["response"]?.jsonObject
-                                val message = result
-                                    ?.get("error")
-                                    ?.jsonObject
-                                    ?.get("message")
-                                    ?.jsonPrimitive
-                                    ?.contentOrNull
-                                    ?: "响应未完成"
-                                trySend(ChatStreamEvent.Failed(message))
-                                close()
-                                return@launch
-                            }
-
-                            "error" -> {
-                                val message = event["message"]?.jsonPrimitive?.contentOrNull
-                                    ?: event["error"]?.jsonObject
-                                        ?.get("message")
-                                        ?.jsonPrimitive
-                                        ?.contentOrNull
-                                    ?: "请求失败"
-                                trySend(ChatStreamEvent.Failed(message))
-                                close()
-                                return@launch
                             }
                         }
                     }
 
-                    if (!completed && isActive) {
-                        if (calls.isNotEmpty()) {
-                            trySend(ChatStreamEvent.ToolCallsReady(calls.values.toList()))
+                    if (!streaming) {
+                        val result = runCatching {
+                            json.parseToJsonElement(response.body.string()).jsonObject
+                        }.getOrNull()
+                        if (result == null) {
+                            trySend(ChatStreamEvent.Failed("响应解析失败"))
+                            close()
+                            return@launch
                         }
-                        trySend(ChatStreamEvent.Completed(finishReason))
+                        val status = result["status"]?.jsonPrimitive?.contentOrNull
+                        if (status == "failed" || status == "incomplete") {
+                            val message = result["error"]?.jsonObject
+                                ?.get("message")?.jsonPrimitive?.contentOrNull
+                                ?: "响应未完成"
+                            trySend(ChatStreamEvent.Failed(message))
+                            close()
+                            return@launch
+                        }
+                        result["output"]?.jsonArray?.forEach { item ->
+                            runCatching { item.jsonObject }.getOrNull()?.let(::collectOutputItem)
+                        }
+                        completed = status == "completed"
+                        finishReason = status
+                    } else {
+                        val source = response.body.source()
+                        while (isActive) {
+                            val line = source.readUtf8Line() ?: break
+                            if (line.isBlank() || !line.startsWith("data:")) continue
+                            val data = line.removePrefix("data:").trim()
+                            if (data == "[DONE]") break
+                            if (data.isEmpty()) continue
+
+                            val event = runCatching {
+                                json.parseToJsonElement(data).jsonObject
+                            }.getOrNull() ?: continue
+
+                            when (event["type"]?.jsonPrimitive?.contentOrNull) {
+                                "response.output_text.delta" -> {
+                                    event["delta"]?.jsonPrimitive?.contentOrNull
+                                        ?.takeIf { it.isNotEmpty() }
+                                        ?.let { trySend(ChatStreamEvent.Delta(it)) }
+                                }
+
+                                "response.reasoning_text.delta" -> {
+                                    event["delta"]?.jsonPrimitive?.contentOrNull
+                                        ?.takeIf { it.isNotEmpty() }
+                                        ?.let { trySend(ChatStreamEvent.Reasoning(it)) }
+                                }
+
+                                "response.output_item.done" -> {
+                                    runCatching { event["item"]?.jsonObject }.getOrNull()
+                                        ?.takeIf {
+                                            it["type"]?.jsonPrimitive?.contentOrNull != "message"
+                                        }
+                                        ?.let(::collectOutputItem)
+                                }
+
+                                "response.completed" -> {
+                                    val result = event["response"]?.jsonObject
+                                    if (calls.isEmpty()) {
+                                        result?.get("output")?.jsonArray?.forEach { item ->
+                                            runCatching { item.jsonObject }.getOrNull()
+                                                ?.takeIf {
+                                                    it["type"]?.jsonPrimitive?.contentOrNull == "function_call"
+                                                }
+                                                ?.let(::collectOutputItem)
+                                        }
+                                    }
+                                    finishReason = result?.get("status")?.jsonPrimitive?.contentOrNull
+                                    completed = finishReason == "completed"
+                                    if (completed) {
+                                        if (calls.isNotEmpty()) {
+                                            trySend(ChatStreamEvent.ToolCallsReady(calls.values.toList()))
+                                        }
+                                        trySend(ChatStreamEvent.Completed(finishReason))
+                                    } else {
+                                        trySend(ChatStreamEvent.Failed("响应未完成"))
+                                    }
+                                    close()
+                                    return@launch
+                                }
+
+                                "response.failed", "response.incomplete" -> {
+                                    val result = event["response"]?.jsonObject
+                                    val message = result
+                                        ?.get("error")
+                                        ?.jsonObject
+                                        ?.get("message")
+                                        ?.jsonPrimitive
+                                        ?.contentOrNull
+                                        ?: "响应未完成"
+                                    trySend(ChatStreamEvent.Failed(message))
+                                    close()
+                                    return@launch
+                                }
+
+                                "error" -> {
+                                    val message = event["message"]?.jsonPrimitive?.contentOrNull
+                                        ?: event["error"]?.jsonObject
+                                            ?.get("message")
+                                            ?.jsonPrimitive
+                                            ?.contentOrNull
+                                        ?: "请求失败"
+                                    trySend(ChatStreamEvent.Failed(message))
+                                    close()
+                                    return@launch
+                                }
+                            }
+                        }
+                    }
+
+                    if (isActive) {
+                        if (completed) {
+                            if (calls.isNotEmpty()) {
+                                trySend(ChatStreamEvent.ToolCallsReady(calls.values.toList()))
+                            }
+                            trySend(ChatStreamEvent.Completed(finishReason))
+                        } else {
+                            trySend(ChatStreamEvent.Failed("连接中断，已保留收到的内容"))
+                        }
                     }
                     close()
                 }

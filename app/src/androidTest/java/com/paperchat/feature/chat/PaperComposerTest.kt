@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -30,6 +31,8 @@ class PaperComposerTest {
         onSend: () -> Unit = {},
         onStop: () -> Unit = {},
         onPickImages: () -> Unit = {},
+        supportsTools: Boolean = true,
+        online: Boolean = true,
     ) {
         compose.setContent {
             PaperChatTheme(motionScale = 0f) {
@@ -41,6 +44,8 @@ class PaperComposerTest {
                         isStreaming = isStreaming,
                         hasHistory = true,
                         supportsVision = true,
+                        supportsTools = supportsTools,
+                        online = online,
                         draftAttachments = emptyList(),
                         attachmentsBusy = false,
                         editing = false,
@@ -104,5 +109,20 @@ class PaperComposerTest {
         compose.onNodeWithText("从相册选择").performClick()
 
         assertThat(picked).isTrue()
+    }
+
+    @Test
+    fun searchIsHiddenWhenModelDoesNotSupportTools() {
+        setComposer(supportsTools = false)
+
+        compose.onNodeWithContentDescription("搜索已关闭").assertDoesNotExist()
+    }
+
+    @Test
+    fun offlineStateDisablesSendAndExplainsWhy() {
+        setComposer(value = "离线草稿", online = false)
+
+        compose.onNodeWithContentDescription("发送").assertIsNotEnabled()
+        compose.onNodeWithText("当前无网络，可阅读历史消息").assertExists()
     }
 }

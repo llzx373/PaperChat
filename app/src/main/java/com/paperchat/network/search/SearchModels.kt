@@ -17,8 +17,9 @@ object SearchProviderPolicy {
         deepSeekEnabled: Boolean,
         bochaEnabled: Boolean,
         bochaKeyConfigured: Boolean,
+        deepSeekKeyConfigured: Boolean = true,
     ): Boolean = when (kind) {
-        SearchKind.DEEPSEEK -> deepSeekEnabled
+        SearchKind.DEEPSEEK -> deepSeekEnabled && deepSeekKeyConfigured
         SearchKind.BOCHA -> bochaEnabled && bochaKeyConfigured
     }
 
@@ -27,12 +28,26 @@ object SearchProviderPolicy {
         deepSeekEnabled: Boolean,
         bochaEnabled: Boolean,
         bochaKeyConfigured: Boolean,
+        deepSeekKeyConfigured: Boolean = true,
     ): SearchKind? {
-        if (isAvailable(selected, deepSeekEnabled, bochaEnabled, bochaKeyConfigured)) {
+        if (isAvailable(
+                selected,
+                deepSeekEnabled,
+                bochaEnabled,
+                bochaKeyConfigured,
+                deepSeekKeyConfigured,
+            )
+        ) {
             return selected
         }
         return SearchKind.entries.firstOrNull {
-            isAvailable(it, deepSeekEnabled, bochaEnabled, bochaKeyConfigured)
+            isAvailable(
+                it,
+                deepSeekEnabled,
+                bochaEnabled,
+                bochaKeyConfigured,
+                deepSeekKeyConfigured,
+            )
         }
     }
 }

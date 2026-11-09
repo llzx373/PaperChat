@@ -17,6 +17,7 @@ import java.io.IOException
 
 class DeepSeekSearchClient(
     private val client: OkHttpClient = searchClient(),
+    private val allowCleartext: Boolean = false,
 ) {
     private val json = Json {
         ignoreUnknownKeys = true
@@ -30,6 +31,8 @@ class DeepSeekSearchClient(
         originalQuestion: String?,
         count: Int,
     ): SearchOutcome = withContext(Dispatchers.IO) {
+        com.paperchat.network.NetworkSecurity.validateEndpoint(baseUrl, allowCleartext = allowCleartext)
+            ?.let { return@withContext SearchOutcome.Failed(it) }
         if (apiKey.isBlank()) return@withContext SearchOutcome.Failed("DeepSeek API Key 未配置")
 
         val payload = buildJsonObject {
@@ -81,6 +84,8 @@ class DeepSeekSearchClient(
             }
         } catch (error: IOException) {
             SearchOutcome.Failed(error.message ?: "搜索网络连接失败")
+        } catch (cancel: kotlinx.coroutines.CancellationException) {
+            throw cancel
         } catch (error: Exception) {
             SearchOutcome.Failed(error.message ?: "搜索请求失败")
         }
@@ -114,6 +119,8 @@ class DeepSeekSearchClient(
                 root?.get("content")?.jsonPrimitive?.contentOrNull
                     ?.takeIf { it.isNotBlank() }
             }
+        } catch (cancel: kotlinx.coroutines.CancellationException) {
+            throw cancel
         } catch (error: Exception) {
             null
         }

@@ -18,19 +18,18 @@ class SecretStore(context: Context) {
     }
 
     fun put(id: String, value: String) {
-        runCatching {
-            val cipher = Cipher.getInstance("AES/GCM/NoPadding")
-            cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey())
-            val iv = cipher.iv
-            val encrypted = cipher.doFinal(value.toByteArray(Charsets.UTF_8))
-            val blob = ByteArray(1 + iv.size + encrypted.size)
-            blob[0] = iv.size.toByte()
-            iv.copyInto(blob, destinationOffset = 1)
-            encrypted.copyInto(blob, destinationOffset = 1 + iv.size)
-            prefs.edit()
-                .putString(id, Base64.encodeToString(blob, Base64.NO_WRAP))
-                .apply()
-        }
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey())
+        val iv = cipher.iv
+        val encrypted = cipher.doFinal(value.toByteArray(Charsets.UTF_8))
+        val blob = ByteArray(1 + iv.size + encrypted.size)
+        blob[0] = iv.size.toByte()
+        iv.copyInto(blob, destinationOffset = 1)
+        encrypted.copyInto(blob, destinationOffset = 1 + iv.size)
+        val saved = prefs.edit()
+            .putString(id, Base64.encodeToString(blob, Base64.NO_WRAP))
+            .commit()
+        check(saved) { "密钥保存失败，请检查系统密钥库与存储状态" }
     }
 
     fun get(id: String): String? {
@@ -49,7 +48,7 @@ class SecretStore(context: Context) {
     }
 
     fun remove(id: String) {
-        prefs.edit().remove(id).apply()
+        check(prefs.edit().remove(id).commit()) { "密钥删除失败，请重试" }
     }
 
     private fun getOrCreateKey(): SecretKey {

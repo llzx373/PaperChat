@@ -17,6 +17,7 @@ import java.io.IOException
 
 class BochaSearchClient(
     private val client: OkHttpClient = searchClient(),
+    private val allowCleartext: Boolean = false,
 ) {
     private val json = Json {
         ignoreUnknownKeys = true
@@ -30,6 +31,8 @@ class BochaSearchClient(
         count: Int,
         freshness: String = "noLimit",
     ): SearchOutcome = withContext(Dispatchers.IO) {
+        com.paperchat.network.NetworkSecurity.validateEndpoint(baseUrl, allowCleartext = allowCleartext)
+            ?.let { return@withContext SearchOutcome.Failed(it) }
         if (apiKey.isBlank()) return@withContext SearchOutcome.Failed("Bocha API Key 未配置")
 
         val payload = buildJsonObject {
@@ -87,6 +90,8 @@ class BochaSearchClient(
             }
         } catch (error: IOException) {
             SearchOutcome.Failed(error.message ?: "搜索网络连接失败")
+        } catch (cancel: kotlinx.coroutines.CancellationException) {
+            throw cancel
         } catch (error: Exception) {
             SearchOutcome.Failed(error.message ?: "搜索请求失败")
         }

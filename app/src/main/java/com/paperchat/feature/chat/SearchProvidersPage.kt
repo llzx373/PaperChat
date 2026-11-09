@@ -34,6 +34,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.paperchat.data.SearchMode
 import com.paperchat.data.settings.SettingsStore
+import com.paperchat.network.NetworkSecurity
 import com.paperchat.network.search.SearchKind
 import com.paperchat.ui.component.PaperChoiceChip
 import com.paperchat.ui.component.PaperFieldLabel
@@ -55,6 +56,7 @@ fun SearchProvidersPage(
     var draft by remember(initial) { mutableStateOf(initial) }
     var revealDeepSeekKey by remember { mutableStateOf(false) }
     var revealBochaKey by remember { mutableStateOf(false) }
+    var validationError by remember { mutableStateOf<String?>(null) }
 
     Column(
         modifier = Modifier
@@ -72,7 +74,19 @@ fun SearchProvidersPage(
             end = {
                 PaperTextButton(
                     text = "保存",
-                    onClick = { onSave(draft) },
+                    onClick = {
+                        val deepSeekError = draft.deepSeekSearchBaseUrl
+                            .takeIf { it.isNotBlank() }
+                            ?.let {
+                                NetworkSecurity.validateEndpoint(it, allowCleartext = false)
+                            }
+                        val bochaError = NetworkSecurity.validateEndpoint(
+                            draft.bochaBaseUrl.ifBlank { SettingsStore.DEFAULT_BOCHA_BASE_URL },
+                            allowCleartext = false,
+                        )
+                        validationError = deepSeekError ?: bochaError
+                        if (validationError == null) onSave(draft)
+                    },
                     color = colors.accent,
                 )
             },
@@ -88,6 +102,14 @@ fun SearchProvidersPage(
                 .padding(top = 10.dp, bottom = 30.dp),
         ) {
             PaperSectionTitle("搜索提供商")
+            validationError?.let {
+                Text(
+                    text = it,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.danger,
+                    modifier = Modifier.padding(bottom = 10.dp),
+                )
+            }
 
             Text(
                 text = "只支持内置的 DeepSeek 与 Bocha。端点或 Key 留空时，使用对应的默认配置；不能新增或删除搜索提供商。",
@@ -212,13 +234,13 @@ fun SearchProvidersPage(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 PaperChoiceChip(
-                    label = if (draft.deepSeekSearchEnabled) {
-                        "DeepSeek"
-                    } else {
-                        "DeepSeek · 已禁用"
+                    label = when {
+                        !draft.deepSeekSearchEnabled -> "DeepSeek · 已禁用"
+                        !draft.isSearchProviderAvailable(SearchKind.DEEPSEEK) -> "DeepSeek · 未配置"
+                        else -> "DeepSeek"
                     },
                     selected = draft.searchKind == SearchKind.DEEPSEEK,
-                    enabled = draft.deepSeekSearchEnabled,
+                    enabled = draft.isSearchProviderAvailable(SearchKind.DEEPSEEK),
                     onClick = { draft = draft.copy(searchProvider = SearchKind.DEEPSEEK.id) },
                 )
                 PaperChoiceChip(

@@ -57,5 +57,7 @@ interface LlmClient {
         model: String,
         messages: List<ChatApiMessage>,
         tools: List<ToolDefinition> = emptyList(),
+        maxOutputTokens: Int = 4096,
+        streaming: Boolean = true,
     ): Flow<ChatStreamEvent>
 }

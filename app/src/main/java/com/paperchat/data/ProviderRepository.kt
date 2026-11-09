@@ -175,12 +175,22 @@ class ProviderRepository(
         provider: ProviderEntity,
         apiKey: String? = null,
     ): String? {
+        val cleanName = provider.name.trim()
+        if (cleanName.isBlank()) return "请填写供应商名称"
+        val duplicate = dao.getProviderByName(cleanName)
+        if (duplicate != null && duplicate.id != provider.id) return "已存在同名供应商"
+        if (
+            provider.isLocked &&
+            ProviderProtocol.fromId(provider.protocol) != ProviderProtocol.OPENAI_RESPONSES
+        ) {
+            return "DeepSeek 固定使用 Responses API"
+        }
         val cleanBase = normalizeBaseUrl(provider.baseUrl)
         NetworkSecurity.validateEndpoint(cleanBase, provider.allowCleartext)
             ?.let { return it }
         dao.updateProvider(
             provider.copy(
-                name = provider.name.trim(),
+                name = cleanName,
                 baseUrl = cleanBase,
                 updatedAt = System.currentTimeMillis(),
             ),
@@ -414,12 +424,11 @@ class ProviderRepository(
 
     suspend fun setModelDefault(providerId: String, modelId: String) {
         val model = dao.getModel(modelId) ?: return
+        if (model.providerId != providerId || !model.available || model.hidden) return
         dao.setDefaultModel(providerId, modelId)
         dao.updateModel(
             model.copy(
                 enabled = true,
-                hidden = false,
-                available = true,
                 updatedAt = System.currentTimeMillis(),
             ),
         )

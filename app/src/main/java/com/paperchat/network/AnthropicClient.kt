@@ -46,6 +46,8 @@ class AnthropicClient(
         model: String,
         messages: List<ChatApiMessage>,
         tools: List<ToolDefinition>,
+        maxOutputTokens: Int,
+        streaming: Boolean,
     ): Flow<ChatStreamEvent> = callbackFlow {
         val base = baseUrl.trim().trimEnd('/')
         val endpoint = if (base.endsWith("/v1")) "$base/messages" else "$base/v1/messages"
@@ -57,8 +59,8 @@ class AnthropicClient(
 
         val payload = buildJsonObject {
             put("model", model)
-            put("max_tokens", 4096)
-            put("stream", true)
+            put("max_tokens", maxOutputTokens.coerceAtLeast(1))
+            put("stream", streaming)
             if (system.isNotBlank()) put("system", system)
             put("messages", buildMessages(messages))
             if (tools.isNotEmpty()) {
@@ -71,8 +73,8 @@ class AnthropicClient(
             .header("x-api-key", apiKey)
             .header("anthropic-version", "2023-06-01")
             .header("Content-Type", "application/json")
-            .header("Accept", "text/event-stream")
-            .header("User-Agent", "PaperChat/0.3 Android")
+            .header("Accept", if (streaming) "text/event-stream" else "application/json")
+            .header("User-Agent", "PaperChat/0.4 Android")
             .post(payload.toString().toRequestBody(JSON_MEDIA_TYPE))
             .build()
 
@@ -87,55 +89,84 @@ class AnthropicClient(
                         return@launch
                     }
 
-                    val source = response.body.source()
                     val toolBlocks = linkedMapOf<Int, PendingToolUse>()
                     val thinkingBlocks = linkedMapOf<Int, PendingThinking>()
                     var stopReason: String? = null
                     var finished = false
 
-                    while (isActive) {
-                        val line = source.readUtf8Line() ?: break
-                        if (line.isBlank() || !line.startsWith("data:")) continue
-                        val data = line.removePrefix("data:").trim()
-                        if (data.isEmpty() || data == "[DONE]") continue
+                    if (!streaming) {
+                        val root = runCatching {
+                            json.parseToJsonElement(response.body.string()).jsonObject
+                        }.getOrNull()
+                        if (root == null) {
+                            trySend(ChatStreamEvent.Failed("响应解析失败"))
+                            close()
+                            return@launch
+                        }
+                        root["content"]?.jsonArray?.forEachIndexed { index, element ->
+                            val block = runCatching { element.jsonObject }.getOrNull()
+                                ?: return@forEachIndexed
+                            when (block["type"]?.jsonPrimitive?.contentOrNull) {
+                                "text" -> block["text"]?.jsonPrimitive?.contentOrNull
+                                    ?.takeIf { it.isNotEmpty() }
+                                    ?.let { trySend(ChatStreamEvent.Delta(it)) }
+                                "thinking" -> {
+                                    val thinking = PendingThinking(
+                                        text = block["thinking"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                                        signature = block["signature"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                                    )
+                                    if (thinking.text.isNotEmpty()) {
+                                        trySend(ChatStreamEvent.Reasoning(thinking.text.toString()))
+                                    }
+                                    emitThinking(thinking)
+                                }
+                                "tool_use" -> toolBlocks[index] = PendingToolUse(
+                                    id = block["id"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                                    name = block["name"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                                    arguments = StringBuilder(
+                                        block["input"]?.jsonObject?.toString().orEmpty(),
+                                    ),
+                                )
+                            }
+                        }
+                        stopReason = root["stop_reason"]?.jsonPrimitive?.contentOrNull
+                        finished = !stopReason.isNullOrBlank()
+                    } else {
+                        val source = response.body.source()
+                        while (isActive) {
+                            val line = source.readUtf8Line() ?: break
+                            if (line.isBlank() || !line.startsWith("data:")) continue
+                            val data = line.removePrefix("data:").trim()
+                            if (data.isEmpty() || data == "[DONE]") continue
 
-                        val event = runCatching {
-                            json.parseToJsonElement(data).jsonObject
-                        }.getOrNull() ?: continue
+                            val event = runCatching {
+                                json.parseToJsonElement(data).jsonObject
+                            }.getOrNull() ?: continue
 
-                        when (event["type"]?.jsonPrimitive?.contentOrNull) {
-                            "content_block_start" -> {
-                                val index = event["index"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 0
-                                val block = event["content_block"]?.jsonObject
-                                when (block?.get("type")?.jsonPrimitive?.contentOrNull) {
-                                    "tool_use" -> {
-                                        toolBlocks[index] = PendingToolUse(
+                            when (event["type"]?.jsonPrimitive?.contentOrNull) {
+                                "content_block_start" -> {
+                                    val index = event["index"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 0
+                                    val block = event["content_block"]?.jsonObject
+                                    when (block?.get("type")?.jsonPrimitive?.contentOrNull) {
+                                        "tool_use" -> toolBlocks[index] = PendingToolUse(
                                             id = block["id"]?.jsonPrimitive?.contentOrNull.orEmpty(),
                                             name = block["name"]?.jsonPrimitive?.contentOrNull.orEmpty(),
                                         )
-                                    }
-
-                                    "thinking" -> {
-                                        thinkingBlocks[index] = PendingThinking(
+                                        "thinking" -> thinkingBlocks[index] = PendingThinking(
                                             text = block["thinking"]?.jsonPrimitive?.contentOrNull.orEmpty(),
                                             signature = block["signature"]?.jsonPrimitive?.contentOrNull.orEmpty(),
                                         )
                                     }
                                 }
-                            }
 
-                            "content_block_delta" -> {
-                                val index = event["index"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 0
-                                val delta = event["delta"]?.jsonObject
-                                when (delta?.get("type")?.jsonPrimitive?.contentOrNull) {
-                                    "text_delta" -> {
-                                        delta["text"]?.jsonPrimitive?.contentOrNull
+                                "content_block_delta" -> {
+                                    val index = event["index"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 0
+                                    val delta = event["delta"]?.jsonObject
+                                    when (delta?.get("type")?.jsonPrimitive?.contentOrNull) {
+                                        "text_delta" -> delta["text"]?.jsonPrimitive?.contentOrNull
                                             ?.takeIf { it.isNotEmpty() }
                                             ?.let { trySend(ChatStreamEvent.Delta(it)) }
-                                    }
-
-                                    "thinking_delta" -> {
-                                        delta["thinking"]?.jsonPrimitive?.contentOrNull
+                                        "thinking_delta" -> delta["thinking"]?.jsonPrimitive?.contentOrNull
                                             ?.let { text ->
                                                 thinkingBlocks.getOrPut(index) { PendingThinking() }
                                                     .text.append(text)
@@ -143,63 +174,57 @@ class AnthropicClient(
                                                     trySend(ChatStreamEvent.Reasoning(text))
                                                 }
                                             }
-                                    }
-
-                                    "signature_delta" -> {
-                                        delta["signature"]?.jsonPrimitive?.contentOrNull
+                                        "signature_delta" -> delta["signature"]?.jsonPrimitive?.contentOrNull
                                             ?.let { signature ->
                                                 thinkingBlocks.getOrPut(index) { PendingThinking() }
                                                     .signature = signature
                                             }
-                                    }
-
-                                    "input_json_delta" -> {
-                                        delta["partial_json"]?.jsonPrimitive?.contentOrNull
-                                            ?.let { toolBlocks.getOrPut(index) { PendingToolUse() }.arguments.append(it) }
+                                        "input_json_delta" -> delta["partial_json"]?.jsonPrimitive?.contentOrNull
+                                            ?.let {
+                                                toolBlocks.getOrPut(index) { PendingToolUse() }
+                                                    .arguments.append(it)
+                                            }
                                     }
                                 }
-                            }
 
-                            "content_block_stop" -> {
-                                val index = event["index"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 0
-                                thinkingBlocks.remove(index)?.let { thinking ->
-                                    emitThinking(thinking)
+                                "content_block_stop" -> {
+                                    val index = event["index"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 0
+                                    thinkingBlocks.remove(index)?.let { thinking -> emitThinking(thinking) }
                                 }
-                            }
 
-                            "message_delta" -> {
-                                event["delta"]?.jsonObject
+                                "message_delta" -> event["delta"]?.jsonObject
                                     ?.get("stop_reason")
                                     ?.jsonPrimitive
                                     ?.contentOrNull
                                     ?.let { stopReason = it }
-                            }
 
-                            "message_stop" -> {
-                                thinkingBlocks.values.forEach { emitThinking(it) }
-                                thinkingBlocks.clear()
-                                emitToolCalls(toolBlocks)
-                                trySend(ChatStreamEvent.Completed(stopReason))
-                                finished = true
-                                close()
-                                return@launch
-                            }
+                                "message_stop" -> {
+                                    thinkingBlocks.values.forEach { emitThinking(it) }
+                                    thinkingBlocks.clear()
+                                    emitToolCalls(toolBlocks)
+                                    trySend(ChatStreamEvent.Completed(stopReason))
+                                    finished = true
+                                    close()
+                                    return@launch
+                                }
 
-                            "error" -> {
-                                val message = event["error"]?.jsonObject
-                                    ?.get("message")?.jsonPrimitive?.contentOrNull
-                                    ?: "请求失败"
-                                trySend(ChatStreamEvent.Failed(message))
-                                close()
-                                return@launch
+                                "error" -> {
+                                    val message = event["error"]?.jsonObject
+                                        ?.get("message")?.jsonPrimitive?.contentOrNull
+                                        ?: "请求失败"
+                                    trySend(ChatStreamEvent.Failed(message))
+                                    close()
+                                    return@launch
+                                }
                             }
                         }
                     }
 
-                    if (!finished && isActive) {
-                        thinkingBlocks.values.forEach { emitThinking(it) }
+                    if (finished) {
                         emitToolCalls(toolBlocks)
                         trySend(ChatStreamEvent.Completed(stopReason))
+                    } else if (isActive) {
+                        trySend(ChatStreamEvent.Failed("连接中断，已保留收到的内容"))
                     }
                     close()
                 }

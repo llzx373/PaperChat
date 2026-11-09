@@ -93,4 +93,23 @@ class MarkdownParserTest {
         assertThat(code.language).isEqualTo("kotlin")
         assertThat(code.code).contains("val partial = \"stream\"")
     }
+
+    @Test
+    fun parsesGfmStrikethrough() {
+        val blocks = MarkdownParser.parse("保留 ~~删除~~ 内容")
+        val inlines = (blocks.single() as MdBlock.Paragraph).inlines
+        val strike = inlines.filterIsInstance<MdInline.Styled>().single { it.strike }
+
+        assertThat(strike.children).containsExactly(MdInline.Text("删除"))
+    }
+
+    @Test
+    fun onlyHttpAndHttpsUrlsAreAllowed() {
+        assertThat(isSafeWebUrl("https://example.com")).isTrue()
+        assertThat(isSafeWebUrl("HTTP://example.com")).isTrue()
+        assertThat(isSafeWebUrl("intent://example.com")).isFalse()
+        assertThat(isSafeWebUrl("file:///data/local/tmp/a")).isFalse()
+        assertThat(isSafeWebUrl("content://provider/a")).isFalse()
+        assertThat(isSafeWebUrl("/relative")).isFalse()
+    }
 }

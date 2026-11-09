@@ -22,6 +22,7 @@ class ConnectionTester(
         model: String,
         allowCleartext: Boolean = false,
         allowInsecureTls: Boolean = false,
+        streaming: Boolean = true,
     ): ConnectionTestResult = withContext(Dispatchers.IO) {
         if (model.isBlank()) {
             return@withContext ConnectionTestResult(false, 0, "请先添加并启用一个模型")
@@ -46,6 +47,7 @@ class ConnectionTester(
                     baseUrl = baseUrl,
                     model = model,
                     messages = listOf(ChatApiMessage.Text("user", "只回复 ok")),
+                    streaming = streaming,
                 ).collect { event ->
                     when (event) {
                         is ChatStreamEvent.Delta -> {
@@ -71,6 +73,8 @@ class ConnectionTester(
             }
         } catch (timeout: TimeoutCancellationException) {
             failure = "连接超时"
+        } catch (cancel: kotlinx.coroutines.CancellationException) {
+            throw cancel
         } catch (error: Exception) {
             failure = NetworkErrors.readable(error)
         }

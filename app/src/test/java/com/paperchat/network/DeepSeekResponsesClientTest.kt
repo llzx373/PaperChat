@@ -111,6 +111,69 @@ class DeepSeekResponsesClientTest {
             .isEqualTo("请求过于频繁，请稍后再试")
     }
 
+    @Test
+    fun eofWithoutCompletedResponseFails() = runBlocking {
+        server.enqueue(sse("data: {\"type\":\"response.output_text.delta\",\"delta\":\"partial\"}"))
+
+        val events = collect("m")
+
+        assertThat(events.filterIsInstance<ChatStreamEvent.Delta>().single().text)
+            .isEqualTo("partial")
+        assertThat(events.filterIsInstance<ChatStreamEvent.Failed>().single().message)
+            .contains("连接中断")
+        assertThat(events.filterIsInstance<ChatStreamEvent.Completed>()).isEmpty()
+    }
+
+    @Test
+    fun nonStreamingResponseParsesOutputAndOutputLimit() = runBlocking {
+        server.enqueue(
+            MockResponse.Builder()
+                .addHeader("Content-Type", "application/json")
+                .body(
+                    """{"status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"完整答案"}]}]}""",
+                )
+                .build(),
+        )
+
+        val events = client.streamChat(
+            apiKey = "k",
+            baseUrl = server.url("/").toString(),
+            model = "m",
+            messages = listOf(ChatApiMessage.Text("user", "hi")),
+            maxOutputTokens = 16384,
+            streaming = false,
+        ).toList()
+
+        assertThat(events.filterIsInstance<ChatStreamEvent.Delta>().single().text)
+            .isEqualTo("完整答案")
+        assertThat(events.filterIsInstance<ChatStreamEvent.Completed>().single().finishReason)
+            .isEqualTo("completed")
+        val request = server.takeRequest()
+        assertThat(request.headers["Accept"]).isEqualTo("application/json")
+        val body = request.body?.utf8().orEmpty()
+        assertThat(body).contains("\"stream\":false")
+        assertThat(body).contains("\"max_output_tokens\":16384")
+    }
+
+    @Test
+    fun outputItemDoneDoesNotDuplicateStreamedMessageText() = runBlocking {
+        server.enqueue(
+            sse(
+                """
+                data: {"type":"response.output_text.delta","delta":"答"}
+                data: {"type":"response.output_item.done","item":{"type":"message","content":[{"type":"output_text","text":"答"}]}}
+                data: {"type":"response.completed","response":{"status":"completed","output":[]}}
+                """.trimIndent(),
+            ),
+        )
+
+        val events = collect("m")
+
+        assertThat(events.filterIsInstance<ChatStreamEvent.Delta>().map { it.text })
+            .containsExactly("答")
+            .inOrder()
+    }
+
     private suspend fun collect(model: String): List<ChatStreamEvent> =
         client.streamChat(
             apiKey = "k",

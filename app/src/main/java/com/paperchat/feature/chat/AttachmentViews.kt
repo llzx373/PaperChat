@@ -279,18 +279,19 @@ fun AttachmentViewerDialog(
 }
 
 @Composable
-private fun ImageAttachmentDialog(
+fun ImageAttachmentDialog(
     attachment: AttachmentEntity,
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var saved by remember(attachment.id) { mutableStateOf(false) }
+    var saveStatus by remember(attachment.id) { mutableStateOf<Boolean?>(null) }
+    var saving by remember(attachment.id) { mutableStateOf(false) }
 
-    LaunchedEffect(saved) {
-        if (saved) {
+    LaunchedEffect(saveStatus) {
+        if (saveStatus != null) {
             kotlinx.coroutines.delay(1500)
-            saved = false
+            saveStatus = null
         }
     }
 
@@ -304,7 +305,7 @@ private fun ImageAttachmentDialog(
                 .background(Color(0xEE0B0A09)),
         ) {
             ZoomableImage(
-                path = attachment.localPath,
+                model = attachment.localPath,
                 description = attachment.fileName,
                 modifier = Modifier.fillMaxSize(),
             )
@@ -316,19 +317,23 @@ private fun ImageAttachmentDialog(
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (saved) {
+                saveStatus?.let { saved ->
                     Text(
-                        text = "已保存到相册",
+                        text = if (saved) "已保存到相册" else "保存失败",
                         style = MaterialTheme.typography.bodySmall,
                         color = Color.White.copy(alpha = 0.85f),
                         modifier = Modifier.padding(end = 6.dp),
                     )
                 }
                 IconButton(
+                    enabled = !saving,
                     onClick = {
                         scope.launch {
-                            val ok = saveImageToGallery(context, attachment)
-                            if (ok) saved = true
+                            saving = true
+                            saveStatus = runCatching {
+                                saveImageToGallery(context, attachment)
+                            }.getOrDefault(false)
+                            saving = false
                         }
                     },
                 ) {
@@ -363,17 +368,26 @@ private fun ImageAttachmentDialog(
 
 @Composable
 private fun ZoomableImage(
-    path: String,
+    model: String,
     description: String,
     modifier: Modifier = Modifier,
 ) {
-    var scale by remember(path) { mutableFloatStateOf(1f) }
-    var offsetX by remember(path) { mutableFloatStateOf(0f) }
-    var offsetY by remember(path) { mutableFloatStateOf(0f) }
+    var scale by remember(model) { mutableFloatStateOf(1f) }
+    var offsetX by remember(model) { mutableFloatStateOf(0f) }
+    var offsetY by remember(model) { mutableFloatStateOf(0f) }
+    val imageModel = if (
+        model.startsWith("http://") ||
+        model.startsWith("https://") ||
+        model.startsWith("data:image/")
+    ) {
+        model
+    } else {
+        File(model)
+    }
 
     Box(
         modifier = modifier
-            .pointerInput(path) {
+            .pointerInput(model) {
                 detectTransformGestures { _, pan, zoom, _ ->
                     scale = (scale * zoom).coerceIn(1f, 5f)
                     if (scale > 1f) {
@@ -385,7 +399,7 @@ private fun ZoomableImage(
                     }
                 }
             }
-            .pointerInput(path) {
+            .pointerInput(model) {
                 detectTapGestures(
                     onDoubleTap = {
                         if (scale > 1f) {
@@ -401,7 +415,7 @@ private fun ZoomableImage(
         contentAlignment = Alignment.Center,
     ) {
         AsyncImage(
-            model = File(path),
+            model = imageModel,
             contentDescription = description,
             contentScale = ContentScale.Fit,
             modifier = Modifier
@@ -488,42 +502,78 @@ private suspend fun saveImageToGallery(
     context: Context,
     attachment: AttachmentEntity,
 ): Boolean = withContext(Dispatchers.IO) {
-    val file = File(attachment.sendPath ?: attachment.localPath)
-    if (!file.exists()) return@withContext false
-
-    val rawName = attachment.fileName.ifBlank { "paperchat" }
-    val base = rawName
-        .replace(Regex("(?i)\\.(png|jpe?g|webp|gif|heic|heif)$"), "")
-        .ifBlank { "paperchat" }
-    val displayName = "$base.jpg"
-    val values = ContentValues().apply {
-        put(MediaStore.Images.Media.DISPLAY_NAME, displayName)
-        put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
-        put(
-            MediaStore.Images.Media.RELATIVE_PATH,
-            Environment.DIRECTORY_PICTURES + "/PaperChat",
-        )
-        put(MediaStore.Images.Media.IS_PENDING, 1)
-    }
-
-    val resolver = context.contentResolver
-    val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
-        ?: return@withContext false
-
-    val saved = runCatching {
-        resolver.openOutputStream(uri)?.use { output ->
-            file.inputStream().use { input -> input.copyTo(output) }
-        } != null
-    }.getOrDefault(false)
-
-    if (saved) {
-        values.clear()
-        values.put(MediaStore.Images.Media.IS_PENDING, 0)
-        resolver.update(uri, values, null, null)
+    val path = attachment.sendPath ?: attachment.localPath
+    val file = File(path)
+    val response = if (!file.exists()) {
+        val scheme = runCatching { java.net.URI(path).scheme }.getOrNull()
+        if (!scheme.equals("http", true) && !scheme.equals("https", true)) {
+            return@withContext false
+        }
+        okhttp3.OkHttpClient.Builder()
+            .connectTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
+            .readTimeout(30, java.util.concurrent.TimeUnit.SECONDS)
+            .build()
+            .newCall(okhttp3.Request.Builder().url(path).get().build())
+            .execute()
+            .let {
+                if (it.isSuccessful) {
+                    it
+                } else {
+                    it.close()
+                    return@withContext false
+                }
+            }
     } else {
-        resolver.delete(uri, null, null)
+        null
     }
-    saved
+
+    try {
+        val mimeType = response?.body?.contentType()?.toString()
+            ?.substringBefore(';')
+            ?.takeIf { it.startsWith("image/") }
+            ?: attachment.mimeType.takeIf { it.startsWith("image/") }
+            ?: "image/jpeg"
+        val extension = android.webkit.MimeTypeMap.getSingleton()
+            .getExtensionFromMimeType(mimeType) ?: "jpg"
+        val base = attachment.fileName.ifBlank { "paperchat" }
+            .replace(Regex("(?i)\\.(png|jpe?g|webp|gif|heic|heif)$"), "")
+            .replace(Regex("[\\\\/:*?\"<>|]"), "_")
+            .ifBlank { "paperchat" }
+        val values = ContentValues().apply {
+            put(MediaStore.Images.Media.DISPLAY_NAME, "$base.$extension")
+            put(MediaStore.Images.Media.MIME_TYPE, mimeType)
+            put(
+                MediaStore.Images.Media.RELATIVE_PATH,
+                Environment.DIRECTORY_PICTURES + "/PaperChat",
+            )
+            put(MediaStore.Images.Media.IS_PENDING, 1)
+        }
+
+        val resolver = context.contentResolver
+        val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+            ?: return@withContext false
+        val saved = runCatching {
+            resolver.openOutputStream(uri)?.use { output ->
+                if (file.exists()) {
+                    file.inputStream().use { input -> input.copyTo(output) }
+                } else {
+                    response?.body?.byteStream()?.use { input -> input.copyTo(output) }
+                        ?: error("无法读取远程图片")
+                }
+            } != null
+        }.getOrDefault(false)
+
+        if (saved) {
+            values.clear()
+            values.put(MediaStore.Images.Media.IS_PENDING, 0)
+            resolver.update(uri, values, null, null)
+        } else {
+            resolver.delete(uri, null, null)
+        }
+        saved
+    } finally {
+        response?.close()
+    }
 }
 
 fun formatFileSize(bytes: Long): String = when {

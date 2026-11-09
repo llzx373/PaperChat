@@ -12,7 +12,7 @@ import org.junit.Test
 class BochaSearchClientTest {
 
     private lateinit var server: MockWebServer
-    private val client = BochaSearchClient(OkHttpClient())
+    private val client = BochaSearchClient(OkHttpClient(), allowCleartext = true)
 
     @Before
     fun setUp() {
@@ -73,6 +73,20 @@ class BochaSearchClientTest {
         )
 
         assertThat((outcome as SearchOutcome.Failed).message).isEqualTo("Bocha API Key 未配置")
+        assertThat(server.requestCount).isEqualTo(0)
+    }
+
+    @Test
+    fun cleartextEndpointIsRejectedByDefault() = runBlocking {
+        val secureClient = BochaSearchClient(OkHttpClient())
+        val outcome = secureClient.search(
+            apiKey = "secret",
+            baseUrl = "http://search.example.com",
+            query = "q",
+            count = 3,
+        )
+
+        assertThat((outcome as SearchOutcome.Failed).message).contains("HTTPS")
         assertThat(server.requestCount).isEqualTo(0)
     }
 }

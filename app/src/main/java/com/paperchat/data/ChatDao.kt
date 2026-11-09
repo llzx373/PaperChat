@@ -15,17 +15,17 @@ interface ChatDao {
     @Query(
         "SELECT DISTINCT c.* FROM conversations c " +
             "LEFT JOIN messages m ON m.conversationId = c.id " +
-            "WHERE c.title LIKE '%' || :query || '%' " +
-            "OR IFNULL(c.preview, '') LIKE '%' || :query || '%' " +
-            "OR m.content LIKE '%' || :query || '%' " +
+            "WHERE c.title LIKE '%' || :query || '%' ESCAPE '\\' " +
+            "OR IFNULL(c.preview, '') LIKE '%' || :query || '%' ESCAPE '\\' " +
+            "OR m.content LIKE '%' || :query || '%' ESCAPE '\\' " +
             "ORDER BY c.pinned DESC, c.updatedAt DESC",
     )
     fun searchConversations(query: String): Flow<List<ConversationEntity>>
 
-    @Query("SELECT * FROM messages WHERE conversationId = :conversationId ORDER BY createdAt ASC")
+    @Query("SELECT * FROM messages WHERE conversationId = :conversationId ORDER BY createdAt ASC, rowid ASC")
     fun observeMessages(conversationId: String): Flow<List<MessageEntity>>
 
-    @Query("SELECT * FROM messages WHERE conversationId = :conversationId ORDER BY createdAt ASC")
+    @Query("SELECT * FROM messages WHERE conversationId = :conversationId ORDER BY createdAt ASC, rowid ASC")
     suspend fun getMessages(conversationId: String): List<MessageEntity>
 
     @Query("SELECT * FROM messages WHERE id = :id LIMIT 1")

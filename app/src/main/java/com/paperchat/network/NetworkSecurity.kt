@@ -15,7 +15,7 @@ object NetworkSecurity {
         val url = trimmed.toHttpUrlOrNull()
             ?: return "接入端点格式不正确，需要以 http:// 或 https:// 开头"
         if (url.scheme == "http" && !allowCleartext) {
-            return "该供应商未允许 HTTP 明文连接，请先在供应商设置中开启「允许 HTTP」"
+            return "仅允许 HTTPS；该供应商未允许 HTTP 明文连接，请先在供应商设置中开启「允许 HTTP」"
         }
         return null
     }

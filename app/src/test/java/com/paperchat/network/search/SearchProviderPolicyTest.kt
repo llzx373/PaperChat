@@ -9,7 +9,7 @@ import org.junit.Test
 class SearchProviderPolicyTest {
 
     @Test
-    fun deepSeekUsesEnabledFlagOnly() {
+    fun deepSeekRequiresSwitchAndKey() {
         assertTrue(
             SearchProviderPolicy.isAvailable(
                 kind = SearchKind.DEEPSEEK,
@@ -24,6 +24,15 @@ class SearchProviderPolicyTest {
                 deepSeekEnabled = false,
                 bochaEnabled = true,
                 bochaKeyConfigured = true,
+            ),
+        )
+        assertFalse(
+            SearchProviderPolicy.isAvailable(
+                kind = SearchKind.DEEPSEEK,
+                deepSeekEnabled = true,
+                bochaEnabled = true,
+                bochaKeyConfigured = true,
+                deepSeekKeyConfigured = false,
             ),
         )
     }
@@ -66,6 +75,20 @@ class SearchProviderPolicyTest {
                 deepSeekEnabled = false,
                 bochaEnabled = true,
                 bochaKeyConfigured = true,
+            ),
+        )
+    }
+
+    @Test
+    fun resolveFallsBackWhenDeepSeekKeyIsMissing() {
+        assertEquals(
+            SearchKind.BOCHA,
+            SearchProviderPolicy.resolve(
+                selected = SearchKind.DEEPSEEK,
+                deepSeekEnabled = true,
+                bochaEnabled = true,
+                bochaKeyConfigured = true,
+                deepSeekKeyConfigured = false,
             ),
         )
     }

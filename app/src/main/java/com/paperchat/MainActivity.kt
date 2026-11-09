@@ -34,6 +34,7 @@ class MainActivity : ComponentActivity() {
         super.onResume()
         animatorsEnabled.value = MotionPolicy.animatorsEnabled()
         lowRamDevice.value = MotionPolicy.isLowRamDevice(this)
+        chatViewModel.refreshNetworkStatus()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

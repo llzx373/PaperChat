@@ -1,5 +1,6 @@
 package com.paperchat.network.search
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -40,6 +41,8 @@ class SearchService(
             }
         } catch (timeout: TimeoutCancellationException) {
             SearchOutcome.Failed("搜索超时，请稍后再试")
+        } catch (cancel: CancellationException) {
+            throw cancel
         } catch (error: Exception) {
             SearchOutcome.Failed(error.message ?: "搜索失败")
         }

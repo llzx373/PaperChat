@@ -149,6 +149,52 @@ class ChatCompletionsClientTest {
         assertThat(events.single()).isEqualTo(ChatStreamEvent.Delta("first"))
     }
 
+    @Test
+    fun eofWithoutTerminalEventFailsInsteadOfCompleting() = runBlocking {
+        server.enqueue(sse("data: {\"choices\":[{\"delta\":{\"content\":\"partial\"}}]}"))
+
+        val events = collect("m")
+
+        assertThat(events.filterIsInstance<ChatStreamEvent.Delta>().single().text)
+            .isEqualTo("partial")
+        assertThat(events.filterIsInstance<ChatStreamEvent.Failed>().single().message)
+            .contains("连接中断")
+        assertThat(events.filterIsInstance<ChatStreamEvent.Completed>()).isEmpty()
+    }
+
+    @Test
+    fun nonStreamingResponseUsesConfiguredOutputLimit() = runBlocking {
+        server.enqueue(
+            MockResponse.Builder()
+                .addHeader("Content-Type", "application/json")
+                .body(
+                    """{"choices":[{"finish_reason":"stop","message":{"content":"完整答案","reasoning_content":"推理"}}]}""",
+                )
+                .build(),
+        )
+
+        val events = client.streamChat(
+            apiKey = "test-key",
+            baseUrl = server.url("/v1").toString(),
+            model = "m",
+            messages = listOf(ChatApiMessage.Text("user", "hi")),
+            maxOutputTokens = 8192,
+            streaming = false,
+        ).toList()
+
+        assertThat(events.filterIsInstance<ChatStreamEvent.Delta>().single().text)
+            .isEqualTo("完整答案")
+        assertThat(events.filterIsInstance<ChatStreamEvent.Reasoning>().single().text)
+            .isEqualTo("推理")
+        assertThat(events.filterIsInstance<ChatStreamEvent.Completed>().single().finishReason)
+            .isEqualTo("stop")
+        val request = server.takeRequest()
+        assertThat(request.headers["Accept"]).isEqualTo("application/json")
+        val body = request.body?.utf8().orEmpty()
+        assertThat(body).contains("\"stream\":false")
+        assertThat(body).contains("\"max_tokens\":8192")
+    }
+
     private suspend fun collect(model: String): List<ChatStreamEvent> =
         client.streamChat(
             apiKey = "test-key",

@@ -21,6 +21,7 @@ import com.paperchat.network.search.SearchProviderPolicy
 data class ChatSettings(
     val bochaApiKey: String = "",
     val deepSeekSearchKey: String = "",
+    val deepSeekProviderKeyConfigured: Boolean = false,
     val deepSeekSearchBaseUrl: String = "",
     val bochaBaseUrl: String = SettingsStore.DEFAULT_BOCHA_BASE_URL,
     val searchProvider: String = SearchKind.DEEPSEEK.id,
@@ -49,6 +50,7 @@ data class ChatSettings(
             deepSeekEnabled = deepSeekSearchEnabled,
             bochaEnabled = bochaSearchEnabled,
             bochaKeyConfigured = bochaApiKey.isNotBlank(),
+            deepSeekKeyConfigured = deepSeekSearchKey.isNotBlank() || deepSeekProviderKeyConfigured,
         )
 
     fun resolveSearchProvider(): SearchKind? =
@@ -57,6 +59,7 @@ data class ChatSettings(
             deepSeekEnabled = deepSeekSearchEnabled,
             bochaEnabled = bochaSearchEnabled,
             bochaKeyConfigured = bochaApiKey.isNotBlank(),
+            deepSeekKeyConfigured = deepSeekSearchKey.isNotBlank() || deepSeekProviderKeyConfigured,
         )
 }
 
@@ -73,6 +76,8 @@ sealed interface SearchTestState {
 data class ChatUiState(
     val ready: Boolean = false,
     val showOnboarding: Boolean = false,
+    val databaseRecoveryRequired: Boolean = false,
+    val databaseRecoveryComplete: Boolean = false,
     val showSearchPrivacyPrompt: Boolean = false,
     val pendingSearchSend: Boolean = false,
     val storageUsage: StorageUsage = StorageUsage(),
@@ -93,6 +98,8 @@ data class ChatUiState(
     val enabledModels: List<EnabledModel> = emptyList(),
     val activeProvider: ProviderEntity? = null,
     val activeModel: ModelEntity? = null,
+    val activeServiceReady: Boolean = false,
+    val isOnline: Boolean = true,
     val input: String = "",
     val isStreaming: Boolean = false,
     val isSearching: Boolean = false,

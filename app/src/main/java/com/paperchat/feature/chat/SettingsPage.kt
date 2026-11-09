@@ -149,13 +149,13 @@ fun SettingsPage(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 PaperChoiceChip(
-                    label = if (draft.deepSeekSearchEnabled) {
-                        "DeepSeek"
-                    } else {
-                        "DeepSeek · 已禁用"
+                    label = when {
+                        !draft.deepSeekSearchEnabled -> "DeepSeek · 已禁用"
+                        !draft.isSearchProviderAvailable(SearchKind.DEEPSEEK) -> "DeepSeek · 未配置"
+                        else -> "DeepSeek"
                     },
                     selected = draft.searchKind == SearchKind.DEEPSEEK,
-                    enabled = draft.deepSeekSearchEnabled,
+                    enabled = draft.isSearchProviderAvailable(SearchKind.DEEPSEEK),
                     onClick = { draft = draft.copy(searchProvider = SearchKind.DEEPSEEK.id) },
                 )
                 PaperChoiceChip(

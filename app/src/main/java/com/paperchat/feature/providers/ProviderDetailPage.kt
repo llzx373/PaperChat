@@ -783,6 +783,11 @@ private fun EditModelDialog(
     var vision by remember(model.id) { mutableStateOf(model.supportsVision) }
     var tools by remember(model.id) { mutableStateOf(model.supportsTools) }
     var reasoning by remember(model.id) { mutableStateOf(model.supportsReasoning) }
+    val contextValue = contextWindow.toIntOrNull()
+    val outputValue = maxOutput.toIntOrNull()
+    val valid = displayName.isNotBlank() &&
+        contextValue != null && contextValue > 0 &&
+        outputValue != null && outputValue > 0
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -837,13 +842,13 @@ private fun EditModelDialog(
         },
         confirmButton = {
             TextButton(
-                enabled = displayName.isNotBlank(),
+                enabled = valid,
                 onClick = {
                     onConfirm(
                         model.copy(
                             displayName = displayName.trim(),
-                            contextWindow = contextWindow.toIntOrNull() ?: model.contextWindow,
-                            maxOutputTokens = maxOutput.toIntOrNull() ?: model.maxOutputTokens,
+                            contextWindow = contextValue ?: model.contextWindow,
+                            maxOutputTokens = outputValue ?: model.maxOutputTokens,
                             supportsVision = vision,
                             supportsTools = tools,
                             supportsReasoning = reasoning,

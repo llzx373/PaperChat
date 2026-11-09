@@ -175,6 +175,7 @@ fun SearchAction(
     provider: SearchKind,
     count: Int,
     bochaConfigured: Boolean,
+    deepSeekConfigured: Boolean = true,
     deepSeekSearchEnabled: Boolean,
     bochaSearchEnabled: Boolean,
     onToggleSearch: () -> Unit,
@@ -222,7 +223,7 @@ fun SearchAction(
             MenuLabel("搜索服务")
             SearchKind.entries.forEach { kind ->
                 val enabled = when (kind) {
-                    SearchKind.DEEPSEEK -> deepSeekSearchEnabled
+                    SearchKind.DEEPSEEK -> deepSeekSearchEnabled && deepSeekConfigured
                     SearchKind.BOCHA -> bochaSearchEnabled && bochaConfigured
                 }
                 DropdownMenuItem(
@@ -231,6 +232,8 @@ fun SearchAction(
                         Text(
                             text = when {
                                 !enabled && kind == SearchKind.BOCHA && !bochaConfigured ->
+                                    "${kind.label} · 未配置"
+                                !enabled && kind == SearchKind.DEEPSEEK && !deepSeekConfigured ->
                                     "${kind.label} · 未配置"
 
                                 !enabled -> "${kind.label} · 已禁用"

@@ -44,7 +44,7 @@
 - 附件随消息持久化；删除会话 / 清空全部时级联删除文件，启动时清理孤儿文件
 - 搜索提供商启用 / 禁用：默认提供商自动回退，禁用后不出现在快捷菜单与搜索结果路径
 - 无障碍：系统字号 200% 布局、TalkBack 语义、48dp 触控区域、系统「移除动画」与低端机动效降级
-- 测试：SSE / 搜索客户端 / 网络选项 / 引用 / Markdown / 附件预算单元测试，Room DAO、迁移 1→6、Compose UI 仪器测试
+- 测试：SSE / 非流式响应 / 搜索客户端 / 网络选项 / 引用 / Markdown / 附件预算单元测试，ChatViewModel 状态机、Room DAO、迁移 1→6 与 Compose UI 仪器测试
 - 发布工程：签名配置模板、R8 + resource shrink、Baseline Profile、Macrobenchmark、GitHub Releases 工作流
 - 本地会话持久化（Room），会话列表、新建、删除、自动标题与最后消息预览
 - 密钥使用 Android Keystore 加密存储

@@ -11,8 +11,10 @@ import com.paperchat.data.attachments.AttachmentProcessor
 import com.paperchat.data.attachments.AttachmentStore
 import com.paperchat.data.settings.SecretStore
 import com.paperchat.data.settings.SettingsStore
+import com.paperchat.network.AndroidNetworkStatus
 import com.paperchat.network.ConnectionTester
 import com.paperchat.network.LlmClientFactory
+import com.paperchat.network.NetworkStatus
 import com.paperchat.network.models.ModelListClient
 import com.paperchat.network.search.SearchService
 
@@ -34,6 +36,7 @@ class AppContainer(context: Context) {
     )
     val repository: ConversationRepository = ConversationRepository(
         dao = database.chatDao(),
+        database = database,
         attachmentStore = attachmentStore,
     )
     val settingsStore: SettingsStore = SettingsStore(appContext, secretStore)
@@ -44,8 +47,15 @@ class AppContainer(context: Context) {
         settingsStore = settingsStore,
     )
     val llmClientFactory: LlmClientFactory = LlmClientFactory()
+    val networkStatus: NetworkStatus = AndroidNetworkStatus(appContext)
     val connectionTester: ConnectionTester = ConnectionTester(llmClientFactory)
     val modelListClient: ModelListClient = ModelListClient()
     val searchService: SearchService = SearchService()
     val storageManager: StorageManager = StorageManager(appContext)
+
+    fun recoverLocalData() {
+        runCatching { database.close() }
+        check(appContext.deleteDatabase("paperchat.db")) { "无法重置数据库，请检查存储状态" }
+        attachmentStore.clearAll()
+    }
 }

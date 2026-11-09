@@ -27,7 +27,7 @@ interface ProviderDao {
     @Query(
         "SELECT providerId, " +
             "COALESCE(SUM(CASE WHEN hidden = 0 THEN 1 ELSE 0 END), 0) AS total, " +
-            "COALESCE(SUM(CASE WHEN enabled = 1 AND hidden = 0 THEN 1 ELSE 0 END), 0) AS enabled " +
+            "COALESCE(SUM(CASE WHEN enabled = 1 AND hidden = 0 AND available = 1 THEN 1 ELSE 0 END), 0) AS enabled " +
             "FROM models GROUP BY providerId",
     )
     fun observeModelCounts(): Flow<List<ProviderModelCount>>

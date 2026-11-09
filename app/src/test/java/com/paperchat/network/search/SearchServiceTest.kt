@@ -35,7 +35,7 @@ class SearchServiceTest {
         )
 
         val service = SearchService(
-            deepSeek = DeepSeekSearchClient(OkHttpClient()),
+            deepSeek = DeepSeekSearchClient(OkHttpClient(), allowCleartext = true),
             bocha = BochaSearchClient(OkHttpClient()),
         )
         val outcome = service.search(config(timeoutMs = 50), "q", "q")
@@ -58,7 +58,7 @@ class SearchServiceTest {
         )
 
         val service = SearchService(
-            deepSeek = DeepSeekSearchClient(OkHttpClient()),
+            deepSeek = DeepSeekSearchClient(OkHttpClient(), allowCleartext = true),
             bocha = BochaSearchClient(OkHttpClient()),
         )
         val config = config()
@@ -79,7 +79,7 @@ class SearchServiceTest {
         }
 
         val service = SearchService(
-            deepSeek = DeepSeekSearchClient(OkHttpClient()),
+            deepSeek = DeepSeekSearchClient(OkHttpClient(), allowCleartext = true),
             bocha = BochaSearchClient(OkHttpClient()),
         )
         val config = config()
@@ -92,7 +92,7 @@ class SearchServiceTest {
     @Test
     fun fetchTopOnlyRunsForDeepSeekWithContentEnabled() = runBlocking {
         val service = SearchService(
-            deepSeek = DeepSeekSearchClient(OkHttpClient()),
+            deepSeek = DeepSeekSearchClient(OkHttpClient(), allowCleartext = true),
             bocha = BochaSearchClient(OkHttpClient()),
         )
         val results = listOf(

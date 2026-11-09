@@ -72,6 +72,8 @@ fun PaperComposer(
     isStreaming: Boolean,
     hasHistory: Boolean,
     supportsVision: Boolean,
+    supportsTools: Boolean = true,
+    online: Boolean = true,
     draftAttachments: List<DraftAttachment>,
     attachmentsBusy: Boolean,
     editing: Boolean,
@@ -79,6 +81,7 @@ fun PaperComposer(
     searchProvider: SearchKind,
     searchCount: Int,
     bochaConfigured: Boolean,
+    deepSeekConfigured: Boolean = true,
     deepSeekSearchEnabled: Boolean,
     bochaSearchEnabled: Boolean,
     onToggleSearch: () -> Unit,
@@ -111,6 +114,14 @@ fun PaperComposer(
             busy = attachmentsBusy,
             onRemove = onRemoveAttachment,
         )
+        if (!online) {
+            Text(
+                text = "当前无网络，可阅读历史消息",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.inkTertiary,
+                modifier = Modifier.padding(bottom = 4.dp),
+            )
+        }
 
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -179,18 +190,21 @@ fun PaperComposer(
                     onTakePhoto = onTakePhoto,
                     onPickDocuments = onPickDocuments,
                 )
-                Spacer(Modifier.width(2.dp))
-                SearchAction(
-                    searchMode = searchMode,
-                    provider = searchProvider,
-                    count = searchCount,
-                    bochaConfigured = bochaConfigured,
-                    deepSeekSearchEnabled = deepSeekSearchEnabled,
-                    bochaSearchEnabled = bochaSearchEnabled,
-                    onToggleSearch = onToggleSearch,
-                    onSelectProvider = onSelectProvider,
-                    onSelectCount = onSelectCount,
-                )
+                if (supportsTools) {
+                    Spacer(Modifier.width(2.dp))
+                    SearchAction(
+                        searchMode = searchMode,
+                        provider = searchProvider,
+                        count = searchCount,
+                        bochaConfigured = bochaConfigured,
+                        deepSeekConfigured = deepSeekConfigured,
+                        deepSeekSearchEnabled = deepSeekSearchEnabled,
+                        bochaSearchEnabled = bochaSearchEnabled,
+                        onToggleSearch = onToggleSearch,
+                        onSelectProvider = onSelectProvider,
+                        onSelectCount = onSelectCount,
+                    )
+                }
             }
 
             if (isStreaming) {
@@ -204,7 +218,7 @@ fun PaperComposer(
                 Spacer(Modifier.width(10.dp))
                 InkActionButton(
                     isStreaming = false,
-                    enabled = true,
+                    enabled = online,
                     onClick = onSend,
                 )
             }

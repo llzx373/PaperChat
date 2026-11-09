@@ -42,6 +42,7 @@ import com.paperchat.network.ChatApiMessage
 import com.paperchat.network.ChatStreamEvent
 import com.paperchat.network.LlmClientFactory
 import com.paperchat.network.NetworkSecurity
+import com.paperchat.network.NetworkStatus
 import com.paperchat.network.ProviderProtocol
 import com.paperchat.network.ToolCall
 import com.paperchat.network.search.IndexedResult
@@ -60,10 +61,12 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -84,6 +87,8 @@ class ChatViewModel(
     private val searchService: SearchService,
     private val storageManager: StorageManager,
     private val attachmentProcessor: AttachmentProcessor,
+    private val networkStatus: NetworkStatus,
+    private val recoverLocalData: () -> Unit = {},
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(ChatUiState())
@@ -95,6 +100,7 @@ class ChatViewModel(
     private var attachmentsJob: Job? = null
     private var streamJob: Job? = null
     private var conversationSearchJob: Job? = null
+    private var clearingConversations = false
 
     private val json = Json {
         ignoreUnknownKeys = true
@@ -113,8 +119,10 @@ class ChatViewModel(
                     )
                     repository.stopStaleStreams()
                     attachmentProcessor.cleanupOrphans(repository.allAttachmentPaths())
+                    val deepSeekKeyConfigured = providerRepository.deepSeekSearchCredentials()
+                        .apiKey.isNotBlank()
                     BootState(
-                        settings = readSettings(),
+                        settings = readSettings(deepSeekKeyConfigured),
                         onboardingDone = settingsStore.onboardingDone,
                         storageUsage = storageManager.usage(),
                     )
@@ -125,6 +133,7 @@ class ChatViewModel(
                     settings = ChatSettings(),
                     onboardingDone = true,
                     storageUsage = StorageUsage(),
+                    databaseRecoveryRequired = isDatabaseFailure(error),
                 )
             }
             val active = runCatching {
@@ -135,20 +144,55 @@ class ChatViewModel(
                     settings = boot.settings,
                     activeProvider = active?.provider,
                     activeModel = active?.model,
+                        activeServiceReady = isServiceReady(active),
+                    isOnline = networkStatus.isOnline(),
                     showOnboarding = !boot.onboardingDone,
                     storageUsage = boot.storageUsage,
                     error = initError,
+                    databaseRecoveryRequired = boot.databaseRecoveryRequired,
                     ready = true,
                 )
             }
-            observeProviders()
-            observeConversations()
+            if (!boot.databaseRecoveryRequired) {
+                observeProviders()
+                observeConversations()
+            }
         }
     }
 
-    private fun readSettings(): ChatSettings = ChatSettings(
+    private fun isDatabaseFailure(error: Throwable): Boolean =
+        generateSequence(error) { it.cause }.any { cause ->
+            cause is android.database.SQLException ||
+                cause.message?.contains("database", ignoreCase = true) == true ||
+                cause.message?.contains("disk image", ignoreCase = true) == true
+        }
+
+    private fun isServiceReady(active: ActiveProvider?): Boolean =
+        active != null && (
+            ProviderProtocol.fromId(active.provider.protocol) == ProviderProtocol.OPENAI ||
+                active.apiKey.isNotBlank()
+            )
+
+    fun recoverAfterDatabaseFailure() {
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) { recoverLocalData() }
+                _state.update { it.copy(databaseRecoveryComplete = true, error = null) }
+            } catch (error: Exception) {
+                _state.update { it.copy(error = error.message ?: "本地数据重置失败") }
+            }
+        }
+    }
+
+    fun refreshNetworkStatus() {
+        val online = networkStatus.isOnline()
+        _state.update { it.copy(isOnline = online) }
+    }
+
+    private fun readSettings(deepSeekProviderKeyConfigured: Boolean): ChatSettings = ChatSettings(
         bochaApiKey = settingsStore.bochaApiKey,
         deepSeekSearchKey = settingsStore.deepSeekSearchApiKey,
+        deepSeekProviderKeyConfigured = deepSeekProviderKeyConfigured,
         deepSeekSearchBaseUrl = settingsStore.deepSeekSearchBaseUrl,
         bochaBaseUrl = settingsStore.bochaBaseUrl,
         searchProvider = settingsStore.searchProvider,
@@ -173,6 +217,7 @@ class ChatViewModel(
         val settings: ChatSettings,
         val onboardingDone: Boolean,
         val storageUsage: StorageUsage,
+        val databaseRecoveryRequired: Boolean = false,
     )
 
     private fun observeProviders() {
@@ -182,7 +227,18 @@ class ChatViewModel(
                 providerRepository.observeEnabledModels(),
             ) { providers, models -> providers to models }
                 .collect { (providers, models) ->
-                    _state.update { it.copy(providers = providers, enabledModels = models) }
+                    val deepSeekKeyConfigured = withContext(Dispatchers.IO) {
+                        providerRepository.deepSeekSearchCredentials().apiKey.isNotBlank()
+                    }
+                    _state.update {
+                        it.copy(
+                            providers = providers,
+                            enabledModels = models,
+                            settings = it.settings.copy(
+                                deepSeekProviderKeyConfigured = deepSeekKeyConfigured,
+                            ),
+                        )
+                    }
                     resolveActiveForCurrentConversation()
                 }
         }
@@ -195,13 +251,20 @@ class ChatViewModel(
             providerId = conversation?.providerId,
             modelId = conversation?.modelId,
         )
-        _state.update { it.copy(activeProvider = active?.provider, activeModel = active?.model) }
+        _state.update {
+            it.copy(
+                activeProvider = active?.provider,
+                activeModel = active?.model,
+                activeServiceReady = isServiceReady(active),
+            )
+        }
     }
 
     private fun observeConversations() {
         viewModelScope.launch {
             repository.observeConversations().collect { conversations ->
                 _state.update { it.copy(conversations = conversations) }
+                if (clearingConversations) return@collect
 
                 val current = currentConversationId
                 if (current == null || conversations.none { it.id == current }) {
@@ -232,6 +295,7 @@ class ChatViewModel(
 
     fun selectConversation(conversationId: String) {
         if (currentConversationId == conversationId) return
+        streamJob?.cancel()
         discardDraftFiles()
         currentConversationId = conversationId
 
@@ -253,6 +317,10 @@ class ChatViewModel(
                 settingsNotice = null,
                 editingMessageId = null,
                 omittedMessages = 0,
+                isStreaming = false,
+                isSearching = false,
+                streamingMessageId = null,
+                streamingContent = "",
             )
         }
 
@@ -340,35 +408,52 @@ class ChatViewModel(
 
     fun clearAllConversations() {
         discardDraftFiles()
+        clearingConversations = true
         viewModelScope.launch {
-            streamJob?.cancelAndJoin()
-            messagesJob?.cancel()
-            citationsJob?.cancel()
-            attachmentsJob?.cancel()
-            conversationSearchJob?.cancel()
-            currentConversationId = null
-            repository.clearAllConversations()
-            val usage = withContext(Dispatchers.IO) { storageManager.usage() }
-            _state.update {
-                it.copy(
-                    conversationId = null,
-                    conversations = emptyList(),
-                    conversationQuery = "",
-                    conversationSearchResults = emptyList(),
-                    messages = emptyList(),
-                    attachments = emptyMap(),
-                    citations = emptyMap(),
-                    title = "新纸",
-                    isStreaming = false,
-                    isSearching = false,
-                    streamingMessageId = null,
-                    streamingContent = "",
-                    omittedMessages = 0,
-                    error = null,
-                    searchNotice = null,
-                    editingMessageId = null,
-                    storageUsage = usage,
+            try {
+                streamJob?.cancelAndJoin()
+                messagesJob?.cancel()
+                citationsJob?.cancel()
+                attachmentsJob?.cancel()
+                conversationSearchJob?.cancel()
+                currentConversationId = null
+                repository.clearAllConversations()
+
+                val defaultActive = withContext(Dispatchers.IO) {
+                    providerRepository.defaultActive()
+                }
+                val conversation = repository.createConversation(
+                    searchMode = _state.value.settings.defaultSearchMode,
+                    providerId = defaultActive?.provider?.id,
+                    modelId = defaultActive?.model?.id,
                 )
+                val usage = withContext(Dispatchers.IO) { storageManager.usage() }
+                clearingConversations = false
+                selectConversation(conversation.id)
+                _state.update {
+                    it.copy(
+                        conversationQuery = "",
+                        conversationSearchResults = emptyList(),
+                        isStreaming = false,
+                        isSearching = false,
+                        streamingMessageId = null,
+                        streamingContent = "",
+                        omittedMessages = 0,
+                        error = null,
+                        searchNotice = null,
+                        editingMessageId = null,
+                        storageUsage = usage,
+                    )
+                }
+            } catch (error: Exception) {
+                clearingConversations = false
+                _state.update {
+                    it.copy(
+                        isStreaming = false,
+                        isSearching = false,
+                        error = error.message ?: "清空会话失败",
+                    )
+                }
             }
         }
     }
@@ -604,6 +689,14 @@ class ChatViewModel(
         if (snapshot.editingMessageId != null && text.isEmpty()) return
 
         val conversationId = snapshot.conversationId ?: return
+        val online = networkStatus.isOnline()
+        if (!online) {
+            _state.update {
+                it.copy(isOnline = false, error = "当前无网络，请检查连接后重试")
+            }
+            return
+        }
+        if (!snapshot.isOnline) _state.update { it.copy(isOnline = true) }
 
         if (SearchMode.isOn(snapshot.searchMode) && !settingsStore.searchPrivacyAcknowledged) {
             _state.update { it.copy(showSearchPrivacyPrompt = true, pendingSearchSend = true) }
@@ -627,9 +720,11 @@ class ChatViewModel(
         }
 
         viewModelScope.launch {
-            val active = withContext(Dispatchers.IO) {
-                providerRepository.resolveForSend(conversationId)
-            }
+            var messageWritten = false
+            try {
+                val active = withContext(Dispatchers.IO) {
+                    providerRepository.resolveForSend(conversationId)
+                }
             if (active == null) {
                 restoreFailedSend(text, editingId, "请先在设置中添加并启用模型", drafts)
                 return@launch
@@ -660,6 +755,7 @@ class ChatViewModel(
                         error = "请先在设置中填写 API Key",
                         activeProvider = active.provider,
                         activeModel = active.model,
+                        activeServiceReady = isServiceReady(active),
                     )
                 }
                 return@launch
@@ -669,11 +765,11 @@ class ChatViewModel(
                 it.copy(
                     activeProvider = active.provider,
                     activeModel = active.model,
+                        activeServiceReady = isServiceReady(active),
                 )
             }
 
-            try {
-                val history = if (editingId != null) {
+            val history = if (editingId != null) {
                     val all = repository.getMessages(conversationId)
                     val index = all.indexOfFirst {
                         it.id == editingId && it.role == MessageRole.USER
@@ -683,6 +779,7 @@ class ChatViewModel(
                         return@launch
                     }
                     repository.updateUserMessage(editingId, text)
+                    messageWritten = true
                     repository.deleteMessages(conversationId, all.drop(index + 1).map { it.id })
                     _state.update { it.copy(editingMessageId = null) }
                     repository.getMessages(conversationId)
@@ -693,6 +790,7 @@ class ChatViewModel(
                         attachments = drafts,
                         preview = text.ifBlank { previewOfDrafts(drafts) },
                     )
+                    messageWritten = true
                     if (
                         snapshot.settings.autoTitleEnabled &&
                         (
@@ -729,12 +827,16 @@ class ChatViewModel(
                     userQuestion = text,
                 )
             } catch (error: Exception) {
-                _state.update {
-                    it.copy(
-                        isStreaming = false,
-                        isSearching = false,
-                        error = error.message ?: "发送失败",
-                    )
+                if (!messageWritten) {
+                    restoreFailedSend(text, editingId, error.message ?: "发送失败", drafts)
+                } else {
+                    _state.update {
+                        it.copy(
+                            isStreaming = false,
+                            isSearching = false,
+                            error = error.message ?: "发送失败",
+                        )
+                    }
                 }
             }
         }
@@ -784,6 +886,7 @@ class ChatViewModel(
                         error = "请先在设置中填写 API Key",
                         activeProvider = active.provider,
                         activeModel = active.model,
+                        activeServiceReady = isServiceReady(active),
                     )
                 }
                 return@launch
@@ -806,6 +909,7 @@ class ChatViewModel(
                     omittedMessages = 0,
                     activeProvider = active.provider,
                     activeModel = active.model,
+                        activeServiceReady = isServiceReady(active),
                 )
             }
 
@@ -818,6 +922,7 @@ class ChatViewModel(
                 mode = SearchMode.OFF,
                 userQuestion = userQuestion,
                 initialContent = message.content,
+                initialReasoning = message.reasoning,
                 continuation = true,
                 preserveCitations = true,
             )
@@ -922,45 +1027,63 @@ class ChatViewModel(
         mode: String,
         userQuestion: String,
         initialContent: String = "",
+        initialReasoning: String = "",
         continuation: Boolean = false,
         preserveCitations: Boolean = false,
     ) {
         streamJob?.cancel()
         streamJob = viewModelScope.launch {
             val content = StringBuilder(initialContent)
-            var addedChars = 0
-            val reasoning = StringBuilder()
+            val reasoning = StringBuilder(initialReasoning)
             val searchContext = SearchContext()
-            val searchCredentials = providerRepository.deepSeekSearchCredentials()
-            val messageAttachments = withContext(Dispatchers.IO) {
-                repository.getAttachments(conversationId)
-                    .groupBy { it.messageId }
-                    .mapValues { (_, attachments) ->
-                        MessageAttachments(
-                            prepared = prepareAttachments(attachments),
-                            tokens = AttachmentBudget.tokens(attachments),
-                        )
-                    }
-            }
-            val built = buildApiMessages(
-                history = history,
-                mode = mode,
-                contextWindow = active.model.contextWindow,
-                budgetEnabled = settings.contextBudgetEnabled,
-                budgetScale = 1f,
-                continuation = continuation,
-                attachments = messageAttachments,
-                supportsVision = active.model.supportsVision,
-            )
-            var apiMessages = built.messages
-            var failure: String? = null
-            var searchFailed = false
-            var toolRounds = 0
-            var overflowRetried = false
+            var addedChars = 0
+            var lastUiUpdateAt = 0L
+            var persistenceJob: Job? = null
 
-            _state.update { it.copy(omittedMessages = built.omitted) }
+            fun isVisibleStream(): Boolean =
+                currentConversationId == conversationId &&
+                    _state.value.streamingMessageId == assistantId
 
             try {
+                persistenceJob = launch {
+                    while (true) {
+                        delay(STREAM_PERSIST_INTERVAL_MS)
+                        if (content.isNotEmpty() || reasoning.isNotEmpty()) {
+                            repository.updateAssistant(
+                                messageId = assistantId,
+                                content = content.toString(),
+                                reasoning = reasoning.toString(),
+                                status = MessageStatus.STREAMING,
+                            )
+                        }
+                    }
+                }
+                val searchCredentials = providerRepository.deepSeekSearchCredentials()
+                val messageAttachments = withContext(Dispatchers.IO) {
+                    repository.getAttachments(conversationId).groupBy { it.messageId }
+                }
+                val built = buildApiMessages(
+                    history = history,
+                    mode = mode,
+                    contextWindow = active.model.contextWindow,
+                    maxOutputTokens = active.model.maxOutputTokens,
+                    budgetEnabled = settings.contextBudgetEnabled,
+                    budgetScale = 1f,
+                    continuation = continuation,
+                    attachments = messageAttachments,
+                    supportsVision = active.model.supportsVision,
+                    supportsTools = active.model.supportsTools,
+                )
+                var apiMessages = built.messages
+                var failure: String? = null
+                var searchFailed = false
+                var toolRounds = 0
+                var overflowRetried = false
+
+                if (isVisibleStream()) {
+                    _state.update { it.copy(omittedMessages = built.omitted) }
+                }
+
                 while (true) {
                     val allowTools = SearchMode.isOn(mode) &&
                         active.model.supportsTools &&
@@ -991,33 +1114,29 @@ class ChatViewModel(
                         model = active.model.apiName,
                         messages = apiMessages,
                         tools = tools,
+                        maxOutputTokens = active.model.maxOutputTokens,
+                        streaming = active.model.supportsStreaming,
                     ).collect { event ->
                         when (event) {
                             is ChatStreamEvent.Delta -> {
                                 content.append(event.text)
                                 addedChars += event.text.length
                                 roundContent.append(event.text)
-                                if (settings.streamingEnabled) {
+                                val now = System.currentTimeMillis()
+                                if (
+                                    settings.streamingEnabled &&
+                                    isVisibleStream() &&
+                                    now - lastUiUpdateAt >= STREAM_UI_INTERVAL_MS
+                                ) {
                                     _state.update { it.copy(streamingContent = content.toString()) }
+                                    lastUiUpdateAt = now
                                 }
                             }
 
-                            is ChatStreamEvent.Reasoning -> {
-                                reasoning.append(event.text)
-                            }
-
-                            is ChatStreamEvent.ReasoningItem -> {
-                                roundReasoningItems += event.item
-                            }
-
-                            is ChatStreamEvent.ToolCallsReady -> {
-                                calls = event.calls
-                            }
-
-                            is ChatStreamEvent.Failed -> {
-                                roundFailure = event.message
-                            }
-
+                            is ChatStreamEvent.Reasoning -> reasoning.append(event.text)
+                            is ChatStreamEvent.ReasoningItem -> roundReasoningItems += event.item
+                            is ChatStreamEvent.ToolCallsReady -> calls = event.calls
+                            is ChatStreamEvent.Failed -> roundFailure = event.message
                             is ChatStreamEvent.Completed -> Unit
                         }
                     }
@@ -1033,14 +1152,19 @@ class ChatViewModel(
                                 history = history,
                                 mode = mode,
                                 contextWindow = active.model.contextWindow,
+                                maxOutputTokens = active.model.maxOutputTokens,
                                 budgetEnabled = true,
                                 budgetScale = 0.5f,
                                 continuation = continuation,
                                 attachments = messageAttachments,
                                 supportsVision = active.model.supportsVision,
+                                supportsTools = active.model.supportsTools,
+                                minKeep = 1,
                             )
                             apiMessages = retry.messages
-                            _state.update { it.copy(omittedMessages = retry.omitted) }
+                            if (isVisibleStream()) {
+                                _state.update { it.copy(omittedMessages = retry.omitted) }
+                            }
                             continue
                         }
                         failure = if (ContextOverflow.isOverflow(roundFailure)) {
@@ -1051,6 +1175,10 @@ class ChatViewModel(
                         break
                     }
                     if (calls.isEmpty()) break
+                    if (!allowTools) {
+                        failure = "模型请求了当前不可用的工具"
+                        break
+                    }
 
                     apiMessages += ChatApiMessage.Assistant(
                         content = roundContent.toString().ifBlank { null },
@@ -1058,7 +1186,7 @@ class ChatViewModel(
                         reasoningItems = roundReasoningItems,
                     )
 
-                    _state.update { it.copy(isSearching = true) }
+                    if (isVisibleStream()) _state.update { it.copy(isSearching = true) }
                     val execution = executeToolCalls(
                         calls = calls,
                         userQuestion = userQuestion,
@@ -1066,7 +1194,7 @@ class ChatViewModel(
                         credentials = searchCredentials,
                         context = searchContext,
                     )
-                    _state.update { it.copy(isSearching = false) }
+                    if (isVisibleStream()) _state.update { it.copy(isSearching = false) }
 
                     if (execution.searchFailed) searchFailed = true
                     apiMessages += execution.messages
@@ -1077,12 +1205,7 @@ class ChatViewModel(
                     failure = "没有收到回复，请重试"
                 }
 
-                val status = if (failure == null) {
-                    MessageStatus.COMPLETED
-                } else {
-                    MessageStatus.FAILED
-                }
-
+                val status = if (failure == null) MessageStatus.COMPLETED else MessageStatus.FAILED
                 withContext(NonCancellable) {
                     if (!preserveCitations) {
                         repository.replaceCitations(
@@ -1099,15 +1222,15 @@ class ChatViewModel(
                     )
                 }
 
-                if (!settings.streamingEnabled) {
-                    _state.update { it.copy(streamingContent = content.toString()) }
-                }
-                if (failure != null) {
-                    _state.update { it.copy(error = failure) }
-                }
-                if (searchFailed) {
-                    _state.update {
-                        it.copy(searchNotice = "搜索暂时不可用，已基于已有知识回答")
+                if (isVisibleStream()) {
+                    if (!settings.streamingEnabled) {
+                        _state.update { it.copy(streamingContent = content.toString()) }
+                    }
+                    if (failure != null) _state.update { it.copy(error = failure) }
+                    if (searchFailed) {
+                        _state.update {
+                            it.copy(searchNotice = "搜索暂时不可用，已基于已有知识回答")
+                        }
                     }
                 }
             } catch (cancel: CancellationException) {
@@ -1142,15 +1265,21 @@ class ChatViewModel(
                         error = error.message,
                     )
                 }
-                _state.update { it.copy(error = error.message ?: "生成失败") }
+                if (currentConversationId == conversationId) {
+                    _state.update { it.copy(error = error.message ?: "生成失败") }
+                }
             } finally {
-                _state.update {
-                    it.copy(
-                        isStreaming = false,
-                        isSearching = false,
-                        streamingMessageId = null,
-                        streamingContent = "",
-                    )
+                persistenceJob?.cancel()
+                if (streamJob == kotlin.coroutines.coroutineContext.job) {
+                    streamJob = null
+                    _state.update {
+                        it.copy(
+                            isStreaming = false,
+                            isSearching = false,
+                            streamingMessageId = null,
+                            streamingContent = "",
+                        )
+                    }
                 }
             }
         }
@@ -1329,6 +1458,7 @@ class ChatViewModel(
                     searchNotice = null,
                     activeProvider = active.provider,
                     activeModel = active.model,
+                        activeServiceReady = isServiceReady(active),
                     omittedMessages = 0,
                 )
             }
@@ -1439,10 +1569,12 @@ class ChatViewModel(
                 return@launch
             }
             repository.updateConversationModel(conversationId, providerId, modelId)
+            val active = ActiveProvider(provider, model, providerRepository.getKey(providerId))
             _state.update {
                 it.copy(
                     activeProvider = provider,
                     activeModel = model,
+                        activeServiceReady = isServiceReady(active),
                 )
             }
         }
@@ -1454,27 +1586,45 @@ class ChatViewModel(
             else -> SettingsStore.DEFAULT_FRESHNESS
         }
         val bochaKey = updated.bochaApiKey.trim()
+        val deepSeekBaseUrl = updated.deepSeekSearchBaseUrl.trim()
+        val bochaBaseUrl = updated.bochaBaseUrl.trim()
+            .ifBlank { SettingsStore.DEFAULT_BOCHA_BASE_URL }
+        if (deepSeekBaseUrl.isNotBlank()) {
+            NetworkSecurity.validateEndpoint(deepSeekBaseUrl, allowCleartext = false)?.let {
+                _state.update { state -> state.copy(error = "DeepSeek 搜索端点：$it") }
+                return
+            }
+        }
+        NetworkSecurity.validateEndpoint(bochaBaseUrl, allowCleartext = false)?.let {
+            _state.update { state -> state.copy(error = "Bocha 搜索端点：$it") }
+            return
+        }
         val requestedProvider = SearchKind.fromId(updated.searchProvider)
         val resolvedProvider = SearchProviderPolicy.resolve(
             selected = requestedProvider,
             deepSeekEnabled = updated.deepSeekSearchEnabled,
             bochaEnabled = updated.bochaSearchEnabled,
             bochaKeyConfigured = bochaKey.isNotBlank(),
-        ) ?: requestedProvider
+            deepSeekKeyConfigured = updated.deepSeekSearchKey.isNotBlank() ||
+                updated.deepSeekProviderKeyConfigured,
+        )
         val normalized = updated.copy(
             bochaApiKey = bochaKey,
             deepSeekSearchKey = updated.deepSeekSearchKey.trim(),
-            deepSeekSearchBaseUrl = updated.deepSeekSearchBaseUrl.trim(),
-            bochaBaseUrl = updated.bochaBaseUrl.trim()
-                .ifBlank { SettingsStore.DEFAULT_BOCHA_BASE_URL },
-            searchProvider = resolvedProvider.id,
+            deepSeekSearchBaseUrl = deepSeekBaseUrl,
+            bochaBaseUrl = bochaBaseUrl,
+            searchProvider = (resolvedProvider ?: requestedProvider).id,
             searchCount = updated.searchCount.coerceIn(3, 10),
             searchTimeoutMs = updated.searchTimeoutMs.coerceIn(
                 SettingsStore.MIN_SEARCH_TIMEOUT_MS,
                 SettingsStore.MAX_SEARCH_TIMEOUT_MS,
             ),
             bochaFreshness = freshness,
-            defaultSearchMode = SearchMode.normalize(updated.defaultSearchMode),
+            defaultSearchMode = if (resolvedProvider == null) {
+                SearchMode.OFF
+            } else {
+                SearchMode.normalize(updated.defaultSearchMode)
+            },
             paperTone = PaperTone.normalize(updated.paperTone),
             darkMode = DarkMode.normalize(updated.darkMode),
             fontScale = FontScale.normalize(updated.fontScale),
@@ -1598,22 +1748,24 @@ class ChatViewModel(
         history: List<MessageEntity>,
         mode: String,
         contextWindow: Int,
+        maxOutputTokens: Int,
         budgetEnabled: Boolean = true,
         budgetScale: Float = 1f,
         continuation: Boolean = false,
-        attachments: Map<String, MessageAttachments> = emptyMap(),
+        attachments: Map<String, List<AttachmentEntity>> = emptyMap(),
         supportsVision: Boolean = true,
+        supportsTools: Boolean = true,
+        minKeep: Int = MIN_KEEP_MESSAGES,
     ): BuiltContext {
         val turns = history.filter {
             (it.role == MessageRole.USER || it.role == MessageRole.ASSISTANT) &&
-                (
-                    it.content.isNotBlank() ||
-                        attachments[it.id]?.prepared?.isNotEmpty() == true
-                    )
+                (it.content.isNotBlank() || !attachments[it.id].isNullOrEmpty())
         }
-        val system = systemPrompt(mode, continuation)
+        val searchEnabled = SearchMode.isOn(mode) && supportsTools
+        val system = systemPrompt(mode, continuation, supportsTools)
         val reserve = TokenEstimator.estimate(system) +
-            if (SearchMode.isOn(mode)) TOOL_PROMPT_RESERVE_TOKENS else 0
+            maxOutputTokens.coerceAtLeast(1) +
+            if (searchEnabled) TOOL_PROMPT_RESERVE_TOKENS else 0
         val budget = if (budgetEnabled) {
             val base = (ContextBudget.budgetFor(contextWindow) - reserve).coerceAtLeast(1)
             (base * budgetScale).toInt().coerceAtLeast(1)
@@ -1623,11 +1775,11 @@ class ChatViewModel(
         val selection = ContextBudget.selectNewest(
             items = turns,
             budget = budget,
-            minKeep = MIN_KEEP_MESSAGES,
+            minKeep = minKeep,
             estimate = { message ->
                 TokenEstimator.estimate(message.content) +
                     MESSAGE_OVERHEAD_TOKENS +
-                    (attachments[message.id]?.tokens ?: 0)
+                    AttachmentBudget.tokens(attachments[message.id].orEmpty())
             },
         )
 
@@ -1635,7 +1787,11 @@ class ChatViewModel(
             messages = mutableListOf<ChatApiMessage>().apply {
                 add(ChatApiMessage.Text("system", system))
                 selection.kept.forEach { message ->
-                    val parts = attachments[message.id]?.prepared.orEmpty()
+                    val parts = if (message.role == MessageRole.USER) {
+                        prepareAttachments(attachments[message.id].orEmpty())
+                    } else {
+                        emptyList()
+                    }
                     val images = parts.filterIsInstance<PreparedAttachment.Image>()
                     val documents = parts.filterIsInstance<PreparedAttachment.Document>()
 
@@ -1728,7 +1884,11 @@ class ChatViewModel(
         }
     }
 
-    private fun systemPrompt(mode: String, continuation: Boolean): String = buildString {
+    private fun systemPrompt(
+        mode: String,
+        continuation: Boolean,
+        supportsTools: Boolean,
+    ): String = buildString {
         append("你是 PaperChat 中的 AI 助手，运行在用户的手机上。")
         append("请用简洁、结构化的 Markdown 回答，代码块标注语言。")
         append("不要编造事实；不确定时直接说明。回答语言与用户一致。")
@@ -1738,7 +1898,7 @@ class ChatViewModel(
             append("你正在续写一条被中断的助手回复。请从断开处自然继续，")
             append("不要重复已经输出的内容，也不要重新开头。")
         }
-        if (SearchMode.isOn(mode)) {
+        if (SearchMode.isOn(mode) && supportsTools) {
             append("当问题需要最新或可核查的信息时，调用 web_search 工具检索。")
             append("如果提供了搜索结果，必须基于这些结果回答，并在句末用 [1]、[2] 这样的编号标注引用。")
             append("不要编造来源；没有依据时明确说明。")
@@ -1762,11 +1922,6 @@ class ChatViewModel(
     private data class BuiltContext(
         val messages: MutableList<ChatApiMessage>,
         val omitted: Int,
-    )
-
-    private data class MessageAttachments(
-        val prepared: List<PreparedAttachment> = emptyList(),
-        val tokens: Int = 0,
     )
 
     private sealed interface PreparedAttachment {
@@ -1798,6 +1953,8 @@ class ChatViewModel(
         private const val UNLIMITED_BUDGET = 1_000_000_000
         private const val QUOTE_MAX_CHARS = 600
         private const val QUOTE_MAX_LINES = 12
+        private const val STREAM_PERSIST_INTERVAL_MS = 5_000L
+        private const val STREAM_UI_INTERVAL_MS = 50L
 
         fun factory(container: AppContainer): ViewModelProvider.Factory = viewModelFactory {
             initializer {
@@ -1809,6 +1966,8 @@ class ChatViewModel(
                     searchService = container.searchService,
                     storageManager = container.storageManager,
                     attachmentProcessor = container.attachmentProcessor,
+                    networkStatus = container.networkStatus,
+                    recoverLocalData = container::recoverLocalData,
                 )
             }
         }

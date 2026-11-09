@@ -1,17 +1,21 @@
 package com.paperchat.data
 
+import androidx.room.withTransaction
 import com.paperchat.data.attachments.AttachmentStore
 import com.paperchat.data.attachments.DraftAttachment
 import java.util.UUID
 
 class ConversationRepository(
     private val dao: ChatDao,
+    private val database: PaperChatDatabase,
     private val attachmentStore: AttachmentStore,
 ) {
 
     fun observeConversations() = dao.observeConversations()
 
-    fun observeSearchConversations(query: String) = dao.searchConversations(query)
+    fun observeSearchConversations(query: String) = dao.searchConversations(
+        query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_"),
+    )
 
     fun observeMessages(conversationId: String) = dao.observeMessages(conversationId)
 
@@ -71,34 +75,36 @@ class ConversationRepository(
             status = MessageStatus.COMPLETED,
             createdAt = now,
         )
-        dao.insertMessage(message)
-        if (attachments.isNotEmpty()) {
-            dao.insertAttachments(
-                attachments.mapIndexed { index, draft ->
-                    AttachmentEntity(
-                        id = draft.id,
-                        messageId = message.id,
-                        kind = draft.kind,
-                        fileName = draft.fileName,
-                        mimeType = draft.mimeType,
-                        sizeBytes = draft.sizeBytes,
-                        localPath = draft.localPath,
-                        sendPath = draft.sendPath,
-                        width = draft.width,
-                        height = draft.height,
-                        extractedText = draft.extractedText,
-                        textTruncated = draft.textTruncated,
-                        sortOrder = index,
-                        createdAt = now,
-                    )
-                },
+        database.withTransaction {
+            dao.insertMessage(message)
+            if (attachments.isNotEmpty()) {
+                dao.insertAttachments(
+                    attachments.mapIndexed { index, draft ->
+                        AttachmentEntity(
+                            id = draft.id,
+                            messageId = message.id,
+                            kind = draft.kind,
+                            fileName = draft.fileName,
+                            mimeType = draft.mimeType,
+                            sizeBytes = draft.sizeBytes,
+                            localPath = draft.localPath,
+                            sendPath = draft.sendPath,
+                            width = draft.width,
+                            height = draft.height,
+                            extractedText = draft.extractedText,
+                            textTruncated = draft.textTruncated,
+                            sortOrder = index,
+                            createdAt = now,
+                        )
+                    },
+                )
+            }
+            dao.updatePreview(
+                conversationId,
+                previewOf(preview?.takeIf { it.isNotBlank() } ?: text),
+                now,
             )
         }
-        dao.updatePreview(
-            conversationId,
-            previewOf(preview?.takeIf { it.isNotBlank() } ?: text),
-            now,
-        )
         return message
     }
 
@@ -188,8 +194,10 @@ class ConversationRepository(
     }
 
     suspend fun replaceCitations(messageId: String, citations: List<CitationEntity>) {
-        dao.deleteCitations(messageId)
-        if (citations.isNotEmpty()) dao.insertCitations(citations)
+        database.withTransaction {
+            dao.deleteCitations(messageId)
+            if (citations.isNotEmpty()) dao.insertCitations(citations)
+        }
     }
 
     suspend fun stopStaleStreams() {

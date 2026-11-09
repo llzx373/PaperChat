@@ -107,6 +107,31 @@ class ChatDaoTest {
         }
     }
 
+    @Test
+    fun messagesWithSameTimestampKeepInsertionOrder() {
+        runBlocking {
+            dao.insertConversation(conversation("c1"))
+            dao.insertMessage(message("first", "c1"))
+            dao.insertMessage(message("second", "c1"))
+
+            assertThat(dao.getMessages("c1").map { it.id })
+                .containsExactly("first", "second")
+                .inOrder()
+        }
+    }
+
+    @Test
+    fun escapedLikeWildcardsSearchLiterally() {
+        runBlocking {
+            dao.insertConversation(conversation("percent").copy(title = "100% 完成"))
+            dao.insertConversation(conversation("plain").copy(title = "100 完成"))
+
+            assertThat(dao.searchConversations("\\%").first().map { it.id })
+                .containsExactly("percent")
+            assertThat(dao.searchConversations("\\_").first()).isEmpty()
+        }
+    }
+
     private fun conversation(id: String) = ConversationEntity(
         id = id,
         title = "会话",

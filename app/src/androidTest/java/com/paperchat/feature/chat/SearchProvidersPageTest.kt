@@ -79,4 +79,26 @@ class SearchProvidersPageTest {
         assertThat(saved!!.deepSeekSearchEnabled).isFalse()
         assertThat(saved!!.bochaSearchEnabled).isFalse()
     }
+
+    @Test
+    fun cleartextSearchEndpointDoesNotSave() {
+        var saved: ChatSettings? = null
+        compose.setContent {
+            PaperChatTheme(motionScale = 0f) {
+                SearchProvidersPage(
+                    initial = ChatSettings(bochaBaseUrl = "http://search.example.com"),
+                    testState = SearchTestState.Idle,
+                    onBack = {},
+                    onSave = { saved = it },
+                    onTest = {},
+                )
+            }
+        }
+
+        compose.onNodeWithText("保存").performClick()
+
+        assertThat(saved).isNull()
+        compose.onNodeWithText("仅允许 HTTPS；该供应商未允许 HTTP 明文连接，请先在供应商设置中开启「允许 HTTP」")
+            .assertExists()
+    }
 }

@@ -494,17 +494,17 @@ v1.0 只内置两家，不允许新增或删除：
 | 场景 | 行为 | 状态 |
 | --- | --- | --- |
 | 无 API Key | 首次进入引导配置；Debug 若有 `.env`，自动创建 DeepSeek / SiliconFlow / Bocha | `[x]` 首次说明页 + 输入栏「去设置」提示 |
-| Bocha 未配置 Key | 搜索提供商列表中显示「未配置」，不可选；DeepSeek 搜索仍可用 | `[x]` |
-| 无网络 | 允许阅读历史，发送按钮禁用并提示 | `[ ]` |
-| 模型不支持流式 | 退化为一次性返回，显示加载态 | `[ ]` |
-| 模型不支持工具 | 隐藏搜索开关，按普通对话处理 | `[ ]` |
+| Bocha 未配置 Key | 搜索提供商列表中显示「未配置」，不可选；DeepSeek 有 Key 时仍可用 | `[x]` |
+| 无网络 | 允许阅读历史，发送按钮禁用并提示 | `[x]` |
+| 模型不支持流式 | 退化为一次性返回，显示加载态 | `[x]` |
+| 模型不支持工具 | 隐藏搜索开关，按普通对话处理 | `[x]` |
 | 图片过大 | 压缩后仍超限则提示更换图片 | `[x]` |
 | PDF 无文本层 | 渲染页面为图片（最多 10 页），提示「已转为图片发送」 | `[x]` |
 | 附件解析失败 | 保留原文件，提示失败原因 | `[x]` |
 | DeepSeek 402 | 提示余额不足，提供充值说明 | `[x]` |
 | 正文抓取失败 / 超时 | 回退该条摘要，不阻塞回答 | `[x]` |
 | 本地模型连不上 | 依次提示地址、`OLLAMA_HOST`、防火墙、HTTP/证书开关 | `[x]` |
-| 数据库损坏 | 启动时检测，隔离损坏数据并提供导出 / 清空 | `[ ]` |
+| 数据库损坏 | 启动时检测，停止损坏库的观察者，确认后清除会话与附件并重开 | `[x]` |
 | 低端机 | 自动降低动效（关闭模糊与纸纹动画） | `[x]` |
 
 ### 3.11 分发与版本
@@ -979,6 +979,8 @@ interface LlmClient {
         model: String,
         messages: List<ChatApiMessage>,
         tools: List<ToolDefinition> = emptyList(),
+        maxOutputTokens: Int = 4096,
+        streaming: Boolean = true,
     ): Flow<ChatStreamEvent>
 }
 
@@ -1077,7 +1079,7 @@ ChatViewModel.send()
 - `[x]` **超限重试**：上下文超限时自动缩小预算重试一次。
 - `[x]` **搜索时间注入**：见 FR-CHAT-06。
 - `[x]` **继续生成**：流式中断后保留已接收内容，支持从断点继续。
-- `[ ]` **持久化节流**：当前只在完成 / 停止 / 失败时落库；流式过程中每 5s 落库一次可降低进程被杀损失。
+- `[x]` **持久化节流**：流式过程中每 5s 落库一次，并在完成 / 停止 / 失败时保存最终状态。
 - `[x]` **重试动作**：错误条提供「去设置」「重试」；「继续生成」已做。
 
 #### 生成取消
@@ -1176,8 +1178,8 @@ URL: https://...
 ### 5.8 Markdown 渲染
 
 - 使用 commonmark-java 解析，转换为自定义 `MdBlock`，Compose 按块渲染。
-- 支持标题、段落、列表、引用、代码块、表格、图片、链接、引用上标。
-- 流式解析策略：维护完整文本 buffer，解析节流 100ms；已闭合块稳定缓存，末尾未闭合部分按纯文本渲染。
+- 支持标题、段落、列表、引用、代码块、表格、图片、链接、删除线与引用上标；链接仅允许 HTTP/HTTPS。
+- 流式渲染策略：维护完整文本 buffer，UI 更新按 50ms 合并，结束时始终渲染完整内容；CommonMark 支持未闭合代码块。
 - 代码块横向滚动、复制；语法高亮待做。
 - 表格横向滚动，首行加粗。
 - 公式 v1.0 按源码展示。
@@ -1254,18 +1256,21 @@ OkHttpClient.Builder()
 | `ContextBudgetTest` | Token 估算、128k 预算、历史裁剪、最少保留、搜索两态与历史 `FORCE` 兼容 |
 | `ConversationMarkdownTest` | 会话 Markdown 导出、来源列表、空占位跳过、文件名清洗 |
 | `AttachmentBudgetTest` | 图片固定 token、文档文本 token 估算 |
-| `MarkdownParserTest` | 标题、列表、引用、代码块、表格、图片、引用上标、流式尾块 |
-| `SearchProviderPolicyTest` | 搜索提供商启用 / 禁用与回退 |
+| `MarkdownParserTest` | 标题、列表、引用、代码块、表格、图片、删除线、URL 白名单、引用上标、流式尾块 |
+| `SearchProviderPolicyTest` | 搜索提供商启用 / 禁用、Key 检查与回退 |
 | `MotionPolicyTest` | 系统移除动画与低端机动效上限 |
-| `ChatCompletionsClientTest` | SSE 文本、工具调用增量、图片 payload、错误映射、取消 |
-| `DeepSeekResponsesClientTest` | SSE 文本 / reasoning、工具调用、图片 payload、错误映射 |
-| `AnthropicClientTest` | SSE 文本 / thinking、工具调用、图片 payload、错误映射 |
-| `DeepSeekSearchClientTest` | 搜索 / Fetch 请求与响应、排序、错误映射 |
-| `BochaSearchClientTest` | 搜索请求、`datePublished`、未配置 Key |
+| `ConnectionTesterTest` | 连接测试遵循模型流式能力 |
+| `ChatCompletionsClientTest` | SSE 文本、EOF 中断、非流式响应、输出上限、工具调用、图片 payload、错误映射、取消 |
+| `DeepSeekResponsesClientTest` | SSE 文本 / reasoning、EOF 中断、非流式响应、输出上限、工具调用、图片 payload、错误映射 |
+| `AnthropicClientTest` | SSE 文本 / thinking、EOF 中断、非流式响应、输出上限、工具调用、图片 payload、错误映射 |
+| `DeepSeekSearchClientTest` | 搜索 / Fetch 请求与响应、排序、HTTPS 限制、错误映射 |
+| `BochaSearchClientTest` | 搜索请求、`datePublished`、HTTPS 限制、未配置 Key |
 | `SearchServiceTest` | 超时、单条失败、全部失败、Fetch 跳过 |
-| `ChatDaoTest` | DAO、全文搜索、级联删除、附件排序（仪器测试） |
-| `DatabaseMigrationTest` | 迁移 1→5（仪器测试） |
-| `PaperComposerTest` | 发送、停止、附件菜单、搜索开关（Compose UI） |
+| `ChatViewModelTest` | 清空竞态、会话切换、继续生成、流式持久化、离线输入、模型参数、超限重试（仪器测试） |
+| `ProviderRepositoryTest` | 名称校验、不可用模型、锁定协议、密钥存取（仪器测试） |
+| `ChatDaoTest` | DAO、字面量搜索、同时间戳顺序、级联删除、附件排序（仪器测试） |
+| `DatabaseMigrationTest` | 迁移 1→6（仪器测试） |
+| `PaperComposerTest` | 发送、停止、离线禁用、工具能力、附件菜单、搜索开关（Compose UI） |
 | `MessageItemTest` | 来源、AI 标识、文档附件打开（Compose UI） |
 | `SearchProvidersPageTest` | 提供商开关、保存回退（Compose UI） |
 | `AddProviderPageTest` | 新增供应商表单（Compose UI） |

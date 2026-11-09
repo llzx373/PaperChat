@@ -59,6 +59,7 @@ class ProvidersViewModel(
     val state = _state.asStateFlow()
 
     private var modelsJob: Job? = null
+    private var selectionGeneration = 0L
 
     init {
         viewModelScope.launch {
@@ -82,6 +83,7 @@ class ProvidersViewModel(
     }
 
     fun openProvider(providerId: String) {
+        val generation = ++selectionGeneration
         modelsJob?.cancel()
         _state.update {
             it.copy(
@@ -89,6 +91,7 @@ class ProvidersViewModel(
                 selectedProvider = null,
                 selectedKey = "",
                 models = emptyList(),
+                loadingModels = false,
                 modelError = null,
                 connectionTest = ConnectionTestState.Idle,
                 error = null,
@@ -97,7 +100,9 @@ class ProvidersViewModel(
 
         modelsJob = viewModelScope.launch {
             providerRepository.observeModels(providerId).collect { models ->
-                _state.update { it.copy(models = models) }
+                if (generation == selectionGeneration) {
+                    _state.update { it.copy(models = models) }
+                }
             }
         }
 
@@ -107,6 +112,7 @@ class ProvidersViewModel(
             } ?: return@launch
             val key = withContext(Dispatchers.IO) { providerRepository.getKey(providerId) }
             val models = withContext(Dispatchers.IO) { providerRepository.getModels(providerId) }
+            if (generation != selectionGeneration) return@launch
             _state.update {
                 it.copy(
                     selectedProvider = provider,
@@ -121,6 +127,7 @@ class ProvidersViewModel(
     }
 
     fun closeProvider() {
+        selectionGeneration++
         modelsJob?.cancel()
         _state.update {
             it.copy(
@@ -146,23 +153,32 @@ class ProvidersViewModel(
     ) {
         viewModelScope.launch {
             _state.update { it.copy(saving = true, error = null) }
-            when (
-                val result = providerRepository.createProvider(
-                    name = name,
-                    protocol = protocol,
-                    baseUrl = baseUrl,
-                    apiKey = apiKey,
-                    allowCleartext = allowCleartext,
-                    allowInsecureTls = allowInsecureTls,
-                )
-            ) {
-                is com.paperchat.data.CreateProviderResult.Success -> {
-                    _state.update { it.copy(saving = false, error = null) }
-                    onCreated(result.provider.id)
-                }
+            try {
+                when (
+                    val result = providerRepository.createProvider(
+                        name = name,
+                        protocol = protocol,
+                        baseUrl = baseUrl,
+                        apiKey = apiKey,
+                        allowCleartext = allowCleartext,
+                        allowInsecureTls = allowInsecureTls,
+                    )
+                ) {
+                    is com.paperchat.data.CreateProviderResult.Success -> {
+                        _state.update { it.copy(saving = false, error = null) }
+                        onCreated(result.provider.id)
+                    }
 
-                is com.paperchat.data.CreateProviderResult.Error -> {
-                    _state.update { it.copy(saving = false, error = result.message) }
+                    is com.paperchat.data.CreateProviderResult.Error -> {
+                        _state.update { it.copy(saving = false, error = result.message) }
+                    }
+                }
+            } catch (error: Exception) {
+                _state.update {
+                    it.copy(
+                        saving = false,
+                        error = error.message ?: "供应商保存失败",
+                    )
                 }
             }
         }
@@ -171,11 +187,20 @@ class ProvidersViewModel(
     fun updateProvider(provider: ProviderEntity, key: String) {
         viewModelScope.launch {
             _state.update { it.copy(saving = true, error = null) }
-            val error = withContext(Dispatchers.IO) {
-                providerRepository.updateProvider(provider, key)
+            try {
+                val error = withContext(Dispatchers.IO) {
+                    providerRepository.updateProvider(provider, key)
+                }
+                _state.update { it.copy(saving = false, error = error) }
+                if (error == null) openProvider(provider.id)
+            } catch (error: Exception) {
+                _state.update {
+                    it.copy(
+                        saving = false,
+                        error = error.message ?: "供应商保存失败",
+                    )
+                }
             }
-            _state.update { it.copy(saving = false, error = error) }
-            if (error == null) openProvider(provider.id)
         }
     }
 
@@ -210,10 +235,13 @@ class ProvidersViewModel(
     ) {
         val provider = _state.value.selectedProvider
         if (provider == null || providerId == null || provider.id != providerId) return
+        val generation = selectionGeneration
         viewModelScope.launch {
             _state.update { it.copy(loadingModels = true, modelError = null) }
-            val key = apiKey ?: withContext(Dispatchers.IO) { providerRepository.getKey(provider.id) }
-            when (
+            try {
+                val key = apiKey ?: withContext(Dispatchers.IO) {
+                    providerRepository.getKey(provider.id)
+                }
                 val result = modelListClient.fetch(
                     protocol = protocol ?: ProviderProtocol.fromId(provider.protocol),
                     baseUrl = baseUrl ?: provider.baseUrl,
@@ -221,33 +249,43 @@ class ProvidersViewModel(
                     allowCleartext = allowCleartext ?: provider.allowCleartext,
                     allowInsecureTls = allowInsecureTls ?: provider.allowInsecureTls,
                 )
-            ) {
-                is ModelListOutcome.Success -> {
-                    val chatModels = result.models.filter {
-                        ModelDefaults2026.isChatModel(it.apiName)
+                if (generation != selectionGeneration) return@launch
+                when (result) {
+                    is ModelListOutcome.Success -> {
+                        val chatModels = result.models.filter {
+                            ModelDefaults2026.isChatModel(it.apiName)
+                        }
+                        if (chatModels.isEmpty()) {
+                            _state.update {
+                                it.copy(
+                                    loadingModels = false,
+                                    modelError = "API 返回的模型中没有可用的对话模型",
+                                )
+                            }
+                        } else {
+                            withContext(Dispatchers.IO) {
+                                providerRepository.upsertFetchedModels(provider.id, result.models)
+                            }
+                            if (generation == selectionGeneration) {
+                                _state.update {
+                                    it.copy(loadingModels = false, modelError = null)
+                                }
+                            }
+                        }
                     }
-                    if (chatModels.isEmpty()) {
-                        _state.update {
-                            it.copy(
-                                loadingModels = false,
-                                modelError = "API 返回的模型中没有可用的对话模型",
-                            )
-                        }
-                    } else {
-                        withContext(Dispatchers.IO) {
-                            providerRepository.upsertFetchedModels(provider.id, result.models)
-                        }
-                        _state.update {
-                            it.copy(loadingModels = false, modelError = null)
-                        }
+
+                    is ModelListOutcome.Failed -> _state.update {
+                        it.copy(loadingModels = false, modelError = result.message)
                     }
                 }
-
-                is ModelListOutcome.Failed -> {
+            } catch (cancel: kotlinx.coroutines.CancellationException) {
+                throw cancel
+            } catch (error: Exception) {
+                if (generation == selectionGeneration) {
                     _state.update {
                         it.copy(
                             loadingModels = false,
-                            modelError = result.message,
+                            modelError = error.message ?: "模型列表读取失败",
                         )
                     }
                 }
@@ -324,34 +362,56 @@ class ProvidersViewModel(
     }
 
     fun testConnection(provider: ProviderEntity, key: String) {
-        val model = _state.value.models.firstOrNull { it.isDefault && it.enabled && !it.hidden }
-            ?: _state.value.models.firstOrNull { it.enabled && !it.hidden }
-            ?: _state.value.models.firstOrNull { !it.hidden }
+        val model = _state.value.models.firstOrNull {
+            it.isDefault && it.enabled && !it.hidden && it.available
+        } ?: _state.value.models.firstOrNull { it.enabled && !it.hidden && it.available }
         if (model == null) {
             _state.update {
                 it.copy(
                     connectionTest = ConnectionTestState.Finished(
-                        ConnectionTestResult(false, 0, "请先添加并启用一个模型"),
+                        ConnectionTestResult(false, 0, "请先添加并启用一个可用模型"),
                     ),
                 )
             }
             return
         }
 
+        val generation = selectionGeneration
         _state.update { it.copy(connectionTest = ConnectionTestState.Testing) }
         viewModelScope.launch {
-            val result = connectionTester.test(
-                protocol = ProviderProtocol.fromId(provider.protocol),
-                apiKey = key,
-                baseUrl = provider.baseUrl,
-                model = model.apiName,
-                allowCleartext = provider.allowCleartext,
-                allowInsecureTls = provider.allowInsecureTls,
-            )
-            withContext(Dispatchers.IO) {
-                providerRepository.updateProviderTest(provider.id, result.ok, result.message)
+            try {
+                val result = connectionTester.test(
+                    protocol = ProviderProtocol.fromId(provider.protocol),
+                    apiKey = key,
+                    baseUrl = provider.baseUrl,
+                    model = model.apiName,
+                    allowCleartext = provider.allowCleartext,
+                    allowInsecureTls = provider.allowInsecureTls,
+                    streaming = model.supportsStreaming,
+                )
+                withContext(Dispatchers.IO) {
+                    providerRepository.updateProviderTest(provider.id, result.ok, result.message)
+                }
+                if (generation == selectionGeneration) {
+                    _state.update { it.copy(connectionTest = ConnectionTestState.Finished(result)) }
+                }
+            } catch (cancel: kotlinx.coroutines.CancellationException) {
+                throw cancel
+            } catch (error: Exception) {
+                if (generation == selectionGeneration) {
+                    _state.update {
+                        it.copy(
+                            connectionTest = ConnectionTestState.Finished(
+                                ConnectionTestResult(
+                                    ok = false,
+                                    latencyMs = 0,
+                                    message = error.message ?: "连接测试失败",
+                                ),
+                            ),
+                        )
+                    }
+                }
             }
-            _state.update { it.copy(connectionTest = ConnectionTestState.Finished(result)) }
         }
     }
 

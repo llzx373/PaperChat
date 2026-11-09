@@ -47,14 +47,16 @@ class ChatCompletionsClient(
         model: String,
         messages: List<ChatApiMessage>,
         tools: List<ToolDefinition>,
+        maxOutputTokens: Int,
+        streaming: Boolean,
     ): Flow<ChatStreamEvent> = callbackFlow {
         val endpoint = baseUrl.trimEnd('/') + "/chat/completions"
 
         val payload = buildJsonObject {
             put("model", model)
-            put("stream", true)
+            put("stream", streaming)
             put("temperature", 0.7)
-            put("max_tokens", 4096)
+            put("max_tokens", maxOutputTokens.coerceAtLeast(1))
             putJsonArray("messages") {
                 messages.forEach { message -> add(message.toJson()) }
             }
@@ -78,8 +80,8 @@ class ChatCompletionsClient(
             .url(endpoint)
             .header("Authorization", "Bearer $apiKey")
             .header("Content-Type", "application/json")
-            .header("Accept", "text/event-stream")
-            .header("User-Agent", "PaperChat/0.2 Android")
+            .header("Accept", if (streaming) "text/event-stream" else "application/json")
+            .header("User-Agent", "PaperChat/0.4 Android")
             .post(payload.toString().toRequestBody(JSON_MEDIA_TYPE))
             .build()
 
@@ -95,57 +97,95 @@ class ChatCompletionsClient(
                         return@launch
                     }
 
-                    val source = response.body.source()
                     val pendingCalls = sortedMapOf<Int, PendingToolCall>()
                     var finishReason: String? = null
 
-                    while (isActive) {
-                        val line = source.readUtf8Line() ?: break
-                        if (line.isBlank() || !line.startsWith("data:")) continue
-                        val data = line.removePrefix("data:").trim()
-                        if (data == "[DONE]") break
-                        if (data.isEmpty()) continue
-
-                        val choice = runCatching {
-                            json.parseToJsonElement(data)
-                                .jsonObject["choices"]
-                                ?.jsonArray
-                                ?.firstOrNull()
-                                ?.jsonObject
-                        }.getOrNull() ?: continue
-
-                        val delta = choice["delta"]?.jsonObject
-                        val content = delta?.get("content")?.jsonPrimitive?.contentOrNull
-                        if (!content.isNullOrEmpty()) {
-                            trySend(ChatStreamEvent.Delta(content))
+                    if (!streaming) {
+                        val root = runCatching {
+                            json.parseToJsonElement(response.body.string()).jsonObject
+                        }.getOrNull()
+                        val choice = root?.get("choices")?.jsonArray?.firstOrNull()?.jsonObject
+                        val message = choice?.get("message")?.jsonObject
+                        if (choice == null || message == null) {
+                            trySend(ChatStreamEvent.Failed("响应解析失败"))
+                            close()
+                            return@launch
                         }
-
-                        val reasoning = delta?.get("reasoning_content")?.jsonPrimitive?.contentOrNull
-                        if (!reasoning.isNullOrEmpty()) {
-                            trySend(ChatStreamEvent.Reasoning(reasoning))
+                        message["content"]?.jsonPrimitive?.contentOrNull
+                            ?.takeIf { it.isNotEmpty() }
+                            ?.let { trySend(ChatStreamEvent.Delta(it)) }
+                        message["reasoning_content"]?.jsonPrimitive?.contentOrNull
+                            ?.takeIf { it.isNotEmpty() }
+                            ?.let { trySend(ChatStreamEvent.Reasoning(it)) }
+                        message["tool_calls"]?.jsonArray?.forEachIndexed { index, element ->
+                            val item = runCatching { element.jsonObject }.getOrNull()
+                                ?: return@forEachIndexed
+                            val function = item["function"]?.jsonObject
+                            val name = function?.get("name")?.jsonPrimitive?.contentOrNull
+                                ?: return@forEachIndexed
+                            pendingCalls[index] = PendingToolCall(
+                                id = item["id"]?.jsonPrimitive?.contentOrNull
+                                    ?.ifBlank { null } ?: "call_$index",
+                                name = name,
+                                arguments = StringBuilder(
+                                    function["arguments"]?.jsonPrimitive?.contentOrNull.orEmpty(),
+                                ),
+                            )
                         }
-
-                        delta?.get("tool_calls")?.jsonArray?.forEach { element ->
-                            val item = runCatching { element.jsonObject }.getOrNull() ?: return@forEach
-                            val index = item["index"]?.jsonPrimitive?.intOrNull ?: pendingCalls.size
-                            val pending = pendingCalls.getOrPut(index) { PendingToolCall() }
-
-                            item["id"]?.jsonPrimitive?.contentOrNull
-                                ?.takeIf { it.isNotBlank() }
-                                ?.let { pending.id = it }
-
-                            item["function"]?.jsonObject?.let { function ->
-                                function["name"]?.jsonPrimitive?.contentOrNull
-                                    ?.takeIf { it.isNotBlank() }
-                                    ?.let { pending.name = it }
-                                function["arguments"]?.jsonPrimitive?.contentOrNull
-                                    ?.let { pending.arguments.append(it) }
+                        finishReason = choice["finish_reason"]?.jsonPrimitive?.contentOrNull
+                    } else {
+                        val source = response.body.source()
+                        while (isActive) {
+                            val line = source.readUtf8Line() ?: break
+                            if (line.isBlank() || !line.startsWith("data:")) continue
+                            val data = line.removePrefix("data:").trim()
+                            if (data == "[DONE]") {
+                                if (finishReason == null) finishReason = "stop"
+                                break
                             }
-                        }
+                            if (data.isEmpty()) continue
 
-                        choice["finish_reason"]?.jsonPrimitive?.contentOrNull
-                            ?.takeIf { it != "null" }
-                            ?.let { finishReason = it }
+                            val choice = runCatching {
+                                json.parseToJsonElement(data)
+                                    .jsonObject["choices"]
+                                    ?.jsonArray
+                                    ?.firstOrNull()
+                                    ?.jsonObject
+                            }.getOrNull() ?: continue
+
+                            val delta = choice["delta"]?.jsonObject
+                            val content = delta?.get("content")?.jsonPrimitive?.contentOrNull
+                            if (!content.isNullOrEmpty()) {
+                                trySend(ChatStreamEvent.Delta(content))
+                            }
+
+                            val reasoning = delta?.get("reasoning_content")?.jsonPrimitive?.contentOrNull
+                            if (!reasoning.isNullOrEmpty()) {
+                                trySend(ChatStreamEvent.Reasoning(reasoning))
+                            }
+
+                            delta?.get("tool_calls")?.jsonArray?.forEach { element ->
+                                val item = runCatching { element.jsonObject }.getOrNull() ?: return@forEach
+                                val index = item["index"]?.jsonPrimitive?.intOrNull ?: pendingCalls.size
+                                val pending = pendingCalls.getOrPut(index) { PendingToolCall() }
+
+                                item["id"]?.jsonPrimitive?.contentOrNull
+                                    ?.takeIf { it.isNotBlank() }
+                                    ?.let { pending.id = it }
+
+                                item["function"]?.jsonObject?.let { function ->
+                                    function["name"]?.jsonPrimitive?.contentOrNull
+                                        ?.takeIf { it.isNotBlank() }
+                                        ?.let { pending.name = it }
+                                    function["arguments"]?.jsonPrimitive?.contentOrNull
+                                        ?.let { pending.arguments.append(it) }
+                                }
+                            }
+
+                            choice["finish_reason"]?.jsonPrimitive?.contentOrNull
+                                ?.takeIf { it != "null" }
+                                ?.let { finishReason = it }
+                        }
                     }
 
                     val calls = pendingCalls.values
@@ -157,10 +197,15 @@ class ChatCompletionsClient(
                                 arguments = pending.arguments.toString(),
                             )
                         }
-                    if (calls.isNotEmpty()) {
-                        trySend(ChatStreamEvent.ToolCallsReady(calls))
+                    val completedReason = finishReason
+                    if (completedReason == null) {
+                        trySend(ChatStreamEvent.Failed("连接中断，已保留收到的内容"))
+                    } else {
+                        if (calls.isNotEmpty()) {
+                            trySend(ChatStreamEvent.ToolCallsReady(calls))
+                        }
+                        trySend(ChatStreamEvent.Completed(completedReason))
                     }
-                    trySend(ChatStreamEvent.Completed(finishReason))
                     close()
                 }
             } catch (error: IOException) {
