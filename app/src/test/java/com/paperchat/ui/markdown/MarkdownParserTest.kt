@@ -53,6 +53,60 @@ class MarkdownParserTest {
         val table = blocks[1] as MdBlock.Table
         assertThat(table.header).hasSize(2)
         assertThat(table.rows).hasSize(1)
+        assertThat(table.alignments).isEqualTo(listOf(MdAlignment.START, MdAlignment.START))
+    }
+
+    @Test
+    fun parsesTableColumnAlignments() {
+        val table = MarkdownParser.parse(
+            """
+            | 左 | 中 | 右 |
+            | :-- | :-: | --: |
+            | 1 | 2 | 3 |
+            """.trimIndent(),
+        ).single() as MdBlock.Table
+
+        assertThat(table.alignments)
+            .isEqualTo(listOf(MdAlignment.START, MdAlignment.CENTER, MdAlignment.END))
+    }
+
+    @Test
+    fun parsesTaskListItemsAsReadOnlyCheckboxes() {
+        val list = MarkdownParser.parse(
+            """
+            - [ ] 未完成
+            - [x] 已完成
+            - 普通条目
+            """.trimIndent(),
+        ).single() as MdBlock.BulletList
+
+        assertThat(list.items.map { it.checked }).isEqualTo(listOf(false, true, null))
+        assertThat(list.items.first().blocks).hasSize(1)
+    }
+
+    @Test
+    fun autolinksBareUrls() {
+        val inlines = (MarkdownParser.parse("参考 https://example.com 的说明")
+            .single() as MdBlock.Paragraph).inlines
+        val link = inlines.filterIsInstance<MdInline.Link>().single()
+
+        assertThat(link.url).isEqualTo("https://example.com")
+        assertThat((link.children.single() as MdInline.Text).text)
+            .isEqualTo("https://example.com")
+    }
+
+    @Test
+    fun parsesCommonInlineHtml() {
+        val inlines = (MarkdownParser.parse("第一行<br>第二行 <b>粗体</b> <sup>2</sup>")
+            .single() as MdBlock.Paragraph).inlines
+
+        assertThat(inlines.filterIsInstance<MdInline.Break>().single().hard).isTrue()
+        assertThat(
+            inlines.filterIsInstance<MdInline.Styled>().single { it.bold }.children,
+        ).containsExactly(MdInline.Text("粗体"))
+        assertThat(
+            inlines.filterIsInstance<MdInline.Styled>().single { it.superscript }.children,
+        ).containsExactly(MdInline.Text("2"))
     }
 
     @Test

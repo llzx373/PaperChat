@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -20,7 +19,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CheckBox
+import androidx.compose.material.icons.rounded.CheckBoxOutlineBlank
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -34,7 +36,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -55,6 +59,7 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.BaselineShift
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
@@ -69,7 +74,11 @@ import com.paperchat.ui.motion.inkBloom
 import com.paperchat.ui.motion.paperEmerge
 import com.paperchat.ui.theme.PaperColors
 import com.paperchat.ui.theme.PaperTheme
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.conflate
+import kotlinx.coroutines.withContext
+import org.commonmark.ext.autolink.AutolinkExtension
 import org.commonmark.ext.gfm.strikethrough.Strikethrough
 import org.commonmark.ext.gfm.strikethrough.StrikethroughExtension
 import org.commonmark.ext.gfm.tables.TableBlock
@@ -78,6 +87,8 @@ import org.commonmark.ext.gfm.tables.TableCell
 import org.commonmark.ext.gfm.tables.TableHead
 import org.commonmark.ext.gfm.tables.TableRow
 import org.commonmark.ext.gfm.tables.TablesExtension
+import org.commonmark.ext.task.list.items.TaskListItemMarker
+import org.commonmark.ext.task.list.items.TaskListItemsExtension
 import org.commonmark.node.BlockQuote
 import org.commonmark.node.BulletList
 import org.commonmark.node.Code
@@ -101,17 +112,25 @@ import org.commonmark.node.Text as CmText
 import org.commonmark.node.ThematicBreak
 import org.commonmark.parser.Parser
 
+enum class MdAlignment { START, CENTER, END }
+
+data class MdListItem(
+    val checked: Boolean?,
+    val blocks: List<MdBlock>,
+)
+
 sealed interface MdBlock {
     data class Paragraph(val inlines: List<MdInline>) : MdBlock
     data class Heading(val level: Int, val inlines: List<MdInline>) : MdBlock
-    data class BulletList(val items: List<List<MdBlock>>) : MdBlock
-    data class OrderedList(val start: Int, val items: List<List<MdBlock>>) : MdBlock
+    data class BulletList(val items: List<MdListItem>) : MdBlock
+    data class OrderedList(val start: Int, val items: List<MdListItem>) : MdBlock
     data class Quote(val children: List<MdBlock>) : MdBlock
     data class Code(val language: String?, val code: String) : MdBlock
     data class Image(val url: String, val alt: String) : MdBlock
     data class Table(
         val header: List<List<MdInline>>,
         val rows: List<List<List<MdInline>>>,
+        val alignments: List<MdAlignment>,
     ) : MdBlock
     data object Rule : MdBlock
 }
@@ -123,6 +142,9 @@ sealed interface MdInline {
         val bold: Boolean = false,
         val italic: Boolean = false,
         val strike: Boolean = false,
+        val underline: Boolean = false,
+        val superscript: Boolean = false,
+        val subscript: Boolean = false,
     ) : MdInline
     data class Code(val text: String) : MdInline
     data class Link(val url: String, val children: List<MdInline>) : MdInline
@@ -131,9 +153,21 @@ sealed interface MdInline {
     data class Citation(val index: Int) : MdInline
 }
 
+private data class HtmlTagInline(
+    val name: String,
+    val closing: Boolean,
+) : MdInline
+
 object MarkdownParser {
     private val parser = Parser.builder()
-        .extensions(listOf(TablesExtension.create(), StrikethroughExtension.create()))
+        .extensions(
+            listOf(
+                TablesExtension.create(),
+                StrikethroughExtension.create(),
+                AutolinkExtension.create(),
+                TaskListItemsExtension.create(),
+            ),
+        )
         .build()
 
     fun parse(markdown: String): List<MdBlock> {
@@ -142,8 +176,10 @@ object MarkdownParser {
         return toBlocks(document)
     }
 
-    private fun toBlocks(parent: Node): List<MdBlock> = buildList {
-        var child = parent.firstChild
+    private fun toBlocks(parent: Node): List<MdBlock> = blocksFrom(parent.firstChild)
+
+    private fun blocksFrom(first: Node?): List<MdBlock> = buildList {
+        var child = first
         while (child != null) {
             toBlock(child)?.let(::add)
             child = child.next
@@ -154,7 +190,7 @@ object MarkdownParser {
         is Paragraph -> paragraphBlock(node)
         is Heading -> MdBlock.Heading(node.level, toInlines(node))
         is BulletList -> MdBlock.BulletList(listItems(node))
-        is OrderedList -> MdBlock.OrderedList(node.startNumber, listItems(node))
+        is OrderedList -> MdBlock.OrderedList(node.markerStartNumber ?: 1, listItems(node))
         is BlockQuote -> MdBlock.Quote(toBlocks(node))
         is FencedCodeBlock -> MdBlock.Code(
             language = node.info?.trim()?.substringBefore(' ')?.takeIf { it.isNotBlank() },
@@ -185,10 +221,19 @@ object MarkdownParser {
         return if (inlines.isEmpty()) null else MdBlock.Paragraph(inlines)
     }
 
-    private fun listItems(list: Node): List<List<MdBlock>> = buildList {
+    private fun listItems(list: Node): List<MdListItem> = buildList {
         var child = list.firstChild
         while (child != null) {
-            if (child is ListItem) add(toBlocks(child))
+            if (child is ListItem) {
+                var first = child.firstChild
+                var checked: Boolean? = null
+                val marker = first as? TaskListItemMarker
+                if (marker != null) {
+                    checked = marker.isChecked
+                    first = marker.next
+                }
+                add(MdListItem(checked = checked, blocks = blocksFrom(first)))
+            }
             child = child.next
         }
     }
@@ -196,13 +241,21 @@ object MarkdownParser {
     private fun tableBlock(node: TableBlock): MdBlock.Table? {
         val head = children(node).filterIsInstance<TableHead>().firstOrNull()
         val body = children(node).filterIsInstance<TableBody>().firstOrNull()
-        val headerRow = head?.let { rowsOf(it).firstOrNull() }
-        val header = headerRow?.let { row -> cellsOf(row).map(::toInlines) }.orEmpty()
+        val headerRow = head?.let { rowsOf(it).firstOrNull() } ?: return null
+        val headerCells = cellsOf(headerRow)
+        val header = headerCells.map(::toInlines)
         if (header.isEmpty()) return null
         val rows = body?.let { bodyNode ->
             rowsOf(bodyNode).map { row -> cellsOf(row).map(::toInlines) }
         }.orEmpty()
-        return MdBlock.Table(header, rows)
+        val alignments = headerCells.map { cell ->
+            when (cell.alignment) {
+                TableCell.Alignment.CENTER -> MdAlignment.CENTER
+                TableCell.Alignment.RIGHT -> MdAlignment.END
+                else -> MdAlignment.START
+            }
+        }
+        return MdBlock.Table(header, rows, alignments)
     }
 
     private fun rowsOf(parent: Node): List<TableRow> =
@@ -211,16 +264,18 @@ object MarkdownParser {
     private fun cellsOf(row: TableRow): List<TableCell> =
         children(row).filterIsInstance<TableCell>()
 
-    private fun toInlines(parent: Node): List<MdInline> = buildList {
+    private fun toInlines(parent: Node): List<MdInline> {
+        val raw = mutableListOf<MdInline>()
         var child = parent.firstChild
         while (child != null) {
             if (child is CmText) {
-                addAll(textInlines(child.literal))
+                raw.addAll(textInlines(child.literal))
             } else {
-                toInline(child)?.let(::add)
+                toInline(child)?.let(raw::add)
             }
             child = child.next
         }
+        return applyHtmlTags(raw)
     }
 
     private fun textInlines(text: String): List<MdInline> {
@@ -257,11 +312,61 @@ object MarkdownParser {
         is SoftLineBreak -> MdInline.Break(hard = false)
         is HardLineBreak -> MdInline.Break(hard = true)
         is Image -> MdInline.ImageRef(node.destination, plainText(node))
-        is HtmlInline -> MdInline.Text(node.literal)
+        is HtmlInline -> htmlInlineTag(node.literal) ?: MdInline.Text(node.literal)
         else -> {
             val nested = toInlines(node)
             if (nested.isEmpty()) null else MdInline.Styled(nested)
         }
+    }
+
+    private val htmlTagPattern =
+        Regex("""^<\s*(/?)\s*([A-Za-z][A-Za-z0-9-]*)(?:\s[^>]*)?/?\s*>$""")
+
+    private val styledHtmlTags =
+        setOf("b", "strong", "i", "em", "del", "s", "strike", "u", "ins", "sup", "sub")
+
+    private fun htmlInlineTag(literal: String): MdInline? {
+        val match = htmlTagPattern.matchEntire(literal) ?: return null
+        val closing = match.groupValues[1].isNotEmpty()
+        val name = match.groupValues[2].lowercase()
+        if (!closing && name == "br") return MdInline.Break(hard = true)
+        if (name !in styledHtmlTags) return null
+        return HtmlTagInline(name, closing)
+    }
+
+    private fun applyHtmlTags(inlines: List<MdInline>): List<MdInline> {
+        if (inlines.none { it is HtmlTagInline }) return inlines
+        return parseHtmlInlines(inlines, intArrayOf(0), null)
+    }
+
+    private fun parseHtmlInlines(
+        inlines: List<MdInline>,
+        cursor: IntArray,
+        closingTag: String?,
+    ): List<MdInline> {
+        val result = mutableListOf<MdInline>()
+        while (cursor[0] < inlines.size) {
+            val inline = inlines[cursor[0]++]
+            if (inline !is HtmlTagInline) {
+                result += inline
+                continue
+            }
+            if (inline.closing) {
+                if (closingTag != null && inline.name == closingTag) return result
+                continue
+            }
+            val children = parseHtmlInlines(inlines, cursor, inline.name)
+            result += MdInline.Styled(
+                children = children,
+                bold = inline.name == "b" || inline.name == "strong",
+                italic = inline.name == "i" || inline.name == "em",
+                strike = inline.name == "del" || inline.name == "s" || inline.name == "strike",
+                underline = inline.name == "u" || inline.name == "ins",
+                superscript = inline.name == "sup",
+                subscript = inline.name == "sub",
+            )
+        }
+        return result
     }
 
     private fun plainText(node: Node): String = buildString {
@@ -304,33 +409,36 @@ fun MarkdownView(
     streaming: Boolean = false,
     onCitationClick: (Int) -> Unit = {},
 ) {
-    val blocks = remember(content) { MarkdownParser.parse(content) }
+    val blocks = rememberParsedBlocks(content, streaming)
     var viewerImage by remember { mutableStateOf<MdBlock.Image?>(null) }
     CompositionLocalProvider(
         LocalMarkdownImageOpener provides { image -> viewerImage = image },
     ) {
-        Column(
-            modifier = modifier,
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            blocks.forEachIndexed { index, block ->
-                key(index) {
-                    val isStreamingTail = streaming && index == blocks.lastIndex
-                    MarkdownBlockView(
-                        block = block,
-                        onCitationClick = onCitationClick,
-                        modifier = Modifier
-                            .paperEmerge(
-                                delayMillis = (index.coerceAtMost(6)) * 30,
+        SelectionContainer {
+            if (blocks.isEmpty() && content.isNotBlank()) {
+                Text(
+                    text = content,
+                    color = PaperTheme.colors.ink,
+                    style = MaterialTheme.typography.bodyLarge,
+                    modifier = modifier.fillMaxWidth(),
+                )
+            } else {
+                Column(
+                    modifier = modifier,
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    blocks.forEachIndexed { index, block ->
+                        key(index) {
+                            val isStreamingTail = streaming && index == blocks.lastIndex
+                            MarkdownBlockView(
+                                block = block,
+                                onCitationClick = onCitationClick,
+                                emergeDelayMillis = index.coerceAtMost(6) * 30,
+                                bloomTrigger = if (isStreamingTail) content else null,
+                                streaming = isStreamingTail,
                             )
-                            .then(
-                                if (isStreamingTail) {
-                                    Modifier.inkBloom(content)
-                                } else {
-                                    Modifier
-                                },
-                            ),
-                    )
+                        }
+                    }
                 }
             }
         }
@@ -354,18 +462,47 @@ fun MarkdownView(
 }
 
 @Composable
+private fun rememberParsedBlocks(content: String, streaming: Boolean): List<MdBlock> {
+    if (!streaming) {
+        return remember(content) { MarkdownParser.parse(content) }
+    }
+    val latestContent = rememberUpdatedState(content)
+    var blocks by remember { mutableStateOf<List<MdBlock>>(emptyList()) }
+    LaunchedEffect(Unit) {
+        snapshotFlow { latestContent.value }
+            .conflate()
+            .collect { text ->
+                blocks = withContext(Dispatchers.Default) { MarkdownParser.parse(text) }
+            }
+    }
+    return blocks
+}
+
+@Composable
 private fun MarkdownBlockView(
     block: MdBlock,
     onCitationClick: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    emergeDelayMillis: Int = -1,
+    bloomTrigger: String? = null,
+    streaming: Boolean = false,
 ) {
     val colors = PaperTheme.colors
+    val decorated = modifier
+        .then(
+            if (emergeDelayMillis >= 0) {
+                Modifier.paperEmerge(delayMillis = emergeDelayMillis)
+            } else {
+                Modifier
+            },
+        )
+        .then(if (bloomTrigger != null) Modifier.inkBloom(bloomTrigger) else Modifier)
     when (block) {
         is MdBlock.Paragraph -> Text(
             text = inlinesToAnnotatedString(block.inlines, onCitationClick),
             color = colors.ink,
             style = MaterialTheme.typography.bodyLarge,
-            modifier = modifier.fillMaxWidth(),
+            modifier = decorated.fillMaxWidth(),
         )
 
         is MdBlock.Heading -> {
@@ -373,34 +510,31 @@ private fun MarkdownBlockView(
                 1 -> MaterialTheme.typography.headlineLarge
                 2 -> MaterialTheme.typography.titleLarge
                 3 -> MaterialTheme.typography.titleMedium
-                else -> MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold)
+                4 -> MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold)
+                5 -> MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold)
+                else -> MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold)
             }
             Text(
                 text = inlinesToAnnotatedString(block.inlines, onCitationClick),
                 color = colors.ink,
                 style = style,
-                modifier = modifier.fillMaxWidth(),
+                modifier = decorated.fillMaxWidth(),
             )
         }
 
         is MdBlock.BulletList -> Column(
-            modifier = modifier.fillMaxWidth(),
+            modifier = decorated.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(7.dp),
         ) {
             block.items.forEach { item ->
                 Row(Modifier.fillMaxWidth()) {
-                    Text(
-                        text = "•",
-                        color = colors.inkSecondary,
-                        style = MaterialTheme.typography.bodyLarge,
-                        modifier = Modifier.width(18.dp),
-                    )
+                    ListMarker(checked = item.checked, width = 18.dp, bullet = "•")
                     Column(
                         modifier = Modifier.weight(1f),
                         verticalArrangement = Arrangement.spacedBy(7.dp),
                     ) {
-                        item.forEach { child ->
-                            MarkdownBlockView(child, onCitationClick)
+                        item.blocks.forEach { child ->
+                            MarkdownBlockView(child, onCitationClick, streaming = streaming)
                         }
                     }
                 }
@@ -408,23 +542,22 @@ private fun MarkdownBlockView(
         }
 
         is MdBlock.OrderedList -> Column(
-            modifier = modifier.fillMaxWidth(),
+            modifier = decorated.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(7.dp),
         ) {
             block.items.forEachIndexed { index, item ->
                 Row(Modifier.fillMaxWidth()) {
-                    Text(
-                        text = "${block.start + index}.",
-                        color = colors.inkSecondary,
-                        style = MaterialTheme.typography.bodyLarge,
-                        modifier = Modifier.width(28.dp),
+                    ListMarker(
+                        checked = item.checked,
+                        width = 28.dp,
+                        bullet = "${block.start + index}.",
                     )
                     Column(
                         modifier = Modifier.weight(1f),
                         verticalArrangement = Arrangement.spacedBy(7.dp),
                     ) {
-                        item.forEach { child ->
-                            MarkdownBlockView(child, onCitationClick)
+                        item.blocks.forEach { child ->
+                            MarkdownBlockView(child, onCitationClick, streaming = streaming)
                         }
                     }
                 }
@@ -432,7 +565,7 @@ private fun MarkdownBlockView(
         }
 
         is MdBlock.Quote -> Row(
-            modifier = modifier
+            modifier = decorated
                 .fillMaxWidth()
                 .height(IntrinsicSize.Min),
         ) {
@@ -449,21 +582,53 @@ private fun MarkdownBlockView(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 block.children.forEach { child ->
-                    MarkdownBlockView(child, onCitationClick)
+                    MarkdownBlockView(child, onCitationClick, streaming = streaming)
                 }
             }
         }
 
-        is MdBlock.Code -> CodeBlockView(block, modifier)
+        is MdBlock.Code -> CodeBlockView(block, decorated)
 
-        is MdBlock.Image -> MarkdownImageView(block, modifier)
+        is MdBlock.Image -> MarkdownImageView(block, decorated)
 
-        is MdBlock.Table -> TableView(block, onCitationClick, modifier)
+        is MdBlock.Table -> TableView(
+            table = block,
+            onCitationClick = onCitationClick,
+            streaming = streaming,
+            modifier = decorated,
+        )
 
         MdBlock.Rule -> HorizontalDivider(
             color = colors.rule,
-            modifier = modifier.fillMaxWidth(),
+            modifier = decorated.fillMaxWidth(),
         )
+    }
+}
+
+@Composable
+private fun ListMarker(checked: Boolean?, width: Dp, bullet: String) {
+    val colors = PaperTheme.colors
+    Box(Modifier.width(width)) {
+        if (checked == null) {
+            Text(
+                text = bullet,
+                color = colors.inkSecondary,
+                style = MaterialTheme.typography.bodyLarge,
+            )
+        } else {
+            Icon(
+                imageVector = if (checked) {
+                    Icons.Rounded.CheckBox
+                } else {
+                    Icons.Rounded.CheckBoxOutlineBlank
+                },
+                contentDescription = if (checked) "已完成" else "未完成",
+                tint = if (checked) colors.accent else colors.inkTertiary,
+                modifier = Modifier
+                    .padding(top = 4.dp)
+                    .size(16.dp),
+            )
+        }
     }
 }
 
@@ -610,6 +775,7 @@ private val TableColumnMinWidth = 56.dp
 private fun TableView(
     table: MdBlock.Table,
     onCitationClick: (Int) -> Unit,
+    streaming: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val colors = PaperTheme.colors
@@ -623,20 +789,33 @@ private fun TableView(
     val rows = table.rows.map { row -> row.map { inlinesToAnnotatedString(it, onCitationClick) } }
     val columnCount = maxOf(header.size, rows.maxOfOrNull { it.size } ?: 0)
 
-    val naturalWidths = remember(table, headerStyle, bodyStyle, density) {
-        List(columnCount) { index ->
-            val headerWidth = header.getOrNull(index)
-                ?.let { measurer.measure(it, headerStyle, maxLines = 1, softWrap = false).size.width }
-                ?: 0
-            val bodyWidth = rows.maxOfOrNull { row ->
-                row.getOrNull(index)
-                    ?.let { measurer.measure(it, bodyStyle, maxLines = 1, softWrap = false).size.width }
+    var stableWidths by remember { mutableStateOf<List<Dp>?>(null) }
+    val naturalWidths = remember(table, headerStyle, bodyStyle, density, streaming) {
+        val frozen = stableWidths
+        if (streaming && frozen != null) {
+            frozen
+        } else {
+            List(columnCount) { index ->
+                val headerWidth = header.getOrNull(index)
+                    ?.let { measurer.measure(it, headerStyle, maxLines = 1, softWrap = false).size.width }
                     ?: 0
-            } ?: 0
-            with(density) {
-                (maxOf(headerWidth, bodyWidth).toDp() + TableCellHorizontalPadding * 2)
-                    .coerceAtLeast(TableColumnMinWidth)
+                val bodyWidth = rows.maxOfOrNull { row ->
+                    row.getOrNull(index)
+                        ?.let { measurer.measure(it, bodyStyle, maxLines = 1, softWrap = false).size.width }
+                        ?: 0
+                } ?: 0
+                with(density) {
+                    (maxOf(headerWidth, bodyWidth).toDp() + TableCellHorizontalPadding * 2)
+                        .coerceAtLeast(TableColumnMinWidth)
+                }
             }
+        }
+    }
+    LaunchedEffect(streaming, naturalWidths) {
+        if (!streaming) {
+            stableWidths = naturalWidths
+        } else if (stableWidths == null) {
+            stableWidths = naturalWidths
         }
     }
 
@@ -653,6 +832,7 @@ private fun TableView(
             TableRowView(
                 cells = header,
                 columnWidths = columnWidths,
+                alignments = table.alignments,
                 style = headerStyle,
                 color = colors.ink,
             )
@@ -661,6 +841,7 @@ private fun TableView(
                 TableRowView(
                     cells = row,
                     columnWidths = columnWidths,
+                    alignments = table.alignments,
                     style = bodyStyle,
                     color = colors.inkSecondary,
                 )
@@ -699,10 +880,17 @@ private fun resolveTableColumnWidths(
     return naturalWidths.map { it.coerceIn(TableColumnMinWidth, low) }
 }
 
+private fun MdAlignment.toTextAlign(): TextAlign = when (this) {
+    MdAlignment.START -> TextAlign.Start
+    MdAlignment.CENTER -> TextAlign.Center
+    MdAlignment.END -> TextAlign.End
+}
+
 @Composable
 private fun TableRowView(
     cells: List<AnnotatedString>,
     columnWidths: List<Dp>,
+    alignments: List<MdAlignment>,
     style: TextStyle,
     color: Color,
 ) {
@@ -712,6 +900,7 @@ private fun TableRowView(
                 text = cell,
                 color = color,
                 style = style,
+                textAlign = alignments.getOrElse(index) { MdAlignment.START }.toTextAlign(),
                 modifier = Modifier
                     .width(columnWidths.getOrElse(index) { TableColumnMinWidth })
                     .padding(horizontal = TableCellHorizontalPadding, vertical = 9.dp),
@@ -749,12 +938,19 @@ private fun AnnotatedString.Builder.appendInlines(
                     SpanStyle(
                         fontWeight = if (inline.bold) FontWeight.SemiBold else null,
                         fontStyle = if (inline.italic) FontStyle.Italic else null,
-                        textDecoration = if (inline.strike) TextDecoration.LineThrough else null,
+                        textDecoration = textDecorationFor(inline.strike, inline.underline),
+                        baselineShift = when {
+                            inline.superscript -> BaselineShift.Superscript
+                            inline.subscript -> BaselineShift.Subscript
+                            else -> null
+                        },
                     ),
                 ),
                 colors,
                 onCitationClick,
             )
+
+            is HtmlTagInline -> Unit
 
             is MdInline.Code -> withStyle(
                 style.merge(
@@ -814,4 +1010,12 @@ private fun AnnotatedString.Builder.appendInlines(
             }
         }
     }
+}
+
+private fun textDecorationFor(strike: Boolean, underline: Boolean): TextDecoration? = when {
+    strike && underline ->
+        TextDecoration.combine(listOf(TextDecoration.LineThrough, TextDecoration.Underline))
+    strike -> TextDecoration.LineThrough
+    underline -> TextDecoration.Underline
+    else -> null
 }

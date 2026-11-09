@@ -157,8 +157,10 @@ dependencies {
     implementation(libs.coil.network.okhttp)
 
     implementation(libs.commonmark)
+    implementation(libs.commonmark.ext.autolink)
     implementation(libs.commonmark.ext.gfm.tables)
     implementation(libs.commonmark.ext.gfm.strikethrough)
+    implementation(libs.commonmark.ext.task.list.items)
     implementation(libs.pdfbox.android)
     implementation(libs.androidx.profileinstaller)
 
