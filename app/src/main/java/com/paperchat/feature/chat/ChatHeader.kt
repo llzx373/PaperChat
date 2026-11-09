@@ -6,9 +6,11 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -40,6 +42,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.paperchat.data.EnabledModel
+import com.paperchat.data.ExpertEntity
 import com.paperchat.data.SearchMode
 import com.paperchat.network.search.SearchKind
 import com.paperchat.ui.theme.PaperTheme
@@ -51,15 +54,18 @@ fun ChatHeading(
     activeModelId: String?,
     modelOptions: List<EnabledModel>,
     onSelectModel: (String, String) -> Unit,
+    activeExpert: ExpertEntity? = null,
+    experts: List<ExpertEntity> = emptyList(),
+    onSelectExpert: (String?) -> Unit = {},
+    onManageExperts: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val colors = PaperTheme.colors
 
-    Row(
+    Column(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             text = title.ifBlank { "新纸" },
@@ -70,15 +76,136 @@ fun ChatHeading(
             color = colors.ink.copy(alpha = 0.88f),
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.fillMaxWidth(),
         )
-        Spacer(Modifier.width(6.dp))
-        ModelLabel(
-            activeModelName = activeModelName,
-            activeModelId = activeModelId,
-            options = modelOptions,
-            onSelect = onSelectModel,
-        )
+        Spacer(Modifier.height(2.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            ExpertLabel(
+                activeExpert = activeExpert,
+                experts = experts,
+                onSelect = onSelectExpert,
+                onManage = onManageExperts,
+            )
+            Spacer(Modifier.weight(1f))
+            ModelLabel(
+                activeModelName = activeModelName,
+                activeModelId = activeModelId,
+                options = modelOptions,
+                onSelect = onSelectModel,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ExpertLabel(
+    activeExpert: ExpertEntity?,
+    experts: List<ExpertEntity>,
+    onSelect: (String?) -> Unit,
+    onManage: () -> Unit,
+) {
+    val colors = PaperTheme.colors
+    var open by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(50)
+
+    Box {
+        Row(
+            modifier = Modifier
+                .minimumInteractiveComponentSize()
+                .clip(shape)
+                .semantics { contentDescription = "选择专家" }
+                .clickable(role = Role.Button) { open = true }
+                .padding(horizontal = 4.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = activeExpert?.name ?: "专家",
+                style = MaterialTheme.typography.labelMedium,
+                color = if (activeExpert == null) colors.inkTertiary else colors.inkSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = 88.dp),
+            )
+            Spacer(Modifier.width(3.dp))
+            Text(
+                text = "▾",
+                style = MaterialTheme.typography.labelMedium.copy(fontSize = 9.sp),
+                color = colors.inkTertiary,
+            )
+        }
+
+        DropdownMenu(
+            expanded = open,
+            onDismissRequest = { open = false },
+            containerColor = colors.paperElevated,
+            shape = RoundedCornerShape(16.dp),
+        ) {
+            DropdownMenuItem(
+                text = {
+                    Text(
+                        text = "不使用专家",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (activeExpert == null) colors.accent else colors.ink,
+                    )
+                },
+                onClick = {
+                    open = false
+                    onSelect(null)
+                },
+            )
+            if (experts.isNotEmpty()) {
+                HorizontalDivider(color = colors.rule.copy(alpha = 0.7f))
+            }
+            experts.forEach { expert ->
+                DropdownMenuItem(
+                    text = {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = expert.name,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = if (expert.id == activeExpert?.id) {
+                                    colors.accent
+                                } else {
+                                    colors.ink
+                                },
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.widthIn(max = 190.dp),
+                            )
+                            if (expert.builtIn) {
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = "内置",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = colors.inkTertiary,
+                                )
+                            }
+                        }
+                    },
+                    onClick = {
+                        open = false
+                        onSelect(expert.id)
+                    },
+                )
+            }
+            HorizontalDivider(color = colors.rule.copy(alpha = 0.7f))
+            DropdownMenuItem(
+                text = {
+                    Text(
+                        text = "管理专家…",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.inkSecondary,
+                    )
+                },
+                onClick = {
+                    open = false
+                    onManage()
+                },
+            )
+        }
     }
 }
 

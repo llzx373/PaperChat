@@ -713,12 +713,8 @@ private fun ChatPage(
                             draftAttachments = state.draftAttachments,
                             attachmentsBusy = state.attachmentsBusy,
                             editing = state.editingMessageId != null,
-                            experts = state.experts,
-                            activeExpertId = state.activeExpert?.id,
                             allowsAttachments = state.allowsAttachments,
                             allowsSearch = state.allowsSearch,
-                            onSelectExpert = viewModel::selectExpert,
-                            onManageExperts = onOpenExperts,
                             searchMode = state.searchMode,
                             searchProvider = state.settings.searchKind,
                             searchCount = state.settings.searchCount,
@@ -800,6 +796,10 @@ private fun ChatPage(
                     activeModelId = state.activeModel?.id,
                     modelOptions = state.enabledModels,
                     onSelectModel = viewModel::selectModel,
+                    activeExpert = state.activeExpert,
+                    experts = state.experts,
+                    onSelectExpert = viewModel::selectExpert,
+                    onManageExperts = onOpenExperts,
                 )
             },
             end = {

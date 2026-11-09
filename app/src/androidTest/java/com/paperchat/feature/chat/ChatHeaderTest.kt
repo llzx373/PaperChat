@@ -7,6 +7,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.google.common.truth.Truth.assertThat
+import com.paperchat.data.ExpertEntity
+import com.paperchat.data.ExpertRule
 import com.paperchat.data.SearchMode
 import com.paperchat.network.search.SearchKind
 import com.paperchat.ui.theme.PaperChatTheme
@@ -36,6 +38,44 @@ class ChatHeaderTest {
 
         compose.onNodeWithText("论文阅读").assertIsDisplayed()
         compose.onNodeWithText("deepseek-flash").assertIsDisplayed()
+    }
+
+    @Test
+    fun expertLabelShowsActiveExpertAndOpensMenu() {
+        var selected: String? = "unset"
+        val expert = ExpertEntity(
+            id = "expert",
+            name = "翻译",
+            description = "",
+            prompt = "只输出译文。",
+            rules = ExpertRule.DEFAULT_SET,
+            builtIn = true,
+            sortOrder = 0,
+            createdAt = 0L,
+            updatedAt = 0L,
+        )
+
+        compose.setContent {
+            PaperChatTheme(motionScale = 0f) {
+                ChatHeading(
+                    title = "论文阅读",
+                    activeModelName = "deepseek-flash",
+                    activeModelId = "model",
+                    modelOptions = emptyList(),
+                    onSelectModel = { _, _ -> },
+                    activeExpert = expert,
+                    experts = listOf(expert),
+                    onSelectExpert = { selected = it },
+                    onManageExperts = {},
+                )
+            }
+        }
+
+        compose.onNodeWithText("翻译").assertIsDisplayed()
+        compose.onNodeWithContentDescription("选择专家").performClick()
+        compose.onNodeWithText("不使用专家").performClick()
+
+        assertThat(selected).isNull()
     }
 
     @Test

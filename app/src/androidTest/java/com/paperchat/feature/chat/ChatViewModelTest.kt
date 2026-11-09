@@ -112,6 +112,9 @@ class ChatViewModelTest {
     @After
     fun tearDown() {
         viewModelStore.clear()
+        runBlocking {
+            withContext(Dispatchers.Default) { delay(100) }
+        }
         database.close()
         attachmentStore.clearAll()
     }

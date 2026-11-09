@@ -13,11 +13,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -61,9 +59,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.paperchat.data.ExpertEntity
 import com.paperchat.data.attachments.DraftAttachment
 import com.paperchat.network.search.SearchKind
 import com.paperchat.ui.component.InkTextCursor
@@ -81,12 +77,8 @@ fun PaperComposer(
     draftAttachments: List<DraftAttachment>,
     attachmentsBusy: Boolean,
     editing: Boolean,
-    experts: List<ExpertEntity>,
-    activeExpertId: String?,
     allowsAttachments: Boolean,
     allowsSearch: Boolean,
-    onSelectExpert: (String?) -> Unit,
-    onManageExperts: () -> Unit,
     searchMode: String,
     searchProvider: SearchKind,
     searchCount: Int,
@@ -132,15 +124,6 @@ fun PaperComposer(
                 modifier = Modifier.padding(bottom = 4.dp),
             )
         }
-
-        ExpertChip(
-            experts = experts,
-            activeExpertId = activeExpertId,
-            enabled = !isStreaming,
-            onSelect = onSelectExpert,
-            onManage = onManageExperts,
-        )
-        Spacer(Modifier.height(6.dp))
 
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -404,121 +387,3 @@ fun InkActionButton(
     }
 }
 
-@Composable
-private fun ExpertChip(
-    experts: List<ExpertEntity>,
-    activeExpertId: String?,
-    enabled: Boolean,
-    onSelect: (String?) -> Unit,
-    onManage: () -> Unit,
-) {
-    val colors = PaperTheme.colors
-    val active = experts.firstOrNull { it.id == activeExpertId }
-    var open by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(50)
-
-    Box {
-        Row(
-            modifier = Modifier
-                .minimumInteractiveComponentSize()
-                .clip(shape)
-                .border(1.dp, colors.rule, shape)
-                .semantics { contentDescription = "选择专家" }
-                .clickable(enabled = enabled, role = Role.Button) { open = true }
-                .padding(horizontal = 10.dp, vertical = 5.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = "专家",
-                style = MaterialTheme.typography.labelMedium,
-                color = colors.inkTertiary,
-            )
-            if (active != null) {
-                Text(
-                    text = " · ${active.name}",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = if (enabled) colors.ink else colors.inkTertiary,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.widthIn(max = 160.dp),
-                )
-            }
-            Spacer(Modifier.width(3.dp))
-            Text(
-                text = "▾",
-                style = MaterialTheme.typography.labelSmall,
-                color = colors.inkTertiary,
-            )
-        }
-
-        DropdownMenu(
-            expanded = open,
-            onDismissRequest = { open = false },
-            containerColor = colors.paperElevated,
-            shape = RoundedCornerShape(16.dp),
-        ) {
-            DropdownMenuItem(
-                text = {
-                    Text(
-                        text = "不使用专家",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = if (activeExpertId == null) colors.accent else colors.ink,
-                    )
-                },
-                onClick = {
-                    open = false
-                    onSelect(null)
-                },
-            )
-            if (experts.isNotEmpty()) {
-                HorizontalDivider(color = colors.rule.copy(alpha = 0.7f))
-            }
-            experts.forEach { expert ->
-                DropdownMenuItem(
-                    text = {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = expert.name,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = if (expert.id == activeExpertId) {
-                                    colors.accent
-                                } else {
-                                    colors.ink
-                                },
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.widthIn(max = 190.dp),
-                            )
-                            if (expert.builtIn) {
-                                Spacer(Modifier.width(6.dp))
-                                Text(
-                                    text = "内置",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = colors.inkTertiary,
-                                )
-                            }
-                        }
-                    },
-                    onClick = {
-                        open = false
-                        onSelect(expert.id)
-                    },
-                )
-            }
-            HorizontalDivider(color = colors.rule.copy(alpha = 0.7f))
-            DropdownMenuItem(
-                text = {
-                    Text(
-                        text = "管理专家…",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = colors.inkSecondary,
-                    )
-                },
-                onClick = {
-                    open = false
-                    onManage()
-                },
-            )
-        }
-    }
-}
