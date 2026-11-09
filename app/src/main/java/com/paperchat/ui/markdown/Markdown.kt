@@ -6,6 +6,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
@@ -41,6 +42,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
@@ -51,10 +53,12 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.BaselineShift
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
@@ -599,6 +603,9 @@ private fun CodeBlockView(block: MdBlock.Code, modifier: Modifier = Modifier) {
     }
 }
 
+private val TableCellHorizontalPadding = 11.dp
+private val TableColumnMinWidth = 56.dp
+
 @Composable
 private fun TableView(
     table: MdBlock.Table,
@@ -607,41 +614,107 @@ private fun TableView(
 ) {
     val colors = PaperTheme.colors
     val shape = RoundedCornerShape(10.dp)
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState())
-            .clip(shape)
-            .border(1.dp, colors.rule, shape),
-    ) {
-        TableRowView(table.header, isHeader = true, onCitationClick = onCitationClick)
-        table.rows.forEach { row ->
-            HorizontalDivider(color = colors.rule.copy(alpha = 0.8f))
-            TableRowView(row, isHeader = false, onCitationClick = onCitationClick)
+    val density = LocalDensity.current
+    val measurer = rememberTextMeasurer()
+    val headerStyle = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold)
+    val bodyStyle = MaterialTheme.typography.bodyMedium
+
+    val header = table.header.map { inlinesToAnnotatedString(it, onCitationClick) }
+    val rows = table.rows.map { row -> row.map { inlinesToAnnotatedString(it, onCitationClick) } }
+    val columnCount = maxOf(header.size, rows.maxOfOrNull { it.size } ?: 0)
+
+    val naturalWidths = remember(table, headerStyle, bodyStyle, density) {
+        List(columnCount) { index ->
+            val headerWidth = header.getOrNull(index)
+                ?.let { measurer.measure(it, headerStyle, maxLines = 1, softWrap = false).size.width }
+                ?: 0
+            val bodyWidth = rows.maxOfOrNull { row ->
+                row.getOrNull(index)
+                    ?.let { measurer.measure(it, bodyStyle, maxLines = 1, softWrap = false).size.width }
+                    ?: 0
+            } ?: 0
+            with(density) {
+                (maxOf(headerWidth, bodyWidth).toDp() + TableCellHorizontalPadding * 2)
+                    .coerceAtLeast(TableColumnMinWidth)
+            }
+        }
+    }
+
+    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+        val columnWidths = remember(naturalWidths, maxWidth) {
+            resolveTableColumnWidths(naturalWidths, maxWidth)
+        }
+        Column(
+            modifier = Modifier
+                .horizontalScroll(rememberScrollState())
+                .clip(shape)
+                .border(1.dp, colors.rule, shape),
+        ) {
+            TableRowView(
+                cells = header,
+                columnWidths = columnWidths,
+                style = headerStyle,
+                color = colors.ink,
+            )
+            rows.forEach { row ->
+                HorizontalDivider(color = colors.rule.copy(alpha = 0.8f))
+                TableRowView(
+                    cells = row,
+                    columnWidths = columnWidths,
+                    style = bodyStyle,
+                    color = colors.inkSecondary,
+                )
+            }
         }
     }
 }
 
+private fun resolveTableColumnWidths(
+    naturalWidths: List<Dp>,
+    availableWidth: Dp,
+): List<Dp> {
+    if (naturalWidths.isEmpty() || !availableWidth.value.isFinite()) return naturalWidths
+
+    val totalWidth = naturalWidths.fold(0.dp) { total, width -> total + width }
+    if (totalWidth < availableWidth) {
+        val extra = availableWidth - totalWidth
+        return naturalWidths.map { width -> width + extra * (width / totalWidth) }
+    }
+    if (totalWidth == availableWidth) return naturalWidths
+
+    val minTotalWidth = TableColumnMinWidth * naturalWidths.size
+    if (availableWidth <= minTotalWidth) {
+        return naturalWidths.map { TableColumnMinWidth }
+    }
+
+    var low = TableColumnMinWidth
+    var high = naturalWidths.max()
+    repeat(24) {
+        val mid = (low + high) / 2f
+        val usedWidth = naturalWidths.fold(0.dp) { total, natural ->
+            total + natural.coerceIn(TableColumnMinWidth, mid)
+        }
+        if (usedWidth <= availableWidth) low = mid else high = mid
+    }
+    return naturalWidths.map { it.coerceIn(TableColumnMinWidth, low) }
+}
+
 @Composable
 private fun TableRowView(
-    cells: List<List<MdInline>>,
-    isHeader: Boolean,
-    onCitationClick: (Int) -> Unit,
+    cells: List<AnnotatedString>,
+    columnWidths: List<Dp>,
+    style: TextStyle,
+    color: Color,
 ) {
-    val colors = PaperTheme.colors
     Row(Modifier.fillMaxWidth()) {
-        cells.forEach { cell ->
+        cells.forEachIndexed { index, cell ->
             Text(
-                text = inlinesToAnnotatedString(cell, onCitationClick),
-                color = if (isHeader) colors.ink else colors.inkSecondary,
-                style = if (isHeader) {
-                    MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold)
-                } else {
-                    MaterialTheme.typography.bodyMedium
-                },
+                text = cell,
+                color = color,
+                style = style,
                 modifier = Modifier
-                    .width(150.dp)
-                    .padding(horizontal = 11.dp, vertical = 9.dp),
+                    .width(columnWidths.getOrElse(index) { TableColumnMinWidth })
+                    .padding(horizontal = TableCellHorizontalPadding, vertical = 9.dp),
             )
         }
     }
