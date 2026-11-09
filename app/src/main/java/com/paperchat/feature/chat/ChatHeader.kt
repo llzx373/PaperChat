@@ -35,6 +35,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -46,6 +47,8 @@ import com.paperchat.data.ExpertEntity
 import com.paperchat.data.SearchMode
 import com.paperchat.network.search.SearchKind
 import com.paperchat.ui.theme.PaperTheme
+
+private const val STACKED_FONT_SCALE = 1.9f
 
 @Composable
 fun ChatHeading(
@@ -60,36 +63,51 @@ fun ChatHeading(
     onManageExperts: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
-    val colors = PaperTheme.colors
+    val stacked = LocalDensity.current.fontScale >= STACKED_FONT_SCALE
 
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 4.dp),
-    ) {
-        Text(
-            text = title.ifBlank { "新纸" },
-            style = MaterialTheme.typography.titleLarge.copy(
-                fontSize = 17.sp,
-                lineHeight = 22.sp,
-            ),
-            color = colors.ink.copy(alpha = 0.88f),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.fillMaxWidth(),
-        )
-        Spacer(Modifier.height(2.dp))
+    if (stacked) {
+        Column(
+            modifier = modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp),
+        ) {
+            HeadingTitle(title = title, modifier = Modifier.fillMaxWidth())
+            Spacer(Modifier.height(2.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                ExpertLabel(
+                    activeExpert = activeExpert,
+                    experts = experts,
+                    onSelect = onSelectExpert,
+                    onManage = onManageExperts,
+                )
+                Spacer(Modifier.weight(1f))
+                ModelLabel(
+                    activeModelName = activeModelName,
+                    activeModelId = activeModelId,
+                    options = modelOptions,
+                    onSelect = onSelectModel,
+                )
+            }
+        }
+    } else {
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            HeadingTitle(title = title, modifier = Modifier.weight(1f))
+            Spacer(Modifier.width(4.dp))
             ExpertLabel(
                 activeExpert = activeExpert,
                 experts = experts,
                 onSelect = onSelectExpert,
                 onManage = onManageExperts,
             )
-            Spacer(Modifier.weight(1f))
+            Spacer(Modifier.width(2.dp))
             ModelLabel(
                 activeModelName = activeModelName,
                 activeModelId = activeModelId,
@@ -98,6 +116,21 @@ fun ChatHeading(
             )
         }
     }
+}
+
+@Composable
+private fun HeadingTitle(title: String, modifier: Modifier = Modifier) {
+    Text(
+        text = title.ifBlank { "新纸" },
+        style = MaterialTheme.typography.titleLarge.copy(
+            fontSize = 17.sp,
+            lineHeight = 22.sp,
+        ),
+        color = PaperTheme.colors.ink.copy(alpha = 0.88f),
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = modifier,
+    )
 }
 
 @Composable

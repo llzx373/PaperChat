@@ -1,10 +1,13 @@
 package com.paperchat.feature.chat
 
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.Density
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.google.common.truth.Truth.assertThat
 import com.paperchat.data.ExpertEntity
@@ -76,6 +79,30 @@ class ChatHeaderTest {
         compose.onNodeWithText("不使用专家").performClick()
 
         assertThat(selected).isNull()
+    }
+
+    @Test
+    fun headingKeepsAllSelectorsAtLargeFontScale() {
+        compose.setContent {
+            val density = LocalDensity.current
+            CompositionLocalProvider(
+                LocalDensity provides Density(density.density, fontScale = 2f),
+            ) {
+                PaperChatTheme(motionScale = 0f) {
+                    ChatHeading(
+                        title = "论文阅读",
+                        activeModelName = "deepseek-flash",
+                        activeModelId = "model",
+                        modelOptions = emptyList(),
+                        onSelectModel = { _, _ -> },
+                    )
+                }
+            }
+        }
+
+        compose.onNodeWithText("论文阅读").assertIsDisplayed()
+        compose.onNodeWithText("专家").assertIsDisplayed()
+        compose.onNodeWithText("deepseek-flash").assertIsDisplayed()
     }
 
     @Test
