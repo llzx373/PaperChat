@@ -324,9 +324,9 @@ v1.0 不实现。后续版本使用系统语音输入与 TTS，不申请后台�
 | 引用块 | `[x]` | 墨线 + 淡墨底 |
 | 分割线 | `[x]` | |
 | 链接 | `[x]` | 仅允许 http/https |
-| 图片 | `[x]` | Coil 加载 |
+| 图片 | `[x]` | 块级与行内图片，Coil 加载 |
 | 代码块 | `[x]` | 语言标签、复制、横向滚动 |
-| 代码语法高亮 | `[ ]` | 待做 |
+| 代码语法高亮 | `[x]` | 自研多语言词法高亮，流式未闭合文本安全回退 |
 | 表格 | `[x]` | 按内容自适应列宽、支持 GFM 对齐，超宽横向滚动，首行加粗 |
 | 任务列表 | `[x]` | 只读勾选样式 |
 | 脚注 `[1]` | `[x]` | 引用上标可点击定位来源 |
@@ -1219,11 +1219,11 @@ URL: https://...
 ### 5.8 Markdown 渲染
 
 - 使用 commonmark-java 解析，转换为自定义 `MdBlock`，Compose 按块渲染。
-- 支持标题、段落、列表与任务列表、引用、代码块、表格（对齐与自适应列宽）、图片、链接（含裸 URL 自动识别）、删除线、常见内联 HTML（`br`、`b`、`i`、`del`、`u`、`sup`、`sub`）与引用上标；链接仅允许 HTTP/HTTPS。
+- 支持标题、段落、列表与任务列表、引用、代码块、表格（对齐与自适应列宽）、图片（块级与段落内行内缩略图）、链接（含裸 URL 自动识别）、删除线、常见内联 HTML（`br`、`b`、`i`、`del`、`u`、`sup`、`sub`）与引用上标；链接仅允许 HTTP/HTTPS。
 - Markdown 文本支持长按选择，代码块保留独立复制按钮。
+- 代码高亮由 `CodeHighlighter` 完成：覆盖 Kotlin、Java、Python、JS/TS、C/C++、C#、Go、Rust、Swift、Shell、SQL、JSON、YAML、TOML、Ruby、PHP、Dart、Lua、R、PowerShell、HTML/XML、CSS 等常见语言；未闭合字符串在换行处截断，避免流式期间污染后续文本。
 - 流式渲染策略：维护完整文本 buffer，UI 更新按 50ms 合并；解析在后台线程执行，新结果完成前保留上一次渲染结果；结束时始终渲染完整内容；CommonMark 支持未闭合代码块。
 - 块级动效参数化，未变化的块跳过重组；流式表格冻结列宽，结束后统一校准。
-- 代码块横向滚动、复制；语法高亮待做。
 - 公式 v1.0 按源码展示。
 
 ### 5.9 密钥与安全
@@ -1281,10 +1281,10 @@ OkHttpClient.Builder()
 
 - 启动：SplashScreen 保持纸色；数据库首帧后异步打开。
 - 列表：LazyColumn + 稳定 key；历史分页每页 30 条。
-- 流式：文本合并节流 50ms；Markdown 解析节流 100ms；未完成块纯文本渲染。
+- 流式：文本合并节流 50ms；Markdown 解析在后台执行并按最新内容合并；未完成块纯文本渲染。
 - 图片：消息列表使用压缩发送图（长边 ≤ 1568px），全屏查看才加载原图；Coil 按显示尺寸采样。
 - 动画：只动 alpha / translation / scale；纸纹静态缓存。
-- 基线测试：Macrobenchmark 覆盖启动与设置页滚动（`:baselineprofile` 模块）。
+- 基线测试：Macrobenchmark 覆盖启动、设置页滚动与长回答流式 Markdown（`:baselineprofile` 模块）。
 
 ### 5.11 测试
 
@@ -1299,6 +1299,8 @@ OkHttpClient.Builder()
 | `ConversationMarkdownTest` | 会话 Markdown 导出、来源列表、空占位跳过、文件名清洗 |
 | `AttachmentBudgetTest` | 图片固定 token、文档文本 token 估算 |
 | `MarkdownParserTest` | 标题、列表、任务列表、引用、代码块、表格与对齐、图片、删除线、自动链接、内联 HTML、URL 白名单、引用上标、流式尾块 |
+| `CodeHighlighterTest` | Kotlin / Python / SQL / JSON / HTML 高亮、未闭合字符串、未知语言回退 |
+| `TableColumnWidthTest` | 短列保持、长列压缩、等比拉伸、最小宽度与无界宽度 |
 | `SearchProviderPolicyTest` | 搜索提供商启用 / 禁用、Key 检查与回退 |
 | `MotionPolicyTest` | 系统移除动画与低端机动效上限 |
 | `ConnectionTesterTest` | 连接测试遵循模型流式能力 |
@@ -1314,6 +1316,7 @@ OkHttpClient.Builder()
 | `DatabaseMigrationTest` | 迁移 1→6（仪器测试） |
 | `PaperComposerTest` | 发送、停止、离线禁用、工具能力、附件菜单、搜索开关（Compose UI） |
 | `MessageItemTest` | 来源、AI 标识、文档附件打开（Compose UI） |
+| `MarkdownViewTest` | 任务列表、表格、裸链接、内联 HTML、行内图片、流式后台解析、代码复制（Compose UI） |
 | `SearchProvidersPageTest` | 提供商开关、保存回退（Compose UI） |
 | `AddProviderPageTest` | 新增供应商表单（Compose UI） |
 
@@ -1430,23 +1433,28 @@ app/src/main/java/com/paperchat/
     ├── network/search/DeepSeekSearchClientTest.kt
     ├── network/search/SearchProviderPolicyTest.kt
     ├── network/search/SearchServiceTest.kt
-    └── ui/markdown/MarkdownParserTest.kt
+    └── ui/markdown/
+        ├── CodeHighlighterTest.kt
+        ├── MarkdownParserTest.kt
+        └── TableColumnWidthTest.kt
 
 app/src/androidTest/java/com/paperchat/
 ├── data/
 │   ├── ChatDaoTest.kt
 │   └── DatabaseMigrationTest.kt
-└── feature/
-    ├── chat/
-    │   ├── MessageItemTest.kt
-    │   ├── PaperComposerTest.kt
-    │   └── SearchProvidersPageTest.kt
-    └── providers/AddProviderPageTest.kt
+├── feature/
+│   ├── chat/
+│   │   ├── MessageItemTest.kt
+│   │   ├── PaperComposerTest.kt
+│   │   └── SearchProvidersPageTest.kt
+│   └── providers/AddProviderPageTest.kt
+└── ui/markdown/MarkdownViewTest.kt
 
 baselineprofile/
 ├── build.gradle.kts
 └── src/main/java/com/paperchat/baselineprofile/
     ├── BaselineProfileGenerator.kt
+    ├── MarkdownStreamBenchmark.kt
     ├── ScrollBenchmark.kt
     └── StartupBenchmark.kt
 
@@ -1616,7 +1624,7 @@ docs/RELEASE.md
 - `[x]` Release 签名配置（`keystore.properties` 模板；未配置时产出未签名 APK）
 - `[x]` R8 + resource shrink（Release 约 15MB）
 - `[x]` Baseline Profile（`:baselineprofile` 生成到 `app/src/release/generated`）
-- `[x]` Macrobenchmark（启动与设置页滚动）
+- `[x]` Macrobenchmark（启动、设置页滚动与流式 Markdown）
 - `[~]` GitHub Releases：工作流、签名 APK、SHA-256 与 Release Notes 已配置；需仓库 secrets 与 remote 后实际执行
 - `[x]` 隐私政策与 AI 内容标识（`docs/PRIVACY.md`）
 - `[~]` Android 15 / 16 回归（API 36 模拟器已回归；API 35 真机待做）

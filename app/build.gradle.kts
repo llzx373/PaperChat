@@ -43,6 +43,7 @@ android {
         versionCode = 19
         versionName = "0.4.0-15"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        manifestPlaceholders["markdownBenchmarkExported"] = "false"
     }
 
     signingConfigs {
@@ -108,6 +109,9 @@ androidComponents {
         val versionName = android.defaultConfig.versionName ?: "0.1.0"
         variant.outputs.forEach { output ->
             output.outputFileName.set("PaperChat-$versionName-${variant.name}.apk")
+        }
+        if (variant.name == "benchmarkRelease") {
+            variant.manifestPlaceholders.put("markdownBenchmarkExported", "true")
         }
     }
 }

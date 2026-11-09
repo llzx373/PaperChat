@@ -24,7 +24,7 @@
 - 专家作用范围：会话级记忆 + 全局默认专家；对话顶栏专家 chip 快速切换，设置页管理内置只读预设与自定义专家
 - 专家规则门控：关闭搜索规则时隐藏搜索入口且不声明 `web_search`；关闭附件规则时隐藏附件入口并拦截草稿附件
 - 服务商连接测试：显示延迟与可读错误
-- 自研块级 Markdown 渲染：标题、段落、列表、引用、代码块、表格、图片
+- 自研块级 Markdown 渲染：标题、段落、列表与任务列表、引用、代码块（多语言高亮）、表格（对齐与自适应列宽）、块级与行内图片、裸链接、常见内联 HTML、引用上标与文本选择
 - 网页搜索：DeepSeek Search（默认）与 Bocha，可在输入栏长按 chip 切换
 - 搜索开关：开 / 关两态，按会话记忆；开启后由模型决定是否检索，不强制搜索
 - 搜索提供商面板：DeepSeek / Bocha 独立配置端点、Key、条目数、超时、正文抓取与 freshness，并支持启用 / 禁用与测试搜索
@@ -47,8 +47,8 @@
 - 附件随消息持久化；删除会话 / 清空全部时级联删除文件，启动时清理孤儿文件
 - 搜索提供商启用 / 禁用：默认提供商自动回退，禁用后不出现在快捷菜单与搜索结果路径
 - 无障碍：系统字号 200% 布局、TalkBack 语义、48dp 触控区域、系统「移除动画」与低端机动效降级
-- 测试：SSE / 非流式响应 / 搜索客户端 / 网络选项 / 引用 / Markdown / 附件预算单元测试，ChatViewModel 状态机、Room DAO、迁移 1→6 与 Compose UI 仪器测试
-- 发布工程：签名配置模板、R8 + resource shrink、Baseline Profile、Macrobenchmark、GitHub Releases 工作流
+- 测试：SSE / 非流式响应 / 搜索客户端 / 网络选项 / 引用 / Markdown 解析 / 代码高亮 / 表格列宽 / 附件预算单元测试，ChatViewModel 状态机、Room DAO、迁移 1→6 与 Markdown 渲染等 Compose UI 仪器测试
+- 发布工程：签名配置模板、R8 + resource shrink、Baseline Profile、Macrobenchmark（启动、滚动、流式 Markdown）、GitHub Releases 工作流
 - 本地会话持久化（Room），会话列表、新建、删除、自动标题与最后消息预览
 - 密钥使用 Android Keystore 加密存储
 - 页面墨散转场：同一张纸上墨滴扩散侵蚀、从墨点聚现（`InkPageTransition`）

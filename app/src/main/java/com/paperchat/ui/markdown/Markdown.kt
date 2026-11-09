@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -19,6 +20,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.InlineTextContent
+import androidx.compose.foundation.text.appendInlineContent
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckBox
@@ -50,6 +53,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.Placeholder
+import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextLinkStyles
 import androidx.compose.ui.text.TextStyle
@@ -65,6 +70,7 @@ import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.paperchat.data.AttachmentEntity
@@ -498,11 +504,12 @@ private fun MarkdownBlockView(
         )
         .then(if (bloomTrigger != null) Modifier.inkBloom(bloomTrigger) else Modifier)
     when (block) {
-        is MdBlock.Paragraph -> Text(
-            text = inlinesToAnnotatedString(block.inlines, onCitationClick),
+        is MdBlock.Paragraph -> MarkdownParagraphText(
+            inlines = block.inlines,
+            onCitationClick = onCitationClick,
             color = colors.ink,
             style = MaterialTheme.typography.bodyLarge,
-            modifier = decorated.fillMaxWidth(),
+            modifier = decorated,
         )
 
         is MdBlock.Heading -> {
@@ -710,6 +717,16 @@ private fun CodeBlockView(block: MdBlock.Code, modifier: Modifier = Modifier) {
         }
     }
 
+    val code = block.code.trimEnd()
+    val highlighted = remember(code, block.language, colors) {
+        buildAnnotatedString {
+            append(code)
+            CodeHighlighter.highlight(code, block.language).forEach { token ->
+                addStyle(SpanStyle(color = token.kind.color(colors)), token.start, token.end)
+            }
+        }
+    }
+
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -754,7 +771,7 @@ private fun CodeBlockView(block: MdBlock.Code, modifier: Modifier = Modifier) {
         }
 
         Text(
-            text = block.code.trimEnd(),
+            text = highlighted,
             color = colors.ink,
             style = TextStyle(
                 fontFamily = FontFamily.Monospace,
@@ -850,7 +867,7 @@ private fun TableView(
     }
 }
 
-private fun resolveTableColumnWidths(
+internal fun resolveTableColumnWidths(
     naturalWidths: List<Dp>,
     availableWidth: Dp,
 ): List<Dp> {
@@ -922,11 +939,105 @@ private fun inlinesToAnnotatedString(
     }
 }
 
+private data class InlineImageSpec(
+    val id: String,
+    val url: String,
+    val alt: String,
+)
+
+private data class ParagraphInlines(
+    val text: AnnotatedString,
+    val images: List<InlineImageSpec>,
+)
+
+private fun isRenderableImageUrl(url: String): Boolean =
+    isSafeWebUrl(url) || url.startsWith("data:image/")
+
+@Composable
+private fun MarkdownParagraphText(
+    inlines: List<MdInline>,
+    onCitationClick: (Int) -> Unit,
+    color: Color,
+    style: TextStyle,
+    modifier: Modifier = Modifier,
+) {
+    val colors = PaperTheme.colors
+    val opener = LocalMarkdownImageOpener.current
+    val rendered = remember(inlines, colors.accent, onCitationClick) {
+        val images = mutableListOf<InlineImageSpec>()
+        val text = buildAnnotatedString {
+            appendInlines(inlines, SpanStyle(), colors, onCitationClick, images)
+        }
+        ParagraphInlines(text, images)
+    }
+    val inlineContent = remember(rendered.images, opener) {
+        rendered.images.associate { image ->
+            image.id to InlineTextContent(
+                placeholder = Placeholder(
+                    width = 1.2.em,
+                    height = 1.2.em,
+                    placeholderVerticalAlign = PlaceholderVerticalAlign.Center,
+                ),
+                children = { altText ->
+                    InlineMarkdownImage(
+                        image = image,
+                        altText = altText,
+                        onOpen = { opener(MdBlock.Image(image.url, image.alt)) },
+                    )
+                },
+            )
+        }
+    }
+    Text(
+        text = rendered.text,
+        color = color,
+        style = style,
+        inlineContent = inlineContent,
+        modifier = modifier.fillMaxWidth(),
+    )
+}
+
+@Composable
+private fun InlineMarkdownImage(
+    image: InlineImageSpec,
+    altText: String,
+    onOpen: () -> Unit,
+) {
+    val colors = PaperTheme.colors
+    var failed by remember(image.url) { mutableStateOf(false) }
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .clip(RoundedCornerShape(4.dp))
+            .background(colors.wash.copy(alpha = 0.55f))
+            .clickable(enabled = !failed) { onOpen() },
+        contentAlignment = Alignment.Center,
+    ) {
+        if (failed) {
+            Text(
+                text = altText.take(1).ifBlank { "图" },
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.inkTertiary,
+                maxLines = 1,
+            )
+        } else {
+            AsyncImage(
+                model = image.url,
+                contentDescription = altText.ifBlank { "图片" },
+                contentScale = ContentScale.Crop,
+                onError = { failed = true },
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+    }
+}
+
 private fun AnnotatedString.Builder.appendInlines(
     inlines: List<MdInline>,
     style: SpanStyle,
     colors: PaperColors,
     onCitationClick: (Int) -> Unit,
+    inlineImages: MutableList<InlineImageSpec>? = null,
 ) {
     inlines.forEach { inline ->
         when (inline) {
@@ -948,6 +1059,7 @@ private fun AnnotatedString.Builder.appendInlines(
                 ),
                 colors,
                 onCitationClick,
+                inlineImages,
             )
 
             is HtmlTagInline -> Unit
@@ -978,16 +1090,22 @@ private fun AnnotatedString.Builder.appendInlines(
                         ),
                     ),
                 ) {
-                    appendInlines(inline.children, style, colors, onCitationClick)
+                    appendInlines(inline.children, style, colors, onCitationClick, inlineImages)
                 }
             } else {
-                appendInlines(inline.children, style, colors, onCitationClick)
+                appendInlines(inline.children, style, colors, onCitationClick, inlineImages)
             }
 
             is MdInline.Break -> append(if (inline.hard) "\n" else " ")
 
-            is MdInline.ImageRef -> withStyle(style) {
-                append(inline.alt.ifBlank { "[图片]" })
+            is MdInline.ImageRef -> if (inlineImages != null && isRenderableImageUrl(inline.url)) {
+                val id = "md-inline-image-${inlineImages.size}"
+                inlineImages += InlineImageSpec(id, inline.url, inline.alt)
+                appendInlineContent(id = id, alternateText = inline.alt.ifBlank { "图片" })
+            } else {
+                withStyle(style) {
+                    append(inline.alt.ifBlank { "[图片]" })
+                }
             }
 
             is MdInline.Citation -> withLink(
