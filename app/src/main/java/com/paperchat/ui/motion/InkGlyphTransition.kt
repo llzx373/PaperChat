@@ -1,6 +1,7 @@
 package com.paperchat.ui.motion
 
 import android.graphics.BlurMaskFilter
+import androidx.core.view.drawToBitmap
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -11,25 +12,23 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.PointMode
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativePaint
-import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.toIntSize
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.math.floor
@@ -75,26 +74,25 @@ internal fun <T> InkGlyphTransition(
     }
     LaunchedEffect(ready) { onReady(ready) }
 
+    var captureStage by remember(outgoing, current) { mutableStateOf(0) }
     Box(Modifier.fillMaxSize()) {
-        Box(
-            Modifier
-                .fillMaxSize()
-                .graphicsLayer { alpha = if (ready) 0f else 1f },
-        ) {
-            CapturedInkPage(captureKey = outgoing, onCaptured = { oldImage = it }) {
-                content(outgoing)
+        if (!ready) {
+            if (captureStage == 0) {
+                CapturedWindowPage(
+                    captureKey = outgoing,
+                    onCaptured = {
+                        oldImage = it
+                        captureStage = 1
+                    },
+                ) {
+                    content(outgoing)
+                }
+            } else {
+                CapturedWindowPage(captureKey = current, onCaptured = { newImage = it }) {
+                    content(current)
+                }
             }
-        }
-        Box(
-            Modifier
-                .fillMaxSize()
-                .graphicsLayer { alpha = if (ready) 0f else 0.001f },
-        ) {
-            CapturedInkPage(captureKey = current, onCaptured = { newImage = it }) {
-                content(current)
-            }
-        }
-        if (ready) {
+        } else {
             InkGlyphCanvas(
                 oldPage = oldPage!!,
                 newPage = newPage!!,
@@ -105,30 +103,16 @@ internal fun <T> InkGlyphTransition(
 }
 
 @Composable
-private fun CapturedInkPage(
+private fun CapturedWindowPage(
     captureKey: Any?,
     onCaptured: (ImageBitmap) -> Unit,
     content: @Composable () -> Unit,
 ) {
-    val layer = rememberGraphicsLayer()
-    var recorded by remember(captureKey) { mutableStateOf(false) }
-    Box(
-        Modifier
-            .fillMaxSize()
-            .drawWithContent {
-                if (!recorded) {
-                    layer.record(this, layoutDirection, size.toIntSize()) {
-                        this@drawWithContent.drawContent()
-                    }
-                    recorded = true
-                }
-                drawContent()
-            },
-    ) {
-        content()
-    }
-    LaunchedEffect(captureKey, recorded) {
-        if (recorded) onCaptured(layer.toImageBitmap())
+    val view = androidx.compose.ui.platform.LocalView.current
+    Box(Modifier.fillMaxSize()) { content() }
+    LaunchedEffect(captureKey) {
+        androidx.compose.runtime.withFrameNanos {}
+        onCaptured(view.drawToBitmap().asImageBitmap())
     }
 }
 
@@ -251,13 +235,18 @@ private fun buildGlyphPage(image: ImageBitmap, seed: Float): GlyphPage {
     val scale = min(1f, 300f / image.width)
     val scaledWidth = (image.width * scale).toInt().coerceAtLeast(1)
     val scaledHeight = (image.height * scale).toInt().coerceAtLeast(1)
-    val pixels = image.toPixelMap()
+    val pixels = image.asAndroidBitmap()
+        .copy(android.graphics.Bitmap.Config.ARGB_8888, false)
+        .asImageBitmap()
+        .toPixelMap()
+    val background = pixels[0, 0]
     val candidates = ArrayList<GlyphPoint>()
     val random = Random((seed * 10_000).toInt())
     for (y in 1 until scaledHeight - 1 step 3) {
         for (x in 1 until scaledWidth - 1 step 3) {
             val color = pixels[(x / scale).toInt(), (y / scale).toInt()]
             if (color.alpha < 0.45f) continue
+            if (background.alpha > 0.5f && colorDistance(color, background) < 0.12f) continue
             val delay = groupHash(floor(x / 4f).toInt(), floor(y / 6f).toInt(), seed)
             candidates += GlyphPoint(
                 position = Offset(x / scale, y / scale),
@@ -273,6 +262,11 @@ private fun buildGlyphPage(image: ImageBitmap, seed: Float): GlyphPage {
     }
     return GlyphPage(image = image, points = points)
 }
+
+private fun colorDistance(first: Color, second: Color): Float =
+    (kotlin.math.abs(first.red - second.red) +
+        kotlin.math.abs(first.green - second.green) +
+        kotlin.math.abs(first.blue - second.blue)) / 3f
 
 private fun groupHash(x: Int, y: Int, seed: Float): Float {
     val value = kotlin.math.sin(x * 127.1f + y * 311.7f + seed * 17f) * 43_758.5453f
