@@ -72,6 +72,9 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.paperchat.data.AttachmentEntity
+import com.paperchat.data.ExpertResult
+import com.paperchat.feature.experts.ExpertDetailPage
+import com.paperchat.feature.experts.ExpertsPage
 import com.paperchat.feature.providers.AddProviderPage
 import com.paperchat.feature.providers.ProviderDetailPage
 import com.paperchat.feature.providers.ProvidersPage
@@ -97,6 +100,8 @@ private sealed interface PaperPage {
     data object Providers : PaperPage
     data class ProviderDetail(val providerId: String) : PaperPage
     data object AddProvider : PaperPage
+    data class Experts(val fromChat: Boolean = false) : PaperPage
+    data class ExpertDetail(val expertId: String?, val fromChat: Boolean = false) : PaperPage
 }
 
 @Composable
@@ -127,6 +132,8 @@ fun ChatScreen(
                 PaperPage.Providers
             }
 
+            is PaperPage.ExpertDetail -> PaperPage.Experts(current.fromChat)
+            is PaperPage.Experts -> if (current.fromChat) PaperPage.Chat else PaperPage.Settings
             PaperPage.AddProvider -> PaperPage.Providers
             PaperPage.Providers -> PaperPage.Settings
             PaperPage.SearchProviders -> PaperPage.Settings
@@ -189,6 +196,10 @@ fun ChatScreen(
                         onOpenConversations = { page = PaperPage.Conversations },
                         onNewChat = { viewModel.newConversation() },
                         onOpenSettings = { page = PaperPage.Settings },
+                        onOpenExperts = {
+                            viewModel.clearError()
+                            page = PaperPage.Experts(fromChat = true)
+                        },
                     )
 
                     PaperPage.Conversations -> ConversationsPage(
@@ -227,7 +238,14 @@ fun ChatScreen(
                         activeModel = state.activeModel,
                         storageUsage = state.storageUsage,
                         settingsNotice = state.settingsNotice,
+                        defaultExpertName = state.experts
+                            .firstOrNull { it.id == state.settings.defaultExpertId }
+                            ?.name,
                         onOpenProviders = { page = PaperPage.Providers },
+                        onOpenExperts = {
+                            viewModel.clearError()
+                            page = PaperPage.Experts(fromChat = false)
+                        },
                         onOpenSearchProviders = { page = PaperPage.SearchProviders },
                         onDismiss = { page = PaperPage.Chat },
                         onSave = { settings ->
@@ -330,6 +348,88 @@ fun ChatScreen(
                             }
                         },
                     )
+
+                    is PaperPage.Experts -> ExpertsPage(
+                        experts = state.experts,
+                        defaultExpertId = state.settings.defaultExpertId.ifBlank { null },
+                        onBack = {
+                            page = if (current.fromChat) PaperPage.Chat else PaperPage.Settings
+                        },
+                        onAdd = {
+                            viewModel.clearError()
+                            page = PaperPage.ExpertDetail(
+                                expertId = null,
+                                fromChat = current.fromChat,
+                            )
+                        },
+                        onOpen = { expertId ->
+                            viewModel.clearError()
+                            page = PaperPage.ExpertDetail(
+                                expertId = expertId,
+                                fromChat = current.fromChat,
+                            )
+                        },
+                    )
+
+                    is PaperPage.ExpertDetail -> ExpertDetailPage(
+                        expert = current.expertId?.let { id ->
+                            state.experts.firstOrNull { it.id == id }
+                        },
+                        isNew = current.expertId == null,
+                        isDefault = current.expertId != null &&
+                            state.settings.defaultExpertId == current.expertId,
+                        error = state.error,
+                        onBack = {
+                            viewModel.clearError()
+                            page = PaperPage.Experts(current.fromChat)
+                        },
+                        onSave = { draft ->
+                            val expertId = current.expertId
+                            if (expertId == null) {
+                                viewModel.createExpert(draft) { result ->
+                                    if (result is ExpertResult.Success) {
+                                        viewModel.clearError()
+                                        page = PaperPage.Experts(current.fromChat)
+                                    }
+                                }
+                            } else {
+                                viewModel.updateExpert(expertId, draft) { result ->
+                                    if (result is ExpertResult.Success) {
+                                        viewModel.clearError()
+                                        page = PaperPage.Experts(current.fromChat)
+                                    }
+                                }
+                            }
+                        },
+                        onSetDefault = { makeDefault ->
+                            viewModel.setDefaultExpert(
+                                if (makeDefault) current.expertId else null,
+                            )
+                        },
+                        onDuplicate = {
+                            current.expertId?.let { id ->
+                                viewModel.duplicateExpert(id) { result ->
+                                    if (result is ExpertResult.Success) {
+                                        viewModel.clearError()
+                                        page = PaperPage.ExpertDetail(
+                                            expertId = result.expert.id,
+                                            fromChat = current.fromChat,
+                                        )
+                                    }
+                                }
+                            }
+                        },
+                        onDelete = {
+                            current.expertId?.let { id ->
+                                viewModel.deleteExpert(id) { result ->
+                                    if (result is ExpertResult.Success) {
+                                        viewModel.clearError()
+                                        page = PaperPage.Experts(current.fromChat)
+                                    }
+                                }
+                            }
+                        },
+                    )
                 }
                 }
             }
@@ -345,6 +445,7 @@ private fun ChatPage(
     onOpenConversations: () -> Unit,
     onNewChat: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenExperts: () -> Unit,
 ) {
     val focusRequester = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
@@ -612,6 +713,12 @@ private fun ChatPage(
                             draftAttachments = state.draftAttachments,
                             attachmentsBusy = state.attachmentsBusy,
                             editing = state.editingMessageId != null,
+                            experts = state.experts,
+                            activeExpertId = state.activeExpert?.id,
+                            allowsAttachments = state.allowsAttachments,
+                            allowsSearch = state.allowsSearch,
+                            onSelectExpert = viewModel::selectExpert,
+                            onManageExperts = onOpenExperts,
                             searchMode = state.searchMode,
                             searchProvider = state.settings.searchKind,
                             searchCount = state.settings.searchCount,

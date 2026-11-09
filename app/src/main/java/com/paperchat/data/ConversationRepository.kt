@@ -40,11 +40,16 @@ class ConversationRepository(
         dao.updateConversationModel(conversationId, providerId, modelId)
     }
 
+    suspend fun updateConversationExpert(conversationId: String, expertId: String?) {
+        dao.updateConversationExpert(conversationId, expertId)
+    }
+
     suspend fun createConversation(
         title: String = "新纸",
         searchMode: String = SearchMode.AUTO,
         providerId: String? = null,
         modelId: String? = null,
+        expertId: String? = null,
     ): ConversationEntity {
         val now = System.currentTimeMillis()
         val conversation = ConversationEntity(
@@ -55,6 +60,7 @@ class ConversationRepository(
             searchMode = searchMode,
             providerId = providerId,
             modelId = modelId,
+            expertId = expertId,
         )
         dao.insertConversation(conversation)
         return conversation

@@ -8,7 +8,7 @@
 | 平台 | Android |
 | 应用名 | PaperChat |
 | 包名 | `com.paperchat`（暂定） |
-| 当前版本 | `0.4.0-9`（仅 Debug） |
+| 当前版本 | `0.4.0-13`（仅 Debug） |
 | 目标版本 | `1.0.0` |
 | 最低版本 | Android 15（API 35） |
 
@@ -42,6 +42,7 @@
 | D-19 | 当前只发布 Debug 版本；版本号 `n.n.n-x`，默认只递增 `x`；功能完整后再评估 Release。 |
 | D-20 | PRD 按「供应商 / 模型动态管理」架构重写，不再使用旧的固定档案 / Gemini 预设描述。 |
 | D-21 | 先完成功能补全与测试补全，在稳定基础上再继续后续里程碑。 |
+| D-22 | **专家 = 独立系统提示词 + 可选规则**。专家按会话选择并支持全局默认；规则既影响提示词追加，也决定对话页搜索 / 附件入口是否可见；未选择专家时保持旧提示词不变。内置专家只读，可复制为自定义。 |
 
 ---
 
@@ -242,6 +243,29 @@ v1.0 明确不做：
 | 上下文超限 | 自动裁剪后重试一次；仍失败则提示新建会话 | `[x]` |
 | 内容安全拦截 | 显示服务商给出的原因，提供修改后重试 | `[~]` 透传错误 |
 | 本地模型连接失败 | 提示检查地址、Ollama 监听、HTTP/证书选项 | `[x]` |
+
+#### FR-EXPERT-01 定义与作用范围 `[x]`
+
+- 每个专家由名称、简介、系统提示词与规则集合组成；系统提示词是该专家的身份主体。
+- 专家按会话记忆；新建会话使用设置中的默认专家。输入栏专家 chip 可随时切换，设置页提供管理入口。
+- 内置专家只读，可「复制为自定义」；自定义专家可新建、编辑、删除，删除后相关会话回退为无专家。
+
+#### FR-EXPERT-02 提示词合成 `[x]`
+
+- 未选择专家：系统提示词与旧版一致（身份 + 格式 + 事实 + 附件 + 续写 + 搜索 / 时间）。
+- 选择专家：系统提示词以专家原文开头，不再拼接基础身份句；按固定顺序追加已启用规则（排版、事实、附件），续写指令在续写时始终追加，搜索规则仅在会话搜索开启且模型支持工具时追加。
+- 规则全部关闭且非续写时，系统消息严格等于专家原文。
+
+#### FR-EXPERT-03 规则与功能门控 `[x]`
+
+| 规则 | 提示词效果 | 界面 / 请求门控 |
+| --- | --- | --- |
+| FORMAT | 追加 Markdown 排版要求 | 无 |
+| ACCURACY | 追加不编造事实与语言要求 | 无 |
+| ATTACHMENTS | 追加图片 / 文档处理要求 | 关闭后隐藏附件入口，拦截草稿附件与图片校验 |
+| SEARCH | 追加 `web_search` 与引用要求，并注入时间 / 时区 | 关闭后隐藏搜索入口，不声明工具，不触发搜索隐私确认 |
+
+- 会话原有搜索开关状态不被强制改写；切回允许搜索的专家后恢复原状态。
 
 ### 3.3 输入与附件
 
@@ -835,7 +859,7 @@ InkPageTransition(
 
 ### 5.3 数据模型
 
-#### 当前 Room 表（version 5）
+#### 当前 Room 表（version 7）
 
 ```sql
 conversations(
@@ -846,8 +870,21 @@ conversations(
   searchMode TEXT NOT NULL DEFAULT 'AUTO',
   providerId TEXT,
   modelId TEXT,
+  expertId TEXT,
   pinned INTEGER NOT NULL DEFAULT 0,
   preview TEXT
+)
+
+experts(
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  description TEXT NOT NULL,
+  prompt TEXT NOT NULL,
+  rules TEXT NOT NULL,               -- FORMAT,ACCURACY,ATTACHMENTS,SEARCH
+  builtIn INTEGER NOT NULL,
+  sortOrder INTEGER NOT NULL,
+  createdAt INTEGER NOT NULL,
+  updatedAt INTEGER NOT NULL
 )
 
 messages(
@@ -938,6 +975,7 @@ attachments(
 - `MIGRATION_3_4`：conversations 增加 `pinned` / `preview`，并从最后一条消息回填预览。
 - `MIGRATION_4_5`：新建 attachments，messageId 外键级联删除。
 - `MIGRATION_5_6`：providers 增加 `allowCleartext` / `allowInsecureTls`，默认 `0`。
+- `MIGRATION_6_7`：新建 experts，conversations 增加 `expertId`。
 
 #### 规划中的表与字段
 
@@ -1054,13 +1092,16 @@ data class ApiImage(val mimeType: String, val base64: String)
 ```text
 ChatViewModel.send()
   → 读取会话的 providerId / modelId，解析 ActiveProvider
-  → 校验模型、Key（OpenAI 兼容允许空 Key）、图片能力
+  → 读取会话 expertId，解析专家与规则 `[x]`
+  → 校验模型、Key（OpenAI 兼容允许空 Key）、图片 / 附件规则、专家搜索规则
   → 读取草稿附件：压缩图片 / 提取文档文本（IO 线程）
   → 写入 user message + attachments
   → 创建 assistant placeholder（status=streaming）
   → buildApiMessages：按 token 预算保留最近消息（最少 4 条），system prompt + 工具预留
+     无专家：旧版基础提示词
+     有专家：专家原文 + 已启用规则；规则全关时只有专家原文 `[x]`
      文档以 <document> 包裹；图片转 Base64；附件 token 计入预算
-  → 搜索开启：
+  → 搜索开启（专家搜索规则允许）：
       system prompt 注入当前时间与时区 `[x]`
       声明 web_search 工具
   → streamChat 收集事件：

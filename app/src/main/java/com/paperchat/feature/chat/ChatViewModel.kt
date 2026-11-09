@@ -15,6 +15,11 @@ import com.paperchat.data.AttachmentKind
 import com.paperchat.data.CitationEntity
 import com.paperchat.data.ConversationRepository
 import com.paperchat.data.EnabledModel
+import com.paperchat.data.ExpertDraft
+import com.paperchat.data.ExpertEntity
+import com.paperchat.data.ExpertRepository
+import com.paperchat.data.ExpertResult
+import com.paperchat.data.ExpertRule
 import com.paperchat.data.MessageEntity
 import com.paperchat.data.MessageRole
 import com.paperchat.data.MessageStatus
@@ -32,6 +37,7 @@ import com.paperchat.data.attachments.ImportOutcome
 import com.paperchat.data.context.ContextBudget
 import com.paperchat.data.context.ContextOverflow
 import com.paperchat.data.context.TokenEstimator
+import com.paperchat.data.prompt.SystemPromptBuilder
 import com.paperchat.data.settings.DarkMode
 import com.paperchat.data.settings.FontScale
 import com.paperchat.data.settings.MotionScale
@@ -75,13 +81,12 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import java.io.File
-import java.time.ZonedDateTime
-import java.time.format.DateTimeFormatter
 import java.util.UUID
 
 class ChatViewModel(
     private val repository: ConversationRepository,
     private val providerRepository: ProviderRepository,
+    private val expertRepository: ExpertRepository,
     private val settingsStore: SettingsStore,
     private val clientFactory: LlmClientFactory,
     private val searchService: SearchService,
@@ -95,6 +100,7 @@ class ChatViewModel(
     val state = _state.asStateFlow()
 
     private var currentConversationId: String? = null
+    private var currentExpertId: String? = null
     private var messagesJob: Job? = null
     private var citationsJob: Job? = null
     private var attachmentsJob: Job? = null
@@ -117,6 +123,7 @@ class ChatViewModel(
                         deepSeekKey = BuildConfig.DEEPSEEK_API_KEY,
                         siliconFlowKey = BuildConfig.SILICONFLOW_API_KEY,
                     )
+                    expertRepository.seedBuiltIns()
                     repository.stopStaleStreams()
                     attachmentProcessor.cleanupOrphans(repository.allAttachmentPaths())
                     val deepSeekKeyConfigured = providerRepository.deepSeekSearchCredentials()
@@ -155,6 +162,7 @@ class ChatViewModel(
             }
             if (!boot.databaseRecoveryRequired) {
                 observeProviders()
+                observeExperts()
                 observeConversations()
             }
         }
@@ -211,6 +219,7 @@ class ChatViewModel(
         autoTitleEnabled = settingsStore.autoTitleEnabled,
         keepKeyboardEnabled = settingsStore.keepKeyboardEnabled,
         streamingEnabled = settingsStore.streamingEnabled,
+        defaultExpertId = settingsStore.expertDefaultId,
     )
 
     private data class BootState(
@@ -241,6 +250,19 @@ class ChatViewModel(
                     }
                     resolveActiveForCurrentConversation()
                 }
+        }
+    }
+
+    private fun observeExperts() {
+        viewModelScope.launch {
+            expertRepository.observeExperts().collect { experts ->
+                _state.update { state ->
+                    state.copy(
+                        experts = experts,
+                        activeExpert = experts.firstOrNull { it.id == currentExpertId },
+                    )
+                }
+            }
         }
     }
 
@@ -277,14 +299,21 @@ class ChatViewModel(
                             searchMode = state.settings.defaultSearchMode,
                             providerId = defaultActive?.provider?.id,
                             modelId = defaultActive?.model?.id,
+                            expertId = withContext(Dispatchers.IO) {
+                                defaultExpertIdForNewConversation()
+                            },
                         )
                     selectConversation(target.id)
                 } else {
                     val conversation = conversations.first { it.id == current }
+                    currentExpertId = conversation.expertId
                     _state.update {
                         it.copy(
                             title = conversation.title,
                             searchMode = conversation.searchMode,
+                            activeExpert = it.experts.firstOrNull { expert ->
+                                expert.id == conversation.expertId
+                            },
                         )
                     }
                     resolveActiveForCurrentConversation()
@@ -292,6 +321,15 @@ class ChatViewModel(
             }
         }
     }
+
+    private suspend fun defaultExpertIdForNewConversation(): String? {
+        val id = settingsStore.expertDefaultId
+        if (id.isBlank()) return null
+        return id.takeIf { expertRepository.getExpert(it) != null }
+    }
+
+    private fun expertAllowsSearch(expert: ExpertEntity?): Boolean =
+        expert == null || ExpertRule.isEnabled(expert.rules, ExpertRule.SEARCH)
 
     fun selectConversation(conversationId: String) {
         if (currentConversationId == conversationId) return
@@ -304,11 +342,15 @@ class ChatViewModel(
         attachmentsJob?.cancel()
 
         val conversation = _state.value.conversations.firstOrNull { it.id == conversationId }
+        currentExpertId = conversation?.expertId
         _state.update {
             it.copy(
                 conversationId = conversationId,
                 title = conversation?.title ?: "新纸",
                 searchMode = conversation?.searchMode ?: SearchMode.AUTO,
+                activeExpert = it.experts.firstOrNull { expert ->
+                    expert.id == conversation?.expertId
+                },
                 messages = emptyList(),
                 attachments = emptyMap(),
                 citations = emptyMap(),
@@ -367,6 +409,7 @@ class ChatViewModel(
                 searchMode = state.settings.defaultSearchMode,
                 providerId = defaultActive?.provider?.id,
                 modelId = defaultActive?.model?.id,
+                expertId = defaultExpertIdForNewConversation(),
             )
             selectConversation(conversation.id)
             _state.update {
@@ -426,6 +469,7 @@ class ChatViewModel(
                     searchMode = _state.value.settings.defaultSearchMode,
                     providerId = defaultActive?.provider?.id,
                     modelId = defaultActive?.model?.id,
+                    expertId = defaultExpertIdForNewConversation(),
                 )
                 val usage = withContext(Dispatchers.IO) { storageManager.usage() }
                 clearingConversations = false
@@ -507,6 +551,10 @@ class ChatViewModel(
             _state.update { it.copy(error = "编辑消息时不能添加附件") }
             return
         }
+        if (!snapshot.allowsAttachments) {
+            _state.update { it.copy(error = "当前专家未启用附件") }
+            return
+        }
         if (snapshot.attachmentsBusy) return
         if (snapshot.activeModel?.supportsVision != true) {
             _state.update { it.copy(error = "当前模型不支持图片输入，请切换视觉模型") }
@@ -554,6 +602,10 @@ class ChatViewModel(
         val conversationId = snapshot.conversationId ?: return
         if (snapshot.editingMessageId != null) {
             _state.update { it.copy(error = "编辑消息时不能添加附件") }
+            return
+        }
+        if (!snapshot.allowsAttachments) {
+            _state.update { it.copy(error = "当前专家未启用附件") }
             return
         }
         if (snapshot.attachmentsBusy) return
@@ -698,7 +750,18 @@ class ChatViewModel(
         }
         if (!snapshot.isOnline) _state.update { it.copy(isOnline = true) }
 
-        if (SearchMode.isOn(snapshot.searchMode) && !settingsStore.searchPrivacyAcknowledged) {
+        if (drafts.isNotEmpty() && !snapshot.allowsAttachments) {
+            _state.update {
+                it.copy(error = "当前专家未启用附件，请先移除草稿附件或切换专家")
+            }
+            return
+        }
+
+        if (
+            snapshot.allowsSearch &&
+            SearchMode.isOn(snapshot.searchMode) &&
+            !settingsStore.searchPrivacyAcknowledged
+        ) {
             _state.update { it.copy(showSearchPrivacyPrompt = true, pendingSearchSend = true) }
             return
         }
@@ -1062,6 +1125,10 @@ class ChatViewModel(
                 val messageAttachments = withContext(Dispatchers.IO) {
                     repository.getAttachments(conversationId).groupBy { it.messageId }
                 }
+                val expert = withContext(Dispatchers.IO) {
+                    repository.getConversation(conversationId)?.expertId
+                        ?.let { expertRepository.getExpert(it) }
+                }
                 val built = buildApiMessages(
                     history = history,
                     mode = mode,
@@ -1073,6 +1140,7 @@ class ChatViewModel(
                     attachments = messageAttachments,
                     supportsVision = active.model.supportsVision,
                     supportsTools = active.model.supportsTools,
+                    expert = expert,
                 )
                 var apiMessages = built.messages
                 var failure: String? = null
@@ -1085,7 +1153,8 @@ class ChatViewModel(
                 }
 
                 while (true) {
-                    val allowTools = SearchMode.isOn(mode) &&
+                    val allowTools = expertAllowsSearch(expert) &&
+                        SearchMode.isOn(mode) &&
                         active.model.supportsTools &&
                         toolRounds < MAX_TOOL_ROUNDS
                     val tools = if (allowTools) listOf(WEB_SEARCH_TOOL) else emptyList()
@@ -1160,6 +1229,7 @@ class ChatViewModel(
                                 supportsVision = active.model.supportsVision,
                                 supportsTools = active.model.supportsTools,
                                 minKeep = 1,
+                                expert = expert,
                             )
                             apiMessages = retry.messages
                             if (isVisibleStream()) {
@@ -1560,6 +1630,95 @@ class ChatViewModel(
         }
     }
 
+    fun selectExpert(expertId: String?) {
+        if (_state.value.isStreaming) return
+        val conversationId = currentConversationId ?: return
+        val expert = if (expertId == null) {
+            null
+        } else {
+            _state.value.experts.firstOrNull { it.id == expertId } ?: return
+        }
+        currentExpertId = expertId
+        _state.update {
+            it.copy(
+                activeExpert = expert,
+                searchNotice = if (
+                    expert != null &&
+                    !ExpertRule.isEnabled(expert.rules, ExpertRule.SEARCH) &&
+                    SearchMode.isOn(it.searchMode)
+                ) {
+                    "当前专家未启用搜索"
+                } else {
+                    null
+                },
+            )
+        }
+        viewModelScope.launch {
+            repository.updateConversationExpert(conversationId, expertId)
+        }
+    }
+
+    fun createExpert(draft: ExpertDraft, onResult: (ExpertResult) -> Unit = {}) {
+        viewModelScope.launch {
+            val result = expertRepository.create(draft)
+            if (result is ExpertResult.Error) {
+                _state.update { it.copy(error = result.message) }
+            }
+            onResult(result)
+        }
+    }
+
+    fun updateExpert(id: String, draft: ExpertDraft, onResult: (ExpertResult) -> Unit = {}) {
+        viewModelScope.launch {
+            val result = expertRepository.update(id, draft)
+            if (result is ExpertResult.Error) {
+                _state.update { it.copy(error = result.message) }
+            }
+            onResult(result)
+        }
+    }
+
+    fun duplicateExpert(id: String, onResult: (ExpertResult) -> Unit = {}) {
+        viewModelScope.launch {
+            val result = expertRepository.duplicate(id)
+            if (result is ExpertResult.Error) {
+                _state.update { it.copy(error = result.message) }
+            }
+            onResult(result)
+        }
+    }
+
+    fun deleteExpert(id: String, onResult: (ExpertResult) -> Unit = {}) {
+        viewModelScope.launch {
+            val result = expertRepository.delete(id)
+            if (result is ExpertResult.Error) {
+                _state.update { it.copy(error = result.message) }
+            } else {
+                _state.update {
+                    it.copy(
+                        settings = it.settings.copy(
+                            defaultExpertId = expertRepository.defaultExpertId,
+                        ),
+                    )
+                }
+            }
+            onResult(result)
+        }
+    }
+
+    fun setDefaultExpert(id: String?) {
+        viewModelScope.launch {
+            expertRepository.setDefaultExpert(id)
+            _state.update {
+                it.copy(
+                    settings = it.settings.copy(
+                        defaultExpertId = expertRepository.defaultExpertId,
+                    ),
+                )
+            }
+        }
+    }
+
     fun selectModel(providerId: String, modelId: String) {
         val conversationId = currentConversationId ?: return
         viewModelScope.launch {
@@ -1756,16 +1915,17 @@ class ChatViewModel(
         supportsVision: Boolean = true,
         supportsTools: Boolean = true,
         minKeep: Int = MIN_KEEP_MESSAGES,
+        expert: ExpertEntity? = null,
     ): BuiltContext {
         val turns = history.filter {
             (it.role == MessageRole.USER || it.role == MessageRole.ASSISTANT) &&
                 (it.content.isNotBlank() || !attachments[it.id].isNullOrEmpty())
         }
-        val searchEnabled = SearchMode.isOn(mode) && supportsTools
-        val system = systemPrompt(mode, continuation, supportsTools)
+        val searchActive = expertAllowsSearch(expert) && SearchMode.isOn(mode) && supportsTools
+        val system = SystemPromptBuilder.build(expert, continuation, searchActive)
         val reserve = TokenEstimator.estimate(system) +
             maxOutputTokens.coerceAtLeast(1) +
-            if (searchEnabled) TOOL_PROMPT_RESERVE_TOKENS else 0
+            if (searchActive) TOOL_PROMPT_RESERVE_TOKENS else 0
         val budget = if (budgetEnabled) {
             val base = (ContextBudget.budgetFor(contextWindow) - reserve).coerceAtLeast(1)
             (base * budgetScale).toInt().coerceAtLeast(1)
@@ -1884,41 +2044,6 @@ class ChatViewModel(
         }
     }
 
-    private fun systemPrompt(
-        mode: String,
-        continuation: Boolean,
-        supportsTools: Boolean,
-    ): String = buildString {
-        append("你是 PaperChat 中的 AI 助手，运行在用户的手机上。")
-        append("请用简洁、结构化的 Markdown 回答，代码块标注语言。")
-        append("不要编造事实；不确定时直接说明。回答语言与用户一致。")
-        append("用户可能发送图片或文件；文件内容会以 <document name=\"...\"> 包裹，")
-        append("请结合文件内容回答。")
-        if (continuation) {
-            append("你正在续写一条被中断的助手回复。请从断开处自然继续，")
-            append("不要重复已经输出的内容，也不要重新开头。")
-        }
-        if (SearchMode.isOn(mode) && supportsTools) {
-            append("当问题需要最新或可核查的信息时，调用 web_search 工具检索。")
-            append("如果提供了搜索结果，必须基于这些结果回答，并在句末用 [1]、[2] 这样的编号标注引用。")
-            append("不要编造来源；没有依据时明确说明。")
-            append("\n\n")
-            append(currentTimePrompt())
-        }
-    }
-
-    private fun currentTimePrompt(): String {
-        val now = ZonedDateTime.now()
-        val time = now.format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))
-        val offset = now.offset.id
-        return buildString {
-            append("当前时间：$time\n")
-            append("时区：${now.zone.id}（UTC$offset）\n")
-            append("涉及「今天 / 昨天 / 本周 / 最近 / 最新」等相对时间时，以该时间为准；")
-            append("生成搜索查询时，把相对时间转换为明确日期。")
-        }
-    }
-
     private data class BuiltContext(
         val messages: MutableList<ChatApiMessage>,
         val omitted: Int,
@@ -1961,6 +2086,7 @@ class ChatViewModel(
                 ChatViewModel(
                     repository = container.repository,
                     providerRepository = container.providerRepository,
+                    expertRepository = container.expertRepository,
                     settingsStore = container.settingsStore,
                     clientFactory = container.llmClientFactory,
                     searchService = container.searchService,

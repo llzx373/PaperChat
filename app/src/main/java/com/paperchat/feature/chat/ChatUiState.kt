@@ -3,6 +3,8 @@ package com.paperchat.feature.chat
 import com.paperchat.data.CitationEntity
 import com.paperchat.data.ConversationEntity
 import com.paperchat.data.EnabledModel
+import com.paperchat.data.ExpertEntity
+import com.paperchat.data.ExpertRule
 import com.paperchat.data.MessageEntity
 import com.paperchat.data.ModelEntity
 import com.paperchat.data.ProviderEntity
@@ -40,6 +42,7 @@ data class ChatSettings(
     val autoTitleEnabled: Boolean = true,
     val keepKeyboardEnabled: Boolean = true,
     val streamingEnabled: Boolean = true,
+    val defaultExpertId: String = "",
 ) {
     val searchKind: SearchKind
         get() = SearchKind.fromId(searchProvider)
@@ -98,6 +101,8 @@ data class ChatUiState(
     val enabledModels: List<EnabledModel> = emptyList(),
     val activeProvider: ProviderEntity? = null,
     val activeModel: ModelEntity? = null,
+    val experts: List<ExpertEntity> = emptyList(),
+    val activeExpert: ExpertEntity? = null,
     val activeServiceReady: Boolean = false,
     val isOnline: Boolean = true,
     val input: String = "",
@@ -111,4 +116,14 @@ data class ChatUiState(
     val searchTest: SearchTestState = SearchTestState.Idle,
     val error: String? = null,
     val searchNotice: String? = null,
-)
+) {
+    val allowsSearch: Boolean
+        get() = activeExpert?.let {
+            ExpertRule.isEnabled(it.rules, ExpertRule.SEARCH)
+        } ?: true
+
+    val allowsAttachments: Boolean
+        get() = activeExpert?.let {
+            ExpertRule.isEnabled(it.rules, ExpertRule.ATTACHMENTS)
+        } ?: true
+}

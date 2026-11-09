@@ -16,19 +16,19 @@ class DatabaseMigrationTest {
     private val context = ApplicationProvider.getApplicationContext<Context>()
 
     @Test
-    fun migratesFromVersion1To6() = verifyMigration(startVersion = 1)
+    fun migratesFromVersion1To7() = verifyMigration(startVersion = 1)
 
     @Test
-    fun migratesFromVersion2To6() = verifyMigration(startVersion = 2)
+    fun migratesFromVersion2To7() = verifyMigration(startVersion = 2)
 
     @Test
-    fun migratesFromVersion3To6() = verifyMigration(startVersion = 3)
+    fun migratesFromVersion3To7() = verifyMigration(startVersion = 3)
 
     @Test
-    fun migratesFromVersion4To6() = verifyMigration(startVersion = 4)
+    fun migratesFromVersion4To7() = verifyMigration(startVersion = 4)
 
     @Test
-    fun migratesFromVersion5To6() = verifyMigration(startVersion = 5)
+    fun migratesFromVersion5To7() = verifyMigration(startVersion = 5)
 
     private fun verifyMigration(startVersion: Int) = runBlocking {
         val name = "migration-$startVersion.db"
@@ -50,11 +50,13 @@ class DatabaseMigrationTest {
         try {
             val dao = room.chatDao()
             val providerDao = room.providerDao()
+            val expertDao = room.expertDao()
             val conversation = dao.getConversation(CONVERSATION_ID)
             assertThat(conversation).isNotNull()
             assertThat(conversation!!.title).isEqualTo("迁移测试")
             assertThat(conversation.searchMode).isEqualTo(SearchMode.AUTO)
             assertThat(conversation.pinned).isFalse()
+            assertThat(conversation.expertId).isNull()
 
             val messages = dao.getMessages(CONVERSATION_ID)
             assertThat(messages).hasSize(1)
@@ -89,7 +91,22 @@ class DatabaseMigrationTest {
                 ),
             )
             assertThat(dao.getAttachments(MESSAGE_ID)).hasSize(1)
-            assertThat(room.openHelper.writableDatabase.version).isEqualTo(6)
+
+            expertDao.upsert(
+                ExpertEntity(
+                    id = "migration-expert",
+                    name = "迁移专家",
+                    description = "迁移后可用",
+                    prompt = "迁移测试提示词",
+                    rules = ExpertRule.DEFAULT_SET,
+                    builtIn = false,
+                    sortOrder = 0,
+                    createdAt = 1L,
+                    updatedAt = 1L,
+                ),
+            )
+            assertThat(expertDao.getExpert("migration-expert")?.name).isEqualTo("迁移专家")
+            assertThat(room.openHelper.writableDatabase.version).isEqualTo(7)
         } finally {
             room.close()
             context.deleteDatabase(name)

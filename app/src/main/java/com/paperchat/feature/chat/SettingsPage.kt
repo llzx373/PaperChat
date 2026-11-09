@@ -72,7 +72,9 @@ fun SettingsPage(
     activeModel: ModelEntity?,
     storageUsage: StorageUsage,
     settingsNotice: String?,
+    defaultExpertName: String?,
     onOpenProviders: () -> Unit,
+    onOpenExperts: () -> Unit,
     onOpenSearchProviders: () -> Unit,
     onDismiss: () -> Unit,
     onSave: (ChatSettings) -> Unit,
@@ -130,6 +132,14 @@ fun SettingsPage(
                     append(activeModel?.displayName ?: "未选择模型")
                 },
                 onClick = onOpenProviders,
+            )
+
+            Spacer(Modifier.height(10.dp))
+
+            NavigationRow(
+                title = "专家",
+                subtitle = defaultExpertName?.let { "默认：$it" } ?: "未设置默认专家",
+                onClick = onOpenExperts,
             )
 
             Spacer(Modifier.height(34.dp))

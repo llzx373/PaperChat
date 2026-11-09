@@ -9,6 +9,10 @@ import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.google.common.truth.Truth.assertThat
 import com.paperchat.data.ConversationRepository
+import com.paperchat.data.ExpertDraft
+import com.paperchat.data.ExpertRepository
+import com.paperchat.data.ExpertResult
+import com.paperchat.data.ExpertRule
 import com.paperchat.data.MessageStatus
 import com.paperchat.data.PaperChatDatabase
 import com.paperchat.data.ProviderRepository
@@ -47,6 +51,7 @@ class ChatViewModelTest {
     private lateinit var database: PaperChatDatabase
     private lateinit var attachmentStore: AttachmentStore
     private lateinit var providerRepository: ProviderRepository
+    private lateinit var expertRepository: ExpertRepository
     private lateinit var repository: ConversationRepository
     private lateinit var fakeClient: FakeLlmClient
     private lateinit var viewModelStore: ViewModelStore
@@ -69,6 +74,12 @@ class ChatViewModelTest {
             searchDefaultMode = SearchMode.OFF
         }
         repository = ConversationRepository(database.chatDao(), database, attachmentStore)
+        expertRepository = ExpertRepository(
+            database.expertDao(),
+            database.chatDao(),
+            database,
+            settings,
+        )
         providerRepository = ProviderRepository(
             database.providerDao(),
             database,
@@ -84,6 +95,7 @@ class ChatViewModelTest {
                 return ChatViewModel(
                     repository = repository,
                     providerRepository = providerRepository,
+                    expertRepository = expertRepository,
                     settingsStore = settings,
                     clientFactory = LlmClientFactory(fakeClient, fakeClient, fakeClient),
                     searchService = SearchService(),
@@ -286,6 +298,72 @@ class ChatViewModelTest {
         assertThat(viewModel.state.value.omittedMessages).isGreaterThan(0)
     }
 
+    @Test
+    fun expertPromptReplacesBaseRulesAndDisablesSearchTools() = runBlocking {
+        val created = expertRepository.create(
+            ExpertDraft(
+                name = "翻译测试",
+                description = "",
+                prompt = "只输出译文。",
+                rules = "",
+            ),
+        )
+        val expertId = (created as ExpertResult.Success).expert.id
+        awaitState { state -> state.experts.any { it.id == expertId } }
+
+        viewModel.selectExpert(expertId)
+        awaitState { it.activeExpert?.id == expertId }
+
+        val conversationId = viewModel.state.value.conversationId!!
+        repository.updateSearchMode(conversationId, SearchMode.AUTO)
+        awaitState { it.searchMode == SearchMode.AUTO }
+
+        fakeClient.respond("bonjour")
+        viewModel.updateInput("hello")
+        viewModel.send()
+        awaitState { state ->
+            state.messages.lastOrNull()?.content == "bonjour" && !state.isStreaming
+        }
+
+        val request = fakeClient.requests.single()
+        assertThat(request.systemPrompt).isEqualTo("只输出译文。")
+        assertThat(request.tools).isEmpty()
+    }
+
+    @Test
+    fun defaultExpertIsAppliedToNewConversation() = runBlocking {
+        val created = expertRepository.create(
+            ExpertDraft(
+                name = "默认测试",
+                description = "",
+                prompt = "你是默认专家。",
+                rules = ExpertRule.FORMAT,
+            ),
+        )
+        val expertId = (created as ExpertResult.Success).expert.id
+        awaitState { state -> state.experts.any { it.id == expertId } }
+        viewModel.setDefaultExpert(expertId)
+        awaitState { it.settings.defaultExpertId == expertId }
+
+        fakeClient.respond("first")
+        viewModel.updateInput("first")
+        viewModel.send()
+        awaitState { state ->
+            state.messages.lastOrNull()?.content == "first" && !state.isStreaming
+        }
+        val previousId = viewModel.state.value.conversationId
+
+        viewModel.newConversation()
+        awaitState { state ->
+            state.conversationId != null &&
+                state.conversationId != previousId &&
+                state.messages.isEmpty() &&
+                state.activeExpert?.id == expertId
+        }
+        val newId = viewModel.state.value.conversationId!!
+        assertThat(repository.getConversation(newId)?.expertId).isEqualTo(expertId)
+    }
+
     private suspend fun awaitState(
         timeoutMs: Long = 5_000,
         predicate: (ChatUiState) -> Boolean,
@@ -316,7 +394,13 @@ class ChatViewModelTest {
             maxOutputTokens: Int,
             streaming: Boolean,
         ): Flow<ChatStreamEvent> {
-            requests += Request(maxOutputTokens, streaming, messages.size)
+            requests += Request(
+                maxOutputTokens = maxOutputTokens,
+                streaming = streaming,
+                messageCount = messages.size,
+                systemPrompt = (messages.firstOrNull() as? ChatApiMessage.Text)?.content.orEmpty(),
+                tools = tools.map { it.name },
+            )
             return handler()
         }
     }
@@ -325,5 +409,7 @@ class ChatViewModelTest {
         val maxOutputTokens: Int,
         val streaming: Boolean,
         val messageCount: Int,
+        val systemPrompt: String,
+        val tools: List<String>,
     )
 }

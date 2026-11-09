@@ -43,6 +43,12 @@ interface ChatDao {
     @Query("UPDATE conversations SET searchMode = :mode WHERE id = :id")
     suspend fun updateSearchMode(id: String, mode: String)
 
+    @Query("UPDATE conversations SET expertId = :expertId WHERE id = :id")
+    suspend fun updateConversationExpert(id: String, expertId: String?)
+
+    @Query("UPDATE conversations SET expertId = NULL WHERE expertId = :expertId")
+    suspend fun clearExpertFromConversations(expertId: String)
+
     @Query(
         "SELECT c.* FROM citations c INNER JOIN messages m ON c.messageId = m.id " +
             "WHERE m.conversationId = :conversationId ORDER BY c.idx ASC",

@@ -60,6 +60,7 @@ fun PaperTextField(
     placeholder: String? = null,
     visualTransformation: VisualTransformation = VisualTransformation.None,
     singleLine: Boolean = true,
+    minLines: Int = 1,
     trailing: (@Composable () -> Unit)? = null,
 ) {
     val colors = PaperTheme.colors
@@ -76,6 +77,7 @@ fun PaperTextField(
                 textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.ink),
                 cursorBrush = SolidColor(colors.accent),
                 singleLine = singleLine,
+                minLines = minLines,
                 visualTransformation = visualTransformation,
                 decorationBox = { innerTextField ->
                     Box(Modifier.padding(vertical = 10.dp)) {

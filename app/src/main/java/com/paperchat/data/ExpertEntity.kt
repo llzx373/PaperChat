@@ -1,0 +1,47 @@
+package com.paperchat.data
+
+import androidx.room.Entity
+import androidx.room.PrimaryKey
+import java.util.Locale
+
+@Entity(tableName = "experts")
+data class ExpertEntity(
+    @PrimaryKey val id: String,
+    val name: String,
+    val description: String = "",
+    val prompt: String,
+    val rules: String = ExpertRule.DEFAULT_SET,
+    val builtIn: Boolean = false,
+    val sortOrder: Int = 0,
+    val createdAt: Long,
+    val updatedAt: Long,
+)
+
+object ExpertRule {
+    const val FORMAT = "FORMAT"
+    const val ACCURACY = "ACCURACY"
+    const val ATTACHMENTS = "ATTACHMENTS"
+    const val SEARCH = "SEARCH"
+
+    val all = listOf(FORMAT, ACCURACY, ATTACHMENTS, SEARCH)
+    const val DEFAULT_SET = "FORMAT,ACCURACY,ATTACHMENTS,SEARCH"
+
+    fun parse(raw: String): Set<String> = raw
+        .split(',')
+        .map { it.trim().uppercase(Locale.ROOT) }
+        .filter { it in all }
+        .toSet()
+
+    fun normalize(raw: String): String {
+        val enabled = parse(raw)
+        return all.filter { it in enabled }.joinToString(",")
+    }
+
+    fun isEnabled(raw: String, rule: String): Boolean = rule in parse(raw)
+
+    fun toggle(raw: String, rule: String, enabled: Boolean): String {
+        val current = parse(raw).toMutableSet()
+        if (enabled) current += rule else current -= rule
+        return all.filter { it in current }.joinToString(",")
+    }
+}

@@ -126,6 +126,16 @@ class SettingsStore(
         get() = prefs.getBoolean(KEY_SEARCH_PRIVACY_ACK, false)
         set(value) = prefs.edit().putBoolean(KEY_SEARCH_PRIVACY_ACK, value).apply()
 
+    var expertDefaultId: String
+        get() = prefs.getString(KEY_EXPERT_DEFAULT_ID, "") ?: ""
+        set(value) {
+            if (value.isBlank()) {
+                prefs.edit().remove(KEY_EXPERT_DEFAULT_ID).apply()
+            } else {
+                prefs.edit().putString(KEY_EXPERT_DEFAULT_ID, value).apply()
+            }
+        }
+
     fun saveAppearance(
         paperTone: String,
         darkMode: String,
@@ -243,5 +253,6 @@ class SettingsStore(
         private const val KEY_STREAMING = "streaming_enabled"
         private const val KEY_ONBOARDING_DONE = "onboarding_done"
         private const val KEY_SEARCH_PRIVACY_ACK = "search_privacy_acknowledged"
+        private const val KEY_EXPERT_DEFAULT_ID = "expert_default_id"
     }
 }

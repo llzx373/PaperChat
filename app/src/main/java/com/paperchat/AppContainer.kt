@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.Room
 import com.paperchat.data.ConversationRepository
 import com.paperchat.data.DatabaseMigrations
+import com.paperchat.data.ExpertRepository
 import com.paperchat.data.PaperChatDatabase
 import com.paperchat.data.ProviderRepository
 import com.paperchat.data.StorageManager
@@ -40,6 +41,12 @@ class AppContainer(context: Context) {
         attachmentStore = attachmentStore,
     )
     val settingsStore: SettingsStore = SettingsStore(appContext, secretStore)
+    val expertRepository: ExpertRepository = ExpertRepository(
+        dao = database.expertDao(),
+        chatDao = database.chatDao(),
+        database = database,
+        settingsStore = settingsStore,
+    )
     val providerRepository: ProviderRepository = ProviderRepository(
         dao = database.providerDao(),
         database = database,

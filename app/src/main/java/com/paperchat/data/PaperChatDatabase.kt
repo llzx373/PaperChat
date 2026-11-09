@@ -11,11 +11,13 @@ import androidx.room.RoomDatabase
         ProviderEntity::class,
         ModelEntity::class,
         AttachmentEntity::class,
+        ExpertEntity::class,
     ],
-    version = 6,
+    version = 7,
     exportSchema = true,
 )
 abstract class PaperChatDatabase : RoomDatabase() {
     abstract fun chatDao(): ChatDao
     abstract fun providerDao(): ProviderDao
+    abstract fun expertDao(): ExpertDao
 }
