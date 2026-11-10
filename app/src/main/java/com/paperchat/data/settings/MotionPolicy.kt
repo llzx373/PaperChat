@@ -17,7 +17,6 @@ object MotionPolicy {
         lowRamDevice: Boolean,
     ): Float {
         if (!animatorsEnabled) return MotionScale.OFF
-        val normalized = MotionScale.normalize(configured)
-        return if (lowRamDevice) minOf(normalized, MotionScale.REDUCED) else normalized
+        return MotionScale.REDUCED
     }
 }

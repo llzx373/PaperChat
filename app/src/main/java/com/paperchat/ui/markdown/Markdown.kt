@@ -416,6 +416,7 @@ fun MarkdownView(
     content: String,
     modifier: Modifier = Modifier,
     streaming: Boolean = false,
+    animateEntrance: Boolean = true,
     onCitationClick: (Int) -> Unit = {},
 ) {
     val blocks = rememberParsedBlocks(content, streaming)
@@ -442,7 +443,11 @@ fun MarkdownView(
                             MarkdownBlockView(
                                 block = block,
                                 onCitationClick = onCitationClick,
-                                emergeDelayMillis = index.coerceAtMost(6) * 30,
+                                emergeDelayMillis = if (animateEntrance) {
+                                    index.coerceAtMost(6) * 30
+                                } else {
+                                    -1
+                                },
                                 streaming = isStreamingTail,
                             )
                         }

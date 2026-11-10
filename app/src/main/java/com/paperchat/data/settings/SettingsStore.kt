@@ -99,8 +99,12 @@ class SettingsStore(
         set(value) = prefs.edit().putFloat(KEY_FONT_SCALE, FontScale.normalize(value)).apply()
 
     var motionScale: Float
-        get() = MotionScale.normalize(prefs.getFloat(KEY_MOTION_SCALE, MotionScale.FULL))
+        get() = MotionScale.normalize(prefs.getFloat(KEY_MOTION_SCALE, MotionScale.REDUCED))
         set(value) = prefs.edit().putFloat(KEY_MOTION_SCALE, MotionScale.normalize(value)).apply()
+
+    var pageTransitionStyle: PageTransitionStyle
+        get() = PageTransitionStyle.fromId(prefs.getString(KEY_PAGE_TRANSITION_STYLE, null))
+        set(value) = prefs.edit().putString(KEY_PAGE_TRANSITION_STYLE, value.id).apply()
 
     var contextBudgetEnabled: Boolean
         get() = prefs.getBoolean(KEY_CONTEXT_BUDGET, true)
@@ -141,6 +145,7 @@ class SettingsStore(
         darkMode: String,
         fontScale: Float,
         motionScale: Float,
+        pageTransitionStyle: PageTransitionStyle,
         contextBudgetEnabled: Boolean,
         autoTitleEnabled: Boolean,
         keepKeyboardEnabled: Boolean,
@@ -151,6 +156,7 @@ class SettingsStore(
             .putString(KEY_DARK_MODE, DarkMode.normalize(darkMode))
             .putFloat(KEY_FONT_SCALE, FontScale.normalize(fontScale))
             .putFloat(KEY_MOTION_SCALE, MotionScale.normalize(motionScale))
+            .putString(KEY_PAGE_TRANSITION_STYLE, pageTransitionStyle.id)
             .putBoolean(KEY_CONTEXT_BUDGET, contextBudgetEnabled)
             .putBoolean(KEY_AUTO_TITLE, autoTitleEnabled)
             .putBoolean(KEY_KEEP_KEYBOARD, keepKeyboardEnabled)
@@ -247,6 +253,7 @@ class SettingsStore(
         private const val KEY_DARK_MODE = "dark_mode"
         private const val KEY_FONT_SCALE = "font_scale"
         private const val KEY_MOTION_SCALE = "motion_scale"
+        private const val KEY_PAGE_TRANSITION_STYLE = "page_transition_style"
         private const val KEY_CONTEXT_BUDGET = "context_budget_enabled"
         private const val KEY_AUTO_TITLE = "auto_title_enabled"
         private const val KEY_KEEP_KEYBOARD = "keep_keyboard_enabled"

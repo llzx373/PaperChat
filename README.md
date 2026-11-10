@@ -2,7 +2,7 @@
 
 把 AI 对话放回纸上的 Android 助手。
 
-当前是 **v0.4.0-15 专家系统提示词版（Debug）**：打开应用是一页纸，内容从纸面浮现；DeepSeek 默认使用 Responses API，支持流式对话、网页搜索与引用来源。供应商和模型动态管理；新增专家：每个专家是一段独立的系统提示词，可启用排版 / 事实 / 附件 / 搜索规则，会话级记忆并支持默认专家；新增 Ollama / LM Studio 预设与按供应商开放 HTTP、跳过 HTTPS 校验；会话支持搜索、置顶、重命名、导出与清空；输入栏支持图片（相册 / 相机）与 PDF、Word、文本文件，图片可全屏缩放并保存到相册。搜索提供商支持独立启用 / 禁用；系统字号 200%、系统「移除动画」与低端机降级已处理；补全单元 / 网络 / Room / Compose 测试，并加入 R8、Baseline Profile、Macrobenchmark 与 GitHub Release 工作流。
+当前是 **v0.4.0-15 专家系统提示词版（Debug）**：打开应用是一页纸，内容从纸面浮现；DeepSeek 默认使用 Responses API，支持流式对话、网页搜索与引用来源。供应商和模型动态管理；新增专家：每个专家是一段独立的系统提示词，可启用排版 / 事实 / 附件 / 搜索规则，会话级记忆并支持默认专家；新增 Ollama / LM Studio 预设与按供应商开放 HTTP、跳过 HTTPS 校验；会话支持搜索、置顶、重命名、导出与清空；输入栏支持图片（相册 / 相机）与 PDF、Word、文本文件，图片可全屏缩放并保存到相册。搜索提供商支持独立启用 / 禁用；系统字号 200%、系统「移除动画」与可选动效已处理；补全单元 / 网络 / Room / Compose 测试，并加入 R8、Baseline Profile、Macrobenchmark 与 GitHub Release 工作流。
 
 版本与发布：当前只发布 Debug 构建，版本号采用 `n.n.n-x`（如 `0.4.0-15`）。除非明确要求，否则只递增 `x`；功能完整并确认后再评估 Release。
 
@@ -46,12 +46,13 @@
 - 图片按 900 token/张、文档按提取文本计入上下文预算
 - 附件随消息持久化；删除会话 / 清空全部时级联删除文件，启动时清理孤儿文件
 - 搜索提供商启用 / 禁用：默认提供商自动回退，禁用后不出现在快捷菜单与搜索结果路径
-- 无障碍：系统字号 200% 布局、TalkBack 语义、48dp 触控区域、系统「移除动画」与低端机动效降级
+- 无障碍：系统字号 200% 布局、TalkBack 语义、48dp 触控区域、系统「移除动画」与可选手动动效强度
 - 测试：SSE / 非流式响应 / 搜索客户端 / 网络选项 / 引用 / Markdown 解析 / 代码高亮 / 表格列宽 / 附件预算单元测试，ChatViewModel 状态机、Room DAO、迁移 1→6 与 Markdown 渲染等 Compose UI 仪器测试
 - 发布工程：签名配置模板、R8 + resource shrink、Baseline Profile、Macrobenchmark（启动、滚动、流式 Markdown）、GitHub Releases 工作流
 - 本地会话持久化（Room），会话列表、新建、删除、自动标题与最后消息预览
 - 密钥使用 Android Keystore 加密存储
-- 页面墨迹渐隐转场：旧页原位模糊淡出，短暂留白后新页反向浮现（`InkPageTransition`）
+- 页面简洁渐隐转场：旧页原位淡出并轻微下沉，短暂留白后新页反向浮现（`InkPageTransition` / `PageTransitionStyle.FADE`）
+- 当前阶段仅开放「精简 + 简洁」转场（`MotionScale.REDUCED` + `PageTransitionStyle.FADE`）；墨点模糊代码暂时屏蔽，不开放选择
 - 消息流顶栏渐隐：列表延伸到标题栏背后，滚动时在标题栏区域内溶解进纸面（`Modifier.edgeDissolve`）
 - 深色「夜纸」模式
 - Debug 构建从仓库根目录 `.env` 注入 `DEEPSEEK_API_KEY`、`BOCHA_API_KEY` 与 `SILICONFLOW_API_KEY`

@@ -12,8 +12,10 @@ import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import com.paperchat.data.settings.PageTransitionStyle
 import com.paperchat.data.settings.PaperTone
 import com.paperchat.ui.motion.LocalMotionScale
+import com.paperchat.ui.motion.LocalPageTransitionStyle
 
 private val PaperShapes = Shapes(
     extraSmall = RoundedCornerShape(8.dp),
@@ -29,6 +31,7 @@ fun PaperChatTheme(
     paperTone: String = PaperTone.MORNING,
     fontScale: Float = 1f,
     motionScale: Float = 1f,
+    pageTransitionStyle: PageTransitionStyle = PageTransitionStyle.FADE,
     content: @Composable () -> Unit,
 ) {
     val paper = when {
@@ -75,6 +78,7 @@ fun PaperChatTheme(
     CompositionLocalProvider(
         LocalPaperColors provides paper,
         LocalMotionScale provides motionScale.coerceIn(0f, 1f),
+        LocalPageTransitionStyle provides pageTransitionStyle,
         LocalDensity provides scaledDensity,
     ) {
         MaterialTheme(

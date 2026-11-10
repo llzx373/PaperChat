@@ -53,6 +53,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -113,9 +114,11 @@ fun ChatScreen(
     val providersState by providersViewModel.state.collectAsStateWithLifecycle()
     val colors = PaperTheme.colors
     val listState = rememberLazyListState()
+    val emergedMessageIds = remember { mutableStateMapOf<String, Unit>() }
 
     var page by remember { mutableStateOf<PaperPage?>(null) }
     var revealed by remember { mutableStateOf(false) }
+    var emptyChatEmerged by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) { revealed = true }
 
@@ -123,6 +126,16 @@ fun ChatScreen(
         if (state.ready && page == null) {
             page = if (state.showOnboarding) PaperPage.Onboarding else PaperPage.Chat
         }
+    }
+
+    LaunchedEffect(
+        state.conversationId,
+        state.messages.firstOrNull()?.id,
+        state.messages.lastOrNull()?.id,
+    ) {
+        val headerCount = (if (state.messages.isEmpty()) 1 else 0) +
+            (if (state.omittedMessages > 0 && state.messages.isNotEmpty()) 1 else 0)
+        listState.scrollToItem(headerCount + state.messages.size)
     }
 
     BackHandler(enabled = page != null && page != PaperPage.Chat) {
@@ -193,6 +206,10 @@ fun ChatScreen(
                         state = state,
                         viewModel = viewModel,
                         listState = listState,
+                        emergedMessageIds = emergedMessageIds.keys,
+                        animateEmptyEntrance = !emptyChatEmerged,
+                        onEmptyChatEmerged = { emptyChatEmerged = true },
+                        onMessageEmerged = { emergedMessageIds[it] = Unit },
                         onOpenConversations = { page = PaperPage.Conversations },
                         onNewChat = { viewModel.newConversation() },
                         onOpenSettings = { page = PaperPage.Settings },
@@ -442,6 +459,10 @@ private fun ChatPage(
     state: ChatUiState,
     viewModel: ChatViewModel,
     listState: LazyListState,
+    emergedMessageIds: Set<String>,
+    animateEmptyEntrance: Boolean,
+    onEmptyChatEmerged: () -> Unit,
+    onMessageEmerged: (String) -> Unit,
     onOpenConversations: () -> Unit,
     onNewChat: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -518,9 +539,6 @@ private fun ChatPage(
         }
     }
 
-    val firstMessageId = messages.firstOrNull()?.id
-    val lastMessageId = messages.lastOrNull()?.id
-
     LaunchedEffect(state.conversationId) {
         lastMessageCount = messages.size
         unreadCount = 0
@@ -535,8 +553,12 @@ private fun ChatPage(
         lastMessageCount = messages.size
     }
 
-    LaunchedEffect(state.conversationId, firstMessageId, lastMessageId) {
-        listState.scrollToItem(composerIndex)
+    LaunchedEffect(messages.map { it.id }) {
+        messages.forEach { onMessageEmerged(it.id) }
+    }
+
+    LaunchedEffect(messages.isEmpty()) {
+        if (messages.isEmpty()) onEmptyChatEmerged()
     }
 
     LaunchedEffect(composerFocused) {
@@ -584,6 +606,7 @@ private fun ChatPage(
                 if (messages.isEmpty()) {
                     item(key = "empty") {
                         EmptyChatHeader(
+                            animateEntrance = animateEmptyEntrance,
                             onSuggestion = { suggestion ->
                                 viewModel.updateInput(suggestion)
                                 focusRequester.requestFocus()
@@ -608,8 +631,10 @@ private fun ChatPage(
                     items = messages,
                     key = { message -> message.id },
                 ) { message ->
+                    val shouldEmerge = remember(message.id) { message.id !in emergedMessageIds }
                     MessageItem(
                         message = message,
+                        animateEntrance = shouldEmerge,
                         streamingContent = if (state.streamingMessageId == message.id) {
                             state.streamingContent
                         } else {
@@ -633,7 +658,7 @@ private fun ChatPage(
                             keyboard?.show()
                         },
                         onOpenAttachment = { viewerAttachment = it },
-                        modifier = Modifier.paperEmerge(),
+                        modifier = if (shouldEmerge) Modifier.paperEmerge() else Modifier,
                     )
                 }
 
@@ -929,14 +954,18 @@ private fun SearchPrivacyDialog(
 }
 
 @Composable
-private fun EmptyChatHeader(onSuggestion: (String) -> Unit) {
+private fun EmptyChatHeader(
+    animateEntrance: Boolean,
+    onSuggestion: (String) -> Unit,
+) {
     val colors = PaperTheme.colors
+    val shouldEmerge = remember { animateEntrance }
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .padding(top = 26.dp, bottom = 6.dp)
-            .paperEmerge(delayMillis = 120),
+            .then(if (shouldEmerge) Modifier.paperEmerge(delayMillis = 120) else Modifier),
     ) {
         Text(
             text = "今天想读点什么？",

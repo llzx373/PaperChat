@@ -18,7 +18,7 @@ class MotionPolicyTest {
     }
 
     @Test
-    fun lowRamDeviceCapsMotionAtReduced() {
+    fun enabledMotionIsAlwaysReduced() {
         assertEquals(
             MotionScale.REDUCED,
             MotionPolicy.effective(
@@ -27,12 +27,8 @@ class MotionPolicyTest {
                 lowRamDevice = true,
             ),
         )
-    }
-
-    @Test
-    fun regularDeviceKeepsConfiguredMotion() {
         assertEquals(
-            MotionScale.FULL,
+            MotionScale.REDUCED,
             MotionPolicy.effective(
                 configured = MotionScale.FULL,
                 animatorsEnabled = true,
@@ -42,7 +38,7 @@ class MotionPolicyTest {
         assertEquals(
             MotionScale.REDUCED,
             MotionPolicy.effective(
-                configured = MotionScale.REDUCED,
+                configured = MotionScale.OFF,
                 animatorsEnabled = true,
                 lowRamDevice = false,
             ),

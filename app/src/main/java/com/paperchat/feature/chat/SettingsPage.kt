@@ -50,6 +50,7 @@ import com.paperchat.data.StorageUsage
 import com.paperchat.data.settings.DarkMode
 import com.paperchat.data.settings.FontScale
 import com.paperchat.data.settings.MotionScale
+import com.paperchat.data.settings.PageTransitionStyle
 import com.paperchat.data.settings.PaperTone
 import com.paperchat.network.search.SearchKind
 import com.paperchat.ui.component.PaperChoiceChip
@@ -85,7 +86,11 @@ fun SettingsPage(
 ) {
     val colors = PaperTheme.colors
 
-    var draft by remember(initial) { mutableStateOf(initial) }
+    val simplifiedInitial = initial.copy(
+        motionScale = MotionScale.REDUCED,
+        pageTransitionStyle = PageTransitionStyle.FADE,
+    )
+    var draft by remember(simplifiedInitial) { mutableStateOf(simplifiedInitial) }
     var dialog by remember { mutableStateOf<SettingsDialog?>(null) }
     var confirmDeleteAll by remember { mutableStateOf(false) }
 
@@ -344,14 +349,30 @@ fun SettingsPage(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 listOf(
-                    "全效" to MotionScale.FULL,
                     "精简" to MotionScale.REDUCED,
-                    "关闭" to MotionScale.OFF,
                 ).forEach { (label, scale) ->
                     PaperChoiceChip(
                         label = label,
                         selected = draft.motionScale == scale,
                         onClick = { draft = draft.copy(motionScale = scale) },
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(22.dp))
+            PaperFieldLabel("页面转场")
+            Spacer(Modifier.height(9.dp))
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                listOf(
+                    "简洁" to PageTransitionStyle.FADE,
+                ).forEach { (label, style) ->
+                    PaperChoiceChip(
+                        label = label,
+                        selected = draft.pageTransitionStyle == style,
+                        onClick = { draft = draft.copy(pageTransitionStyle = style) },
                     )
                 }
             }

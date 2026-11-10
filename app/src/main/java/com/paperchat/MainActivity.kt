@@ -14,6 +14,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.paperchat.data.settings.DarkMode
 import com.paperchat.data.settings.MotionPolicy
+import com.paperchat.data.settings.PageTransitionStyle
 import com.paperchat.feature.chat.ChatScreen
 import com.paperchat.feature.chat.ChatViewModel
 import com.paperchat.feature.providers.ProvidersViewModel
@@ -96,12 +97,14 @@ class MainActivity : ComponentActivity() {
                 animatorsEnabled = animatorsEnabled.value,
                 lowRamDevice = lowRamDevice.value,
             )
+            val pageTransitionStyle = PageTransitionStyle.FADE
 
             PaperChatTheme(
                 darkTheme = dark,
                 paperTone = settings?.paperTone ?: savedPaperTone,
                 fontScale = settings?.fontScale ?: savedFontScale,
                 motionScale = effectiveMotion,
+                pageTransitionStyle = pageTransitionStyle,
             ) {
                 ChatScreen(chatViewModel, providersViewModel)
             }

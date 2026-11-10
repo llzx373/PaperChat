@@ -15,6 +15,7 @@ import com.paperchat.data.attachments.DraftAttachment
 import com.paperchat.data.settings.DarkMode
 import com.paperchat.data.settings.FontScale
 import com.paperchat.data.settings.MotionScale
+import com.paperchat.data.settings.PageTransitionStyle
 import com.paperchat.data.settings.PaperTone
 import com.paperchat.data.settings.SettingsStore
 import com.paperchat.network.search.SearchKind
@@ -37,7 +38,8 @@ data class ChatSettings(
     val paperTone: String = PaperTone.MORNING,
     val darkMode: String = DarkMode.SYSTEM,
     val fontScale: Float = FontScale.STANDARD,
-    val motionScale: Float = MotionScale.FULL,
+    val motionScale: Float = MotionScale.REDUCED,
+    val pageTransitionStyle: PageTransitionStyle = PageTransitionStyle.FADE,
     val contextBudgetEnabled: Boolean = true,
     val autoTitleEnabled: Boolean = true,
     val keepKeyboardEnabled: Boolean = true,

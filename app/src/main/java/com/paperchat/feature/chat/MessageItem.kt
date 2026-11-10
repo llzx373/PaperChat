@@ -76,6 +76,7 @@ fun MessageItem(
     onQuote: () -> Unit,
     onEdit: () -> Unit,
     onOpenAttachment: (AttachmentEntity) -> Unit,
+    animateEntrance: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     val content = streamingContent ?: message.content
@@ -90,6 +91,7 @@ fun MessageItem(
             onRegenerate = onRegenerate,
             onContinue = onContinue,
             onQuote = onQuote,
+            animateEntrance = animateEntrance,
             modifier = modifier,
         )
     } else {
@@ -191,6 +193,7 @@ private fun AssistantMessage(
     onRegenerate: () -> Unit,
     onContinue: () -> Unit,
     onQuote: () -> Unit,
+    animateEntrance: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val colors = PaperTheme.colors
@@ -251,6 +254,7 @@ private fun AssistantMessage(
                     MarkdownView(
                         content = content,
                         streaming = isStreaming,
+                        animateEntrance = animateEntrance,
                         onCitationClick = onCitationClick,
                     )
                 }
