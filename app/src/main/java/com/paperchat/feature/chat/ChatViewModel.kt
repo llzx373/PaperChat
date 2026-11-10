@@ -42,6 +42,8 @@ import com.paperchat.data.context.TokenEstimator
 import com.paperchat.data.prompt.SystemPromptBuilder
 import com.paperchat.data.settings.DarkMode
 import com.paperchat.data.settings.FontScale
+import com.paperchat.data.settings.GenerationOverrides
+import com.paperchat.data.settings.GenerationParams
 import com.paperchat.data.settings.MotionScale
 import com.paperchat.data.settings.PaperTone
 import com.paperchat.data.settings.SettingsStore
@@ -80,6 +82,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import java.io.File
@@ -224,6 +227,7 @@ class ChatViewModel(
         autoTitleEnabled = settingsStore.autoTitleEnabled,
         keepKeyboardEnabled = settingsStore.keepKeyboardEnabled,
         streamingEnabled = settingsStore.streamingEnabled,
+        generation = settingsStore.generationOverrides,
         autoCompactEnabled = settingsStore.autoCompactEnabled,
         compactRecentMessages = settingsStore.compactRecentMessages,
         compactPrompt = settingsStore.compactPrompt,
@@ -316,11 +320,13 @@ class ChatViewModel(
                     selectConversation(target.id)
                 } else {
                     val conversation = conversations.first { it.id == current }
+                    val generationOverrides = decodeGenerationOverrides(conversation.generationOverridesJson)
                     currentExpertId = conversation.expertId
                     _state.update {
                         it.copy(
                             title = conversation.title,
                             searchMode = conversation.searchMode,
+                            generationOverrides = generationOverrides,
                             activeExpert = it.experts.firstOrNull { expert ->
                                 expert.id == conversation.expertId
                             },
@@ -330,6 +336,12 @@ class ChatViewModel(
                 }
             }
         }
+    }
+
+    private fun decodeGenerationOverrides(raw: String?): GenerationOverrides? = raw?.let {
+        runCatching { json.decodeFromString<GenerationOverrides>(it) }
+            .getOrNull()
+            ?.sanitized()
     }
 
     private suspend fun defaultExpertIdForNewConversation(): String? {
@@ -361,6 +373,7 @@ class ChatViewModel(
         capsulesJob?.cancel()
 
         val conversation = _state.value.conversations.firstOrNull { it.id == conversationId }
+        val generationOverrides = decodeGenerationOverrides(conversation?.generationOverridesJson)
         currentExpertId = conversation?.expertId
         _state.update {
             it.copy(
@@ -371,6 +384,7 @@ class ChatViewModel(
                     expert.id == conversation?.expertId
                 },
                 messages = emptyList(),
+                generationOverrides = generationOverrides,
                 contextCapsules = emptyList(),
                 branchInfos = emptyMap(),
                 attachments = emptyMap(),
@@ -928,6 +942,7 @@ class ChatViewModel(
                     conversationId = conversationId,
                     history = history,
                     settings = snapshot.settings,
+                    generationOverrides = snapshot.generationOverrides,
                     mode = snapshot.searchMode,
                     userQuestion = text,
                 )
@@ -1145,6 +1160,7 @@ class ChatViewModel(
         candidates: List<MessageEntity>,
         attachments: Map<String, List<AttachmentEntity>>,
         settings: ChatSettings,
+        generationOverrides: GenerationOverrides? = null,
         previousSummary: String? = null,
         existingCapsule: ContextCapsuleEntity? = null,
     ): ContextCapsuleEntity {
@@ -1168,6 +1184,11 @@ class ChatViewModel(
             compactActive.provider.allowCleartext,
         )?.let { throw CompactException(it) }
 
+        val generation = GenerationParams.resolve(
+            global = settings.generation,
+            conversation = generationOverrides,
+            modelMaxOutputTokens = compactActive.model.maxOutputTokens,
+        )
         val source = ContextComposer.compactSource(candidates, attachments, previousSummary)
         val summary = StringBuilder()
         var failure: String? = null
@@ -1185,6 +1206,7 @@ class ChatViewModel(
             tools = emptyList(),
             maxOutputTokens = compactActive.model.maxOutputTokens,
             streaming = compactActive.model.supportsStreaming,
+            generation = generation,
         ).collect { event ->
             when (event) {
                 is ChatStreamEvent.Delta -> summary.append(event.text)
@@ -1219,6 +1241,7 @@ class ChatViewModel(
         conversationId: String,
         history: List<MessageEntity>,
         settings: ChatSettings,
+        generationOverrides: GenerationOverrides? = null,
         mode: String,
         userQuestion: String,
         initialContent: String = "",
@@ -1228,6 +1251,11 @@ class ChatViewModel(
     ) {
         streamJob?.cancel()
         streamJob = viewModelScope.launch {
+            val generation = GenerationParams.resolve(
+                global = settings.generation,
+                conversation = generationOverrides,
+                modelMaxOutputTokens = active.model.maxOutputTokens,
+            )
             val content = StringBuilder(initialContent)
             val reasoning = StringBuilder(initialReasoning)
             val searchContext = SearchContext()
@@ -1286,6 +1314,7 @@ class ChatViewModel(
                             candidates = candidates,
                             attachments = messageAttachments,
                             settings = settings,
+                            generationOverrides = generationOverrides,
                             previousSummary = built.capsule?.summary,
                         )
                         built = buildApiMessages(
@@ -1361,6 +1390,7 @@ class ChatViewModel(
                         tools = tools,
                         maxOutputTokens = active.model.maxOutputTokens,
                         streaming = active.model.supportsStreaming,
+                        generation = generation,
                     ).collect { event ->
                         when (event) {
                             is ChatStreamEvent.Delta -> {
@@ -1729,6 +1759,7 @@ class ChatViewModel(
                     candidates = candidates,
                     attachments = attachments,
                     settings = snapshot.settings,
+                    generationOverrides = snapshot.generationOverrides,
                     previousSummary = if (existingCapsule == null) built?.capsule?.summary else null,
                     existingCapsule = existingCapsule,
                 )
@@ -2007,6 +2038,15 @@ class ChatViewModel(
         }
     }
 
+    fun saveConversationGeneration(overrides: GenerationOverrides?) {
+        if (_state.value.isStreaming) return
+        val conversationId = _state.value.conversationId ?: return
+        viewModelScope.launch {
+            repository.updateGenerationOverrides(conversationId, overrides)
+            _state.update { it.copy(generationOverrides = overrides?.sanitized()) }
+        }
+    }
+
     fun saveSettings(updated: ChatSettings) {
         val freshness = when (updated.bochaFreshness) {
             "oneDay", "oneWeek", "oneMonth", "oneYear" -> updated.bochaFreshness
@@ -2085,6 +2125,7 @@ class ChatViewModel(
                     keepKeyboardEnabled = normalized.keepKeyboardEnabled,
                     streamingEnabled = normalized.streamingEnabled,
                 )
+                settingsStore.saveGeneration(normalized.generation)
                 settingsStore.saveCompact(
                     autoEnabled = normalized.autoCompactEnabled,
                     recentMessages = normalized.compactRecentMessages,

@@ -3,6 +3,10 @@ package com.paperchat.data
 import androidx.room.withTransaction
 import com.paperchat.data.attachments.AttachmentStore
 import com.paperchat.data.attachments.DraftAttachment
+import com.paperchat.data.settings.GenerationOverrides
+import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import java.util.UUID
 
 class ConversationRepository(
@@ -10,6 +14,7 @@ class ConversationRepository(
     private val database: PaperChatDatabase,
     private val attachmentStore: AttachmentStore,
 ) {
+    private val generationJson = Json { ignoreUnknownKeys = true }
 
     fun observeConversations() = dao.observeConversations()
 
@@ -41,6 +46,23 @@ class ConversationRepository(
     ).distinctBy { it.conversationId }.associate { it.conversationId to it.messageId }
 
     suspend fun getConversation(conversationId: String) = dao.getConversation(conversationId)
+
+    suspend fun getGenerationOverrides(conversationId: String): GenerationOverrides? {
+        val raw = dao.getConversation(conversationId)?.generationOverridesJson ?: return null
+        return runCatching { generationJson.decodeFromString<GenerationOverrides>(raw) }
+            .getOrNull()
+            ?.sanitized()
+    }
+
+    suspend fun updateGenerationOverrides(conversationId: String, overrides: GenerationOverrides?) {
+        val normalized = overrides?.sanitized()
+        val raw = if (normalized == null || normalized.isEmpty()) {
+            null
+        } else {
+            generationJson.encodeToString(normalized)
+        }
+        dao.updateGenerationOverrides(conversationId, raw)
+    }
 
     suspend fun updateConversationModel(conversationId: String, providerId: String, modelId: String) {
         dao.updateConversationModel(conversationId, providerId, modelId)

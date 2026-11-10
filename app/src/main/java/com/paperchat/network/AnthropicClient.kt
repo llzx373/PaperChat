@@ -1,5 +1,6 @@
 package com.paperchat.network
 
+import com.paperchat.data.settings.GenerationParams
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.awaitClose
@@ -48,6 +49,7 @@ class AnthropicClient(
         tools: List<ToolDefinition>,
         maxOutputTokens: Int,
         streaming: Boolean,
+        generation: GenerationParams?,
     ): Flow<ChatStreamEvent> = callbackFlow {
         val base = baseUrl.trim().trimEnd('/')
         val endpoint = if (base.endsWith("/v1")) "$base/messages" else "$base/v1/messages"
@@ -57,10 +59,21 @@ class AnthropicClient(
             .filter { it.role == "system" }
             .joinToString("\n\n") { it.content }
 
+        val params = generation ?: GenerationParams(maxOutputTokens = maxOutputTokens)
+
         val payload = buildJsonObject {
             put("model", model)
-            put("max_tokens", maxOutputTokens.coerceAtLeast(1))
+            put("max_tokens", params.maxOutputTokens)
             put("stream", streaming)
+            put("temperature", params.temperature)
+            params.topP?.let { put("top_p", it) }
+            params.topK?.let { put("top_k", it) }
+            params.thinkingBudget?.let { budget ->
+                putJsonObject("thinking") {
+                    put("type", "enabled")
+                    put("budget_tokens", budget)
+                }
+            }
             if (system.isNotBlank()) put("system", system)
             put("messages", buildMessages(messages))
             if (tools.isNotEmpty()) {

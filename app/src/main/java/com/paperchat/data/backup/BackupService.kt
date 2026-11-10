@@ -86,7 +86,7 @@ class BackupService(
             data = data,
             files = files,
             appVersion = appVersion,
-            databaseVersion = 9,
+            databaseVersion = 10,
             exportedAt = System.currentTimeMillis(),
         )
     }

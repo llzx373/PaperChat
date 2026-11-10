@@ -21,6 +21,7 @@ data class ConversationEntity(
     @ColumnInfo(defaultValue = "0") val pinned: Boolean = false,
     val preview: String? = null,
     val activeLeafMessageId: String? = null,
+    val generationOverridesJson: String? = null,
 )
 
 object SearchMode {

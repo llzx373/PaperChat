@@ -1,6 +1,6 @@
 # PaperChat 五项功能实施 Todo
 
-状态：第一、二、三章已完成，第四章待实施
+状态：第一至四章已完成，第五章待实施
 
 ## 实施约定
 
@@ -119,23 +119,23 @@
 
 ### 实施 Todo
 
-- [ ] 定义不可变 `GenerationParams` 和可空覆盖模型，集中校验范围、默认值及协议能力，不在三个客户端分别解释 UI 设置。
-- [ ] `SettingsStore` 保存全局默认值；Room 升级至 v10，在会话中保存独立覆盖值及“跟随全局”状态。
-- [ ] 将 `LlmClient.streamChat` 的单一 `maxOutputTokens` 参数升级为完整生成配置，并同步 `ChatViewModel`、连接测试、标题生成和 Compact 调用。
-- [ ] OpenAI 兼容映射 Temperature、Top P、最大输出、惩罚及受支持的推理字段；Top K 仅在明确支持的兼容协议中发送。
-- [ ] Responses 映射对应输出和推理字段；Anthropic 映射 Temperature、Top P、Top K、最大输出及 thinking 配置。协议不支持的字段必须省略而非发送伪参数。
-- [ ] 保持现有行为默认值：OpenAI 兼容 Temperature 默认 0.7，模型最大输出作为未覆盖时的回退。
-- [ ] 设置页增加全局参数区；对话页增加会话高级参数面板，显示有效值、覆盖状态和恢复默认操作。
-- [ ] 推理控件只在模型 `supportsReasoning` 且协议支持时可用；搜索工具续轮和 Anthropic thinking 续轮保持原有协议约束。
-- [ ] 第一章备份加入全局及会话级参数，并兼容无参数旧备份。
+- [x] 定义不可变 `GenerationParams` 和可空覆盖模型，集中校验范围、默认值及协议能力，不在三个客户端分别解释 UI 设置。
+- [x] `SettingsStore` 保存全局默认值；Room 升级至 v10，在会话中保存独立覆盖值及“跟随全局”状态。
+- [x] 将 `LlmClient.streamChat` 的单一 `maxOutputTokens` 参数升级为完整生成配置，并同步 `ChatViewModel`、连接测试、标题生成和 Compact 调用。
+- [x] OpenAI 兼容映射 Temperature、Top P、最大输出、惩罚及受支持的推理字段；Top K 仅在明确支持的兼容协议中发送。
+- [x] Responses 映射对应输出和推理字段；Anthropic 映射 Temperature、Top P、Top K、最大输出及 thinking 配置。协议不支持的字段必须省略而非发送伪参数。
+- [x] 保持现有行为默认值：OpenAI 兼容 Temperature 默认 0.7，模型最大输出作为未覆盖时的回退。
+- [x] 设置页增加全局参数区；对话页增加会话高级参数面板，显示有效值、覆盖状态和恢复默认操作。
+- [x] 推理控件只在模型 `supportsReasoning` 且协议支持时可用；搜索工具续轮和 Anthropic thinking 续轮保持原有协议约束。
+- [x] 第一章备份加入全局及会话级参数，并兼容无参数旧备份。
 
 ### 测试与验收
 
-- [ ] 参数模型测试：范围、空值、跟随全局、会话覆盖、恢复默认和非法持久化值归一化。
-- [ ] 三个协议 MockWebServer 测试：逐字段请求 JSON、未设置字段省略、最大输出回退、推理与工具组合。
-- [ ] ViewModel 测试：新会话继承全局、既有会话覆盖不受全局修改影响、连接测试和 Compact 使用预期参数。
-- [ ] Room v9→v10、备份兼容及设置 UI 仪器测试。
-- [ ] 真实请求分别验证普通模型和推理模型，确认请求被接受且响应/思考流显示正常。
+- [x] 参数模型测试：范围、空值、跟随全局、会话覆盖、恢复默认和非法持久化值归一化。
+- [x] 三个协议 MockWebServer 测试：逐字段请求 JSON、未设置字段省略、最大输出回退、推理与工具组合。
+- [x] ViewModel 测试：新会话继承全局、既有会话覆盖不受全局修改影响、连接测试和 Compact 使用预期参数。
+- [x] Room v9→v10、备份兼容及设置 UI 仪器测试。
+- [x] 真实请求分别验证普通模型和推理模型，确认请求被接受且响应/思考流显示正常。
 
 ## 第五章：Markdown / LaTeX 阅读支持
 

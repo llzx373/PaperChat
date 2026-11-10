@@ -16,6 +16,7 @@ import com.paperchat.data.AttachmentEntity
 import com.paperchat.data.attachments.DraftAttachment
 import com.paperchat.data.settings.DarkMode
 import com.paperchat.data.settings.FontScale
+import com.paperchat.data.settings.GenerationOverrides
 import com.paperchat.data.settings.MotionScale
 import com.paperchat.data.settings.PageTransitionStyle
 import com.paperchat.data.settings.PaperTone
@@ -46,6 +47,7 @@ data class ChatSettings(
     val autoTitleEnabled: Boolean = true,
     val keepKeyboardEnabled: Boolean = true,
     val streamingEnabled: Boolean = true,
+    val generation: GenerationOverrides = GenerationOverrides(),
     val autoCompactEnabled: Boolean = true,
     val compactRecentMessages: Int = 8,
     val compactPrompt: String = SettingsStore.DEFAULT_COMPACT_PROMPT,
@@ -102,6 +104,7 @@ data class ChatUiState(
     val conversationSearchResults: List<ConversationEntity> = emptyList(),
     val conversationSearchTargets: Map<String, String> = emptyMap(),
     val messages: List<MessageEntity> = emptyList(),
+    val generationOverrides: GenerationOverrides? = null,
     val contextCapsules: List<ContextCapsuleEntity> = emptyList(),
     val branchInfos: Map<String, MessageBranchInfo> = emptyMap(),
     val attachments: Map<String, List<AttachmentEntity>> = emptyMap(),

@@ -374,6 +374,16 @@ fun SettingsPage(
             }
 
             Spacer(Modifier.height(38.dp))
+            PaperSectionTitle("生成参数")
+
+            GenerationParamsEditor(
+                initial = draft.generation,
+                protocol = activeProvider?.protocol,
+                modelSupportsReasoning = activeModel?.supportsReasoning == true,
+                onSave = { draft = draft.copy(generation = it) },
+            )
+
+            Spacer(Modifier.height(38.dp))
             PaperSectionTitle("对话")
 
             SwitchRow(

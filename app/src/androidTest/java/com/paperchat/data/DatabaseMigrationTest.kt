@@ -16,25 +16,25 @@ class DatabaseMigrationTest {
     private val context = ApplicationProvider.getApplicationContext<Context>()
 
     @Test
-    fun migratesFromVersion1To9() = verifyMigration(startVersion = 1)
+    fun migratesFromVersion1To10() = verifyMigration(startVersion = 1)
 
     @Test
-    fun migratesFromVersion2To9() = verifyMigration(startVersion = 2)
+    fun migratesFromVersion2To10() = verifyMigration(startVersion = 2)
 
     @Test
-    fun migratesFromVersion3To9() = verifyMigration(startVersion = 3)
+    fun migratesFromVersion3To10() = verifyMigration(startVersion = 3)
 
     @Test
-    fun migratesFromVersion4To9() = verifyMigration(startVersion = 4)
+    fun migratesFromVersion4To10() = verifyMigration(startVersion = 4)
 
     @Test
-    fun migratesFromVersion5To9() = verifyMigration(startVersion = 5)
+    fun migratesFromVersion5To10() = verifyMigration(startVersion = 5)
 
     @Test
-    fun migratesFromVersion6To9() = verifyMigration(startVersion = 6)
+    fun migratesFromVersion6To10() = verifyMigration(startVersion = 6)
 
     @Test
-    fun migratesFromVersion7To9() = verifyMigration(startVersion = 7)
+    fun migratesFromVersion7To10() = verifyMigration(startVersion = 7)
 
     private fun verifyMigration(startVersion: Int) = runBlocking {
         val name = "migration-$startVersion.db"
@@ -131,7 +131,11 @@ class DatabaseMigrationTest {
             )
             assertThat(room.contextCapsuleDao().get("migration-capsule")?.summary)
                 .isEqualTo("迁移后的摘要")
-            assertThat(room.openHelper.writableDatabase.version).isEqualTo(9)
+            assertThat(conversation.generationOverridesJson).isNull()
+            dao.updateGenerationOverrides(CONVERSATION_ID, "{\"temperature\":0.2}")
+            assertThat(dao.getConversation(CONVERSATION_ID)?.generationOverridesJson)
+                .isEqualTo("{\"temperature\":0.2}")
+            assertThat(room.openHelper.writableDatabase.version).isEqualTo(10)
         } finally {
             room.close()
             context.deleteDatabase(name)

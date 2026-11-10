@@ -1,6 +1,7 @@
 package com.paperchat.network
 
 import com.google.common.truth.Truth.assertThat
+import com.paperchat.data.settings.GenerationParams
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
 import mockwebserver3.MockResponse
@@ -165,6 +166,38 @@ class AnthropicClientTest {
         val body = request.body?.utf8().orEmpty()
         assertThat(body).contains("\"stream\":false")
         assertThat(body).contains("\"max_tokens\":8192")
+    }
+
+    @Test
+    fun sendsAnthropicThinkingBudgetWithoutUnsupportedFields() = runBlocking {
+        server.enqueue(sse("data: {\"type\":\"message_stop\"}"))
+
+        client.streamChat(
+            apiKey = "k",
+            baseUrl = "http://${server.hostName}:${server.port}",
+            model = "m",
+            messages = listOf(ChatApiMessage.Text("user", "hi")),
+            generation = GenerationParams(
+                temperature = 0.2f,
+                topP = 0.6f,
+                topK = 11,
+                maxOutputTokens = 3456,
+                frequencyPenalty = 0.1f,
+                presencePenalty = 0.2f,
+                reasoningEffort = "high",
+                thinkingBudget = 2048,
+            ),
+        ).toList()
+
+        val body = server.takeRequest().body?.utf8().orEmpty()
+        assertThat(body).contains("\"temperature\":0.2")
+        assertThat(body).contains("\"top_p\":0.6")
+        assertThat(body).contains("\"top_k\":11")
+        assertThat(body).contains("\"max_tokens\":3456")
+        assertThat(body).contains("\"thinking\":{\"type\":\"enabled\",\"budget_tokens\":2048}")
+        assertThat(body).doesNotContain("frequency_penalty")
+        assertThat(body).doesNotContain("presence_penalty")
+        assertThat(body).doesNotContain("reasoning_effort")
     }
 
     private suspend fun collect(model: String): List<ChatStreamEvent> =

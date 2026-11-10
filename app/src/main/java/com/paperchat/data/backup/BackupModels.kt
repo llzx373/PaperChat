@@ -11,6 +11,7 @@ import com.paperchat.data.ProviderEntity
 import com.paperchat.data.SearchMode
 import com.paperchat.data.settings.DarkMode
 import com.paperchat.data.settings.FontScale
+import com.paperchat.data.settings.GenerationOverrides
 import com.paperchat.data.settings.MotionScale
 import com.paperchat.data.settings.PageTransitionStyle
 import com.paperchat.data.settings.PaperTone
@@ -44,6 +45,7 @@ data class BackupSettings(
     val compactPrompt: String = SettingsStore.DEFAULT_COMPACT_PROMPT,
     val compactProviderId: String = "",
     val compactModelId: String = "",
+    val generation: GenerationOverrides = GenerationOverrides(),
     val onboardingDone: Boolean = true,
     val expertDefaultId: String = "",
 )

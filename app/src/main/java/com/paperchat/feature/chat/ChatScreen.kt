@@ -41,6 +41,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Menu
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
@@ -580,6 +581,7 @@ private fun ChatPage(
     var unreadCount by remember { mutableStateOf(0) }
     var lastMessageCount by remember { mutableStateOf(messages.size) }
     var viewerAttachment by remember { mutableStateOf<AttachmentEntity?>(null) }
+    var generationParamsOpen by remember { mutableStateOf(false) }
     var cameraUri by remember { mutableStateOf<Uri?>(null) }
     var cameraFile by remember { mutableStateOf<File?>(null) }
     val context = LocalContext.current
@@ -977,9 +979,27 @@ private fun ChatPage(
                 )
                 PaperIcon(
                     icon = Icons.Rounded.Tune,
+                    contentDescription = "会话生成参数",
+                    onClick = { generationParamsOpen = true },
+                )
+                PaperIcon(
+                    icon = Icons.Rounded.Settings,
                     contentDescription = "设置",
                     onClick = onOpenSettings,
                 )
+            },
+        )
+    }
+
+    if (generationParamsOpen) {
+        GenerationParamsDialog(
+            initial = state.generationOverrides,
+            protocol = state.activeProvider?.protocol,
+            modelSupportsReasoning = state.activeModel?.supportsReasoning == true,
+            onDismiss = { generationParamsOpen = false },
+            onSave = { overrides ->
+                viewModel.saveConversationGeneration(overrides)
+                generationParamsOpen = false
             },
         )
     }

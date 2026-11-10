@@ -20,6 +20,7 @@ import com.paperchat.data.SearchMode
 import com.paperchat.data.StorageManager
 import com.paperchat.data.attachments.AttachmentProcessor
 import com.paperchat.data.attachments.AttachmentStore
+import com.paperchat.data.settings.GenerationParams
 import com.paperchat.data.settings.SecretStore
 import com.paperchat.data.settings.SettingsStore
 import com.paperchat.network.ChatApiMessage
@@ -579,6 +580,55 @@ class ChatViewModelTest {
         assertThat(repository.getAllMessages(conversationId)).hasSize(messageCount)
     }
 
+    @Test
+    fun generationOverridesReachClientAndCanResetToGlobal() = runBlocking {
+        val conversationId = viewModel.state.value.conversationId!!
+        viewModel.saveSettings(
+            viewModel.state.value.settings.copy(
+                generation = com.paperchat.data.settings.GenerationOverrides(
+                    temperature = 0.2f,
+                    topP = 0.4f,
+                    maxOutputTokens = 3000,
+                    frequencyPenalty = 0.1f,
+                    reasoningEffort = "low",
+                ),
+            ),
+        )
+        awaitState { it.settings.generation.temperature == 0.2f }
+        viewModel.saveConversationGeneration(
+            com.paperchat.data.settings.GenerationOverrides(
+                temperature = 1.1f,
+                maxOutputTokens = 5000,
+                thinkingBudget = 2048,
+            ),
+        )
+        awaitState { it.generationOverrides?.maxOutputTokens == 5000 }
+        fakeClient.respond("answer")
+        viewModel.updateInput("question")
+        viewModel.send()
+        awaitState { it.messages.lastOrNull()?.content == "answer" && !it.isStreaming }
+
+        val generation = fakeClient.requests.single().generation!!
+        assertThat(generation.temperature).isEqualTo(1.1f)
+        assertThat(generation.topP).isEqualTo(0.4f)
+        assertThat(generation.maxOutputTokens).isEqualTo(5000)
+        assertThat(generation.frequencyPenalty).isEqualTo(0.1f)
+        assertThat(generation.reasoningEffort).isEqualTo("low")
+        assertThat(generation.thinkingBudget).isEqualTo(2048)
+        assertThat(repository.getGenerationOverrides(conversationId)?.temperature).isEqualTo(1.1f)
+
+        viewModel.saveConversationGeneration(com.paperchat.data.settings.GenerationOverrides())
+        awaitState { it.generationOverrides == null }
+        fakeClient.respond("global")
+        viewModel.updateInput("again")
+        viewModel.send()
+        awaitState { it.messages.lastOrNull()?.content == "global" && !it.isStreaming }
+
+        val global = fakeClient.requests.last().generation!!
+        assertThat(global.temperature).isEqualTo(0.2f)
+        assertThat(global.maxOutputTokens).isEqualTo(3000)
+    }
+
     private suspend fun awaitState(
         timeoutMs: Long = 5_000,
         predicate: (ChatUiState) -> Boolean,
@@ -608,10 +658,12 @@ class ChatViewModelTest {
             tools: List<ToolDefinition>,
             maxOutputTokens: Int,
             streaming: Boolean,
+            generation: GenerationParams?,
         ): Flow<ChatStreamEvent> {
             requests += Request(
                 maxOutputTokens = maxOutputTokens,
                 streaming = streaming,
+                generation = generation,
                 messageCount = messages.size,
                 messageContents = messages.map { message ->
                     when (message) {
@@ -631,6 +683,7 @@ class ChatViewModelTest {
     private data class Request(
         val maxOutputTokens: Int,
         val streaming: Boolean,
+        val generation: GenerationParams?,
         val messageCount: Int,
         val messageContents: List<String>,
         val systemPrompt: String,

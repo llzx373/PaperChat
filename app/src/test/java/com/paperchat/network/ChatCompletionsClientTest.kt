@@ -1,6 +1,7 @@
 package com.paperchat.network
 
 import com.google.common.truth.Truth.assertThat
+import com.paperchat.data.settings.GenerationParams
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
@@ -193,6 +194,38 @@ class ChatCompletionsClientTest {
         val body = request.body?.utf8().orEmpty()
         assertThat(body).contains("\"stream\":false")
         assertThat(body).contains("\"max_tokens\":8192")
+    }
+
+    @Test
+    fun sendsAllSupportedGenerationParameters() = runBlocking {
+        server.enqueue(sse("data: [DONE]"))
+
+        client.streamChat(
+            apiKey = "k",
+            baseUrl = server.url("/v1").toString(),
+            model = "m",
+            messages = listOf(ChatApiMessage.Text("user", "hi")),
+            generation = GenerationParams(
+                temperature = 0.2f,
+                topP = 0.4f,
+                topK = 7,
+                maxOutputTokens = 1234,
+                frequencyPenalty = 0.1f,
+                presencePenalty = 0.2f,
+                reasoningEffort = "high",
+                thinkingBudget = 999,
+            ),
+        ).toList()
+
+        val body = server.takeRequest().body?.utf8().orEmpty()
+        assertThat(body).contains("\"temperature\":0.2")
+        assertThat(body).contains("\"top_p\":0.4")
+        assertThat(body).contains("\"top_k\":7")
+        assertThat(body).contains("\"max_tokens\":1234")
+        assertThat(body).contains("\"frequency_penalty\":0.1")
+        assertThat(body).contains("\"presence_penalty\":0.2")
+        assertThat(body).contains("\"reasoning_effort\":\"high\"")
+        assertThat(body).doesNotContain("budget_tokens")
     }
 
     private suspend fun collect(model: String): List<ChatStreamEvent> =

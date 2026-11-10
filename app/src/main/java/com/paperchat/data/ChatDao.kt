@@ -153,6 +153,9 @@ interface ChatDao {
     @Query("UPDATE conversations SET activeLeafMessageId = :messageId WHERE id = :conversationId")
     suspend fun updateActiveLeaf(conversationId: String, messageId: String?)
 
+    @Query("UPDATE conversations SET generationOverridesJson = :overridesJson WHERE id = :conversationId")
+    suspend fun updateGenerationOverrides(conversationId: String, overridesJson: String?)
+
     @Query(
         "SELECT c.* FROM citations c INNER JOIN messages m ON c.messageId = m.id " +
             "WHERE m.conversationId = :conversationId ORDER BY c.idx ASC",

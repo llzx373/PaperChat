@@ -3,6 +3,9 @@ package com.paperchat.data.settings
 import android.content.Context
 import com.paperchat.data.SearchMode
 import com.paperchat.network.search.SearchKind
+import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 
 data class LegacyProviderConfig(
     val id: String,
@@ -16,6 +19,7 @@ class SettingsStore(
     private val secrets: SecretStore = SecretStore(context),
 ) {
     private val prefs = context.getSharedPreferences("paperchat_settings", Context.MODE_PRIVATE)
+    private val generationJson = Json { ignoreUnknownKeys = true }
 
     var bochaApiKey: String
         get() = secrets.get(KEY_BOCHA_API_KEY) ?: ""
@@ -130,6 +134,16 @@ class SettingsStore(
         get() = prefs.getString(KEY_COMPACT_MODEL, "") ?: ""
         set(value) = prefs.edit().putString(KEY_COMPACT_MODEL, value).apply()
 
+    var generationOverrides: GenerationOverrides
+        get() = runCatching {
+            generationJson.decodeFromString<GenerationOverrides>(
+                prefs.getString(KEY_GENERATION_OVERRIDES, null) ?: return@runCatching GenerationOverrides()
+            )
+        }.getOrElse { GenerationOverrides() }.sanitized()
+        set(value) = prefs.edit()
+            .putString(KEY_GENERATION_OVERRIDES, generationJson.encodeToString(value.sanitized()))
+            .apply()
+
     var autoTitleEnabled: Boolean
         get() = prefs.getBoolean(KEY_AUTO_TITLE, true)
         set(value) = prefs.edit().putBoolean(KEY_AUTO_TITLE, value).apply()
@@ -196,6 +210,10 @@ class SettingsStore(
         compactPrompt = prompt
         compactProviderId = providerId
         compactModelId = modelId
+    }
+
+    fun saveGeneration(overrides: GenerationOverrides) {
+        generationOverrides = overrides
     }
 
     fun saveSearch(
@@ -284,6 +302,7 @@ class SettingsStore(
         compactPrompt = compactPrompt,
         compactProviderId = compactProviderId,
         compactModelId = compactModelId,
+        generation = generationOverrides,
         onboardingDone = onboardingDone,
         expertDefaultId = expertDefaultId,
     )
@@ -313,6 +332,7 @@ class SettingsStore(
         compactPrompt = settings.compactPrompt
         compactProviderId = settings.compactProviderId
         compactModelId = settings.compactModelId
+        generationOverrides = settings.generation
         onboardingDone = if (replace) settings.onboardingDone else onboardingDone || settings.onboardingDone
         expertDefaultId = settings.expertDefaultId
         presetsSeeded = true
@@ -354,6 +374,7 @@ class SettingsStore(
         private const val KEY_COMPACT_PROMPT = "compact_prompt"
         private const val KEY_COMPACT_PROVIDER = "compact_provider_id"
         private const val KEY_COMPACT_MODEL = "compact_model_id"
+        private const val KEY_GENERATION_OVERRIDES = "generation_overrides"
         private const val KEY_AUTO_TITLE = "auto_title_enabled"
         private const val KEY_KEEP_KEYBOARD = "keep_keyboard_enabled"
         private const val KEY_STREAMING = "streaming_enabled"

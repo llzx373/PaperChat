@@ -19,6 +19,7 @@ class ConnectionTesterTest {
                 tools: List<ToolDefinition>,
                 maxOutputTokens: Int,
                 streaming: Boolean,
+                generation: com.paperchat.data.settings.GenerationParams?,
             ): Flow<ChatStreamEvent> {
                 requestedStreaming = streaming
                 return flowOf(

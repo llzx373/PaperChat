@@ -1,6 +1,7 @@
 package com.paperchat.network
 
 import com.google.common.truth.Truth.assertThat
+import com.paperchat.data.settings.GenerationParams
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.runBlocking
 import mockwebserver3.MockResponse
@@ -172,6 +173,38 @@ class DeepSeekResponsesClientTest {
         assertThat(events.filterIsInstance<ChatStreamEvent.Delta>().map { it.text })
             .containsExactly("答")
             .inOrder()
+    }
+
+    @Test
+    fun sendsOnlyResponsesSupportedGenerationParameters() = runBlocking {
+        server.enqueue(sse("data: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\",\"output\":[]}}"))
+
+        client.streamChat(
+            apiKey = "k",
+            baseUrl = server.url("/").toString(),
+            model = "m",
+            messages = listOf(ChatApiMessage.Text("user", "hi")),
+            generation = GenerationParams(
+                temperature = 0.3f,
+                topP = 0.5f,
+                topK = 9,
+                maxOutputTokens = 2345,
+                frequencyPenalty = 0.1f,
+                presencePenalty = 0.2f,
+                reasoningEffort = "high",
+                thinkingBudget = 1024,
+            ),
+        ).toList()
+
+        val body = server.takeRequest().body?.utf8().orEmpty()
+        assertThat(body).contains("\"temperature\":0.3")
+        assertThat(body).contains("\"top_p\":0.5")
+        assertThat(body).contains("\"max_output_tokens\":2345")
+        assertThat(body).contains("\"reasoning\":{\"effort\":\"high\"}")
+        assertThat(body).doesNotContain("frequency_penalty")
+        assertThat(body).doesNotContain("presence_penalty")
+        assertThat(body).doesNotContain("top_k")
+        assertThat(body).doesNotContain("thinking")
     }
 
     private suspend fun collect(model: String): List<ChatStreamEvent> =

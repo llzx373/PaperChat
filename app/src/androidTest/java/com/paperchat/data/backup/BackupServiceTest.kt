@@ -81,6 +81,11 @@ class BackupServiceTest {
         settingsStore.compactPrompt = "Custom compact prompt"
         settingsStore.compactProviderId = "p1"
         settingsStore.compactModelId = "m1"
+        settingsStore.generationOverrides = com.paperchat.data.settings.GenerationOverrides(
+            temperature = 0.2f,
+            topP = 0.4f,
+            maxOutputTokens = 3000,
+        )
         settingsStore.bochaApiKey = "search-secret"
         secretStore.put("provider_key_p1", "provider-secret")
         val archive = export()
@@ -110,6 +115,10 @@ class BackupServiceTest {
         assertThat(settingsStore.compactPrompt).isEqualTo("Custom compact prompt")
         assertThat(settingsStore.compactProviderId).isEqualTo("p1")
         assertThat(settingsStore.compactModelId).isEqualTo("m1")
+        assertThat(settingsStore.generationOverrides.temperature).isEqualTo(0.2f)
+        assertThat(settingsStore.generationOverrides.maxOutputTokens).isEqualTo(3000)
+        assertThat(restored.all { it.generationOverridesJson?.contains("1.2") == true }).isTrue()
+        assertThat(restored.all { it.generationOverridesJson?.contains("4321") == true }).isTrue()
         assertThat(secretStore.get("provider_key_p1")).isEqualTo("provider-secret")
         assertThat(settingsStore.bochaApiKey).isEqualTo("search-secret")
     }
@@ -289,6 +298,7 @@ class BackupServiceTest {
                         modelId = "m1",
                         expertId = "expert1",
                         activeLeafMessageId = "a1",
+                        generationOverridesJson = "{\"temperature\":1.2,\"maxOutputTokens\":4321}",
                     ),
                 ),
             )

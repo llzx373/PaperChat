@@ -1,5 +1,6 @@
 package com.paperchat.network
 
+import com.paperchat.data.settings.GenerationParams
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.awaitClose
@@ -19,6 +20,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
+import kotlinx.serialization.json.putJsonObject
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -47,14 +49,22 @@ class DeepSeekResponsesClient(
         tools: List<ToolDefinition>,
         maxOutputTokens: Int,
         streaming: Boolean,
+        generation: GenerationParams?,
     ): Flow<ChatStreamEvent> = callbackFlow {
         val endpoint = baseUrl.trim().trimEnd('/') + "/responses"
+        val params = generation ?: GenerationParams(maxOutputTokens = maxOutputTokens)
 
         val payload = buildJsonObject {
             put("model", model)
             put("stream", streaming)
-            put("temperature", 0.7)
-            put("max_output_tokens", maxOutputTokens.coerceAtLeast(1))
+            put("temperature", params.temperature)
+            put("max_output_tokens", params.maxOutputTokens)
+            params.topP?.let { put("top_p", it) }
+            params.reasoningEffort?.let { effort ->
+                putJsonObject("reasoning") {
+                    put("effort", effort)
+                }
+            }
             put("input", buildInput(messages))
             if (tools.isNotEmpty()) {
                 putJsonArray("tools") {

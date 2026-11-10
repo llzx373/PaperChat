@@ -1,5 +1,6 @@
 package com.paperchat.network
 
+import com.paperchat.data.settings.GenerationParams
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.awaitClose
@@ -49,14 +50,21 @@ class ChatCompletionsClient(
         tools: List<ToolDefinition>,
         maxOutputTokens: Int,
         streaming: Boolean,
+        generation: GenerationParams?,
     ): Flow<ChatStreamEvent> = callbackFlow {
         val endpoint = baseUrl.trimEnd('/') + "/chat/completions"
+        val params = generation ?: GenerationParams(maxOutputTokens = maxOutputTokens)
 
         val payload = buildJsonObject {
             put("model", model)
             put("stream", streaming)
-            put("temperature", 0.7)
-            put("max_tokens", maxOutputTokens.coerceAtLeast(1))
+            put("temperature", params.temperature)
+            put("max_tokens", params.maxOutputTokens)
+            params.topP?.let { put("top_p", it) }
+            params.topK?.let { put("top_k", it) }
+            params.frequencyPenalty?.let { put("frequency_penalty", it) }
+            params.presencePenalty?.let { put("presence_penalty", it) }
+            params.reasoningEffort?.let { put("reasoning_effort", it) }
             putJsonArray("messages") {
                 messages.forEach { message -> add(message.toJson()) }
             }

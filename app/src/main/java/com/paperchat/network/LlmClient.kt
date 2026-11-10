@@ -1,6 +1,7 @@
 package com.paperchat.network
 
 import kotlinx.coroutines.flow.Flow
+import com.paperchat.data.settings.GenerationParams
 import kotlinx.serialization.json.JsonObject
 
 data class ToolCall(
@@ -59,5 +60,6 @@ interface LlmClient {
         tools: List<ToolDefinition> = emptyList(),
         maxOutputTokens: Int = 4096,
         streaming: Boolean = true,
+        generation: GenerationParams? = null,
     ): Flow<ChatStreamEvent>
 }
