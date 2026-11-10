@@ -103,7 +103,7 @@ fun SettingsPage(
 
     val simplifiedInitial = initial.copy(
         motionScale = MotionScale.REDUCED,
-        pageTransitionStyle = PageTransitionStyle.FADE,
+        pageTransitionStyle = PageTransitionStyle.PAGE_COVER,
     )
     var draft by remember(simplifiedInitial) { mutableStateOf(simplifiedInitial) }
     var dialog by remember { mutableStateOf<SettingsDialog?>(null) }

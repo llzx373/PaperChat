@@ -2,10 +2,10 @@
 
 ## 1. 当前阶段限制
 
-当前阶段只开放“精简动效 + 简洁转场”：
+当前阶段只开放“精简动效 + 翻页覆盖转场”：
 
-- 运行层强制使用 `MotionScale.REDUCED` 与 `PageTransitionStyle.FADE`，旧设置不能重新启用其他效果。
-- 设置页隐藏“全效 / 关闭 / 墨点模糊”，只显示“精简 / 简洁”。
+- 运行层强制使用 `MotionScale.REDUCED` 与 `PageTransitionStyle.PAGE_COVER`，旧设置不能重新启用其他效果。
+- 设置页隐藏“全效 / 关闭 / 墨点模糊”，只显示“精简 / 翻页”。
 - `INK_BLUR` 代码暂时保留但不开放，后续如需恢复必须重新评审和验证。
 - 系统“移除动画”仍然优先，这是无障碍要求。
 
@@ -15,10 +15,11 @@
 
 页面转场统一通过 `com.paperchat.ui.motion.InkPageTransition` 分发：
 
-- `PageTransitionStyle.FADE`：`FadePageTransition.kt`，使用原生透明度与 5dp 位移，默认启用。
+- `PageTransitionStyle.FADE`：`FadePageTransition.kt`，保留的原位透明度与 5dp 位移实现。
+- `PageTransitionStyle.PAGE_COVER`：`PageCoverPageTransition.kt`，由导航事件显式选择左/右覆盖进入、左/右退出显露或淡化，默认启用。
 - `PageTransitionStyle.INK_BLUR`：`InkBlurPageTransition.kt` 与 `InkBlurShader.kt`，使用缓存噪声墨点、原生模糊与轻微位移。
 
-两个实现完全独立，墨点分支不会调用简洁分支。返回对话页不重复滚动、不重复播放消息入场动画的修复继续保留。
+三个实现完全独立，墨点分支不会调用其他分支。返回对话页不重复滚动、不重复播放消息入场动画的修复继续保留。
 
 ## 3. 用户选择优先
 
@@ -66,7 +67,7 @@
 
 - `PageTransitionStyle` 在数据设置层定义，通过 id 持久化。
 - `SettingsStore` 缺省值和非法值均回退 `FADE`，不需要 Room 迁移。
-- 当前运行层强制使用 `REDUCED + FADE`，设置页只显示“精简 / 简洁”。
+- 当前运行层强制使用 `REDUCED + PAGE_COVER`，设置页只显示“精简 / 翻页”。
 - Theme 通过 `LocalPageTransitionStyle` 提供样式，页面调用点仍只使用 `InkPageTransition`。
 
 ## 6. 性能验证原则

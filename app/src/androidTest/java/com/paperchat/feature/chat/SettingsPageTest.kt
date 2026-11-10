@@ -68,6 +68,6 @@ class SettingsPageTest {
 
         assertEquals(PaperTone.DOT_GRID, saved?.paperTone)
         assertEquals(MotionScale.REDUCED, saved?.motionScale)
-        assertEquals(PageTransitionStyle.FADE, saved?.pageTransitionStyle)
+        assertEquals(PageTransitionStyle.PAGE_COVER, saved?.pageTransitionStyle)
     }
 }

@@ -83,6 +83,7 @@ import com.paperchat.feature.providers.ProvidersViewModel
 import com.paperchat.network.NetworkSecurity
 import com.paperchat.ui.motion.InkPageTransition
 import com.paperchat.ui.motion.LocalMotionScale
+import com.paperchat.ui.motion.PageTransitionMotion
 import com.paperchat.ui.motion.PaperEase
 import com.paperchat.ui.motion.paperEmerge
 import com.paperchat.ui.paper.PaperSurface
@@ -119,14 +120,23 @@ fun ChatScreen(
     val emergedMessageIds = remember { mutableStateMapOf<String, Unit>() }
 
     var page by remember { mutableStateOf<PaperPage?>(null) }
+    var pageTransition by remember { mutableStateOf(PageTransitionMotion.FADE) }
     var revealed by remember { mutableStateOf(false) }
     var emptyChatEmerged by remember { mutableStateOf(false) }
+
+    fun navigateTo(target: PaperPage, transition: PageTransitionMotion) {
+        pageTransition = transition
+        page = target
+    }
 
     LaunchedEffect(Unit) { revealed = true }
 
     LaunchedEffect(state.ready) {
         if (state.ready && page == null) {
-            page = if (state.showOnboarding) PaperPage.Onboarding else PaperPage.Chat
+            navigateTo(
+                target = if (state.showOnboarding) PaperPage.Onboarding else PaperPage.Chat,
+                transition = PageTransitionMotion.FADE,
+            )
         }
     }
 
@@ -141,21 +151,36 @@ fun ChatScreen(
     }
 
     BackHandler(enabled = page != null && page != PaperPage.Chat) {
-        page = when (val current = page) {
+        when (val current = page) {
             is PaperPage.ProviderDetail -> {
                 providersViewModel.closeProvider()
-                PaperPage.Providers
+                navigateTo(PaperPage.Providers, PageTransitionMotion.EXIT_TO_RIGHT)
             }
 
-            is PaperPage.ExpertDetail -> PaperPage.Experts(current.fromChat)
-            is PaperPage.Experts -> if (current.fromChat) PaperPage.Chat else PaperPage.Settings
-            PaperPage.AddProvider -> PaperPage.Providers
-            PaperPage.Providers -> PaperPage.Settings
-            PaperPage.SearchProviders -> PaperPage.Settings
-            PaperPage.Settings -> PaperPage.Chat
-            PaperPage.Conversations -> PaperPage.Chat
-            PaperPage.Onboarding -> current
-            else -> PaperPage.Chat
+            is PaperPage.ExpertDetail -> navigateTo(
+                PaperPage.Experts(current.fromChat),
+                PageTransitionMotion.EXIT_TO_RIGHT,
+            )
+
+            is PaperPage.Experts -> navigateTo(
+                if (current.fromChat) PaperPage.Chat else PaperPage.Settings,
+                PageTransitionMotion.EXIT_TO_RIGHT,
+            )
+
+            PaperPage.AddProvider, PaperPage.Providers -> navigateTo(
+                if (current == PaperPage.AddProvider) PaperPage.Providers else PaperPage.Settings,
+                PageTransitionMotion.EXIT_TO_RIGHT,
+            )
+
+            PaperPage.SearchProviders -> navigateTo(
+                PaperPage.Settings,
+                PageTransitionMotion.EXIT_TO_RIGHT,
+            )
+
+            PaperPage.Settings -> navigateTo(PaperPage.Chat, PageTransitionMotion.EXIT_TO_RIGHT)
+            PaperPage.Conversations -> navigateTo(PaperPage.Chat, PageTransitionMotion.EXIT_TO_LEFT)
+            PaperPage.Onboarding, null -> Unit
+            else -> navigateTo(PaperPage.Chat, PageTransitionMotion.EXIT_TO_RIGHT)
         }
     }
 
@@ -189,6 +214,7 @@ fun ChatScreen(
             if (state.ready && currentPage != null) {
                 InkPageTransition(
                     target = currentPage,
+                    transition = pageTransition,
                     modifier = Modifier.fillMaxSize(),
                 ) { current ->
                 when (current) {
@@ -196,11 +222,11 @@ fun ChatScreen(
                         hasModel = state.activeServiceReady,
                         onStart = {
                             viewModel.completeOnboarding()
-                            page = PaperPage.Chat
+                            navigateTo(PaperPage.Chat, PageTransitionMotion.FADE)
                         },
                         onConfigure = {
                             viewModel.completeOnboarding()
-                            page = PaperPage.Providers
+                            navigateTo(PaperPage.Providers, PageTransitionMotion.COVER_FROM_RIGHT)
                         },
                     )
 
@@ -212,12 +238,19 @@ fun ChatScreen(
                         animateEmptyEntrance = !emptyChatEmerged,
                         onEmptyChatEmerged = { emptyChatEmerged = true },
                         onMessageEmerged = { emergedMessageIds[it] = Unit },
-                        onOpenConversations = { page = PaperPage.Conversations },
+                        onOpenConversations = {
+                            navigateTo(PaperPage.Conversations, PageTransitionMotion.COVER_FROM_LEFT)
+                        },
                         onNewChat = { viewModel.newConversation() },
-                        onOpenSettings = { page = PaperPage.Settings },
+                        onOpenSettings = {
+                            navigateTo(PaperPage.Settings, PageTransitionMotion.COVER_FROM_RIGHT)
+                        },
                         onOpenExperts = {
                             viewModel.clearError()
-                            page = PaperPage.Experts(fromChat = true)
+                            navigateTo(
+                                PaperPage.Experts(fromChat = true),
+                                PageTransitionMotion.COVER_FROM_RIGHT,
+                            )
                         },
                     )
 
@@ -231,15 +264,20 @@ fun ChatScreen(
                         query = state.conversationQuery,
                         onQueryChange = viewModel::setConversationQuery,
                         onSelect = { id ->
+                            val transition = if (id == state.conversationId) {
+                                PageTransitionMotion.EXIT_TO_LEFT
+                            } else {
+                                PageTransitionMotion.COVER_FROM_RIGHT
+                            }
                             val branchMessageId = state.conversationSearchTargets[id]
                             viewModel.setConversationQuery("")
                             viewModel.selectConversation(id, branchMessageId)
-                            page = PaperPage.Chat
+                            navigateTo(PaperPage.Chat, transition)
                         },
                         onNew = {
                             viewModel.setConversationQuery("")
                             viewModel.newConversation()
-                            page = PaperPage.Chat
+                            navigateTo(PaperPage.Chat, PageTransitionMotion.COVER_FROM_RIGHT)
                         },
                         onDelete = viewModel::deleteConversation,
                         onRename = viewModel::renameConversation,
@@ -248,7 +286,7 @@ fun ChatScreen(
                         onClearAll = viewModel::clearAllConversations,
                         onDismiss = {
                             viewModel.setConversationQuery("")
-                            page = PaperPage.Chat
+                            navigateTo(PaperPage.Chat, PageTransitionMotion.EXIT_TO_LEFT)
                         },
                     )
 
@@ -261,16 +299,25 @@ fun ChatScreen(
                         defaultExpertName = state.experts
                             .firstOrNull { it.id == state.settings.defaultExpertId }
                             ?.name,
-                        onOpenProviders = { page = PaperPage.Providers },
+                        onOpenProviders = {
+                            navigateTo(PaperPage.Providers, PageTransitionMotion.COVER_FROM_RIGHT)
+                        },
                         onOpenExperts = {
                             viewModel.clearError()
-                            page = PaperPage.Experts(fromChat = false)
+                            navigateTo(
+                                PaperPage.Experts(fromChat = false),
+                                PageTransitionMotion.COVER_FROM_RIGHT,
+                            )
                         },
-                        onOpenSearchProviders = { page = PaperPage.SearchProviders },
-                        onDismiss = { page = PaperPage.Chat },
+                        onOpenSearchProviders = {
+                            navigateTo(PaperPage.SearchProviders, PageTransitionMotion.COVER_FROM_RIGHT)
+                        },
+                        onDismiss = {
+                            navigateTo(PaperPage.Chat, PageTransitionMotion.EXIT_TO_RIGHT)
+                        },
                         onSave = { settings ->
                             viewModel.saveSettings(settings)
-                            page = PaperPage.Chat
+                            navigateTo(PaperPage.Chat, PageTransitionMotion.EXIT_TO_RIGHT)
                         },
                         onRefreshStorage = viewModel::refreshStorageUsage,
                         onClearCache = viewModel::clearCache,
@@ -291,21 +338,30 @@ fun ChatScreen(
                         testState = state.searchTest,
                         onBack = {
                             viewModel.clearSearchTest()
-                            page = PaperPage.Settings
+                            navigateTo(PaperPage.Settings, PageTransitionMotion.EXIT_TO_RIGHT)
                         },
                         onSave = { settings ->
                             viewModel.saveSettings(settings)
                             viewModel.clearSearchTest()
-                            page = PaperPage.Settings
+                            navigateTo(PaperPage.Settings, PageTransitionMotion.EXIT_TO_RIGHT)
                         },
                         onTest = viewModel::testSearch,
                     )
 
                     PaperPage.Providers -> ProvidersPage(
                         cards = providersState.cards,
-                        onBack = { page = PaperPage.Settings },
-                        onAdd = { page = PaperPage.AddProvider },
-                        onOpen = { providerId -> page = PaperPage.ProviderDetail(providerId) },
+                        onBack = {
+                            navigateTo(PaperPage.Settings, PageTransitionMotion.EXIT_TO_RIGHT)
+                        },
+                        onAdd = {
+                            navigateTo(PaperPage.AddProvider, PageTransitionMotion.COVER_FROM_RIGHT)
+                        },
+                        onOpen = { providerId ->
+                            navigateTo(
+                                PaperPage.ProviderDetail(providerId),
+                                PageTransitionMotion.COVER_FROM_RIGHT,
+                            )
+                        },
                     )
 
                     is PaperPage.ProviderDetail -> ProviderDetailPage(
@@ -321,7 +377,7 @@ fun ChatScreen(
                         onOpen = providersViewModel::openProvider,
                         onBack = {
                             providersViewModel.closeProvider()
-                            page = PaperPage.Providers
+                            navigateTo(PaperPage.Providers, PageTransitionMotion.EXIT_TO_RIGHT)
                         },
                         onSave = providersViewModel::updateProvider,
                         onTest = providersViewModel::testConnection,
@@ -351,7 +407,7 @@ fun ChatScreen(
                         },
                         onDeleteProvider = {
                             providersViewModel.deleteProvider(current.providerId) {
-                                page = PaperPage.Providers
+                                navigateTo(PaperPage.Providers, PageTransitionMotion.EXIT_TO_RIGHT)
                             }
                         },
                     )
@@ -361,7 +417,7 @@ fun ChatScreen(
                         error = providersState.error,
                         onBack = {
                             providersViewModel.clearError()
-                            page = PaperPage.Providers
+                            navigateTo(PaperPage.Providers, PageTransitionMotion.EXIT_TO_RIGHT)
                         },
                         onCreate = { name, protocol, baseUrl, apiKey, allowCleartext, allowInsecureTls ->
                             providersViewModel.createProvider(
@@ -372,7 +428,10 @@ fun ChatScreen(
                                 allowCleartext = allowCleartext,
                                 allowInsecureTls = allowInsecureTls,
                             ) { id ->
-                                page = PaperPage.ProviderDetail(id)
+                                navigateTo(
+                                    PaperPage.ProviderDetail(id),
+                                    PageTransitionMotion.COVER_FROM_RIGHT,
+                                )
                             }
                         },
                     )
@@ -381,20 +440,29 @@ fun ChatScreen(
                         experts = state.experts,
                         defaultExpertId = state.settings.defaultExpertId.ifBlank { null },
                         onBack = {
-                            page = if (current.fromChat) PaperPage.Chat else PaperPage.Settings
+                            navigateTo(
+                                if (current.fromChat) PaperPage.Chat else PaperPage.Settings,
+                                PageTransitionMotion.EXIT_TO_RIGHT,
+                            )
                         },
                         onAdd = {
                             viewModel.clearError()
-                            page = PaperPage.ExpertDetail(
-                                expertId = null,
-                                fromChat = current.fromChat,
+                            navigateTo(
+                                PaperPage.ExpertDetail(
+                                    expertId = null,
+                                    fromChat = current.fromChat,
+                                ),
+                                PageTransitionMotion.COVER_FROM_RIGHT,
                             )
                         },
                         onOpen = { expertId ->
                             viewModel.clearError()
-                            page = PaperPage.ExpertDetail(
-                                expertId = expertId,
-                                fromChat = current.fromChat,
+                            navigateTo(
+                                PaperPage.ExpertDetail(
+                                    expertId = expertId,
+                                    fromChat = current.fromChat,
+                                ),
+                                PageTransitionMotion.COVER_FROM_RIGHT,
                             )
                         },
                     )
@@ -409,7 +477,10 @@ fun ChatScreen(
                         error = state.error,
                         onBack = {
                             viewModel.clearError()
-                            page = PaperPage.Experts(current.fromChat)
+                            navigateTo(
+                                PaperPage.Experts(current.fromChat),
+                                PageTransitionMotion.EXIT_TO_RIGHT,
+                            )
                         },
                         onSave = { draft ->
                             val expertId = current.expertId
@@ -417,14 +488,20 @@ fun ChatScreen(
                                 viewModel.createExpert(draft) { result ->
                                     if (result is ExpertResult.Success) {
                                         viewModel.clearError()
-                                        page = PaperPage.Experts(current.fromChat)
+                                        navigateTo(
+                                            PaperPage.Experts(current.fromChat),
+                                            PageTransitionMotion.EXIT_TO_RIGHT,
+                                        )
                                     }
                                 }
                             } else {
                                 viewModel.updateExpert(expertId, draft) { result ->
                                     if (result is ExpertResult.Success) {
                                         viewModel.clearError()
-                                        page = PaperPage.Experts(current.fromChat)
+                                        navigateTo(
+                                            PaperPage.Experts(current.fromChat),
+                                            PageTransitionMotion.EXIT_TO_RIGHT,
+                                        )
                                     }
                                 }
                             }
@@ -439,9 +516,12 @@ fun ChatScreen(
                                 viewModel.duplicateExpert(id) { result ->
                                     if (result is ExpertResult.Success) {
                                         viewModel.clearError()
-                                        page = PaperPage.ExpertDetail(
-                                            expertId = result.expert.id,
-                                            fromChat = current.fromChat,
+                                        navigateTo(
+                                            PaperPage.ExpertDetail(
+                                                expertId = result.expert.id,
+                                                fromChat = current.fromChat,
+                                            ),
+                                            PageTransitionMotion.COVER_FROM_RIGHT,
                                         )
                                     }
                                 }
@@ -452,7 +532,10 @@ fun ChatScreen(
                                 viewModel.deleteExpert(id) { result ->
                                     if (result is ExpertResult.Success) {
                                         viewModel.clearError()
-                                        page = PaperPage.Experts(current.fromChat)
+                                        navigateTo(
+                                            PaperPage.Experts(current.fromChat),
+                                            PageTransitionMotion.EXIT_TO_RIGHT,
+                                        )
                                     }
                                 }
                             }

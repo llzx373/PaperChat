@@ -103,7 +103,7 @@ class MainActivity : ComponentActivity() {
                 animatorsEnabled = animatorsEnabled.value,
                 lowRamDevice = lowRamDevice.value,
             )
-            val pageTransitionStyle = PageTransitionStyle.FADE
+            val pageTransitionStyle = PageTransitionStyle.PAGE_COVER
 
             PaperChatTheme(
                 darkTheme = dark,
