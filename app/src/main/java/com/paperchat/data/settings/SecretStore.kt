@@ -51,6 +51,10 @@ class SecretStore(context: Context) {
         check(prefs.edit().remove(id).commit()) { "密钥删除失败，请重试" }
     }
 
+    fun clearAll() {
+        check(prefs.edit().clear().commit()) { "密钥清理失败，请重试" }
+    }
+
     private fun getOrCreateKey(): SecretKey {
         val alias = KEY_ALIAS
         if (keyStore.containsAlias(alias)) {

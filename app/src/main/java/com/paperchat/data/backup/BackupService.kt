@@ -1,0 +1,371 @@
+package com.paperchat.data.backup
+
+import android.content.Context
+import androidx.room.withTransaction
+import com.paperchat.data.AttachmentEntity
+import com.paperchat.data.CitationEntity
+import com.paperchat.data.ConversationEntity
+import com.paperchat.data.ExpertEntity
+import com.paperchat.data.MessageEntity
+import com.paperchat.data.ModelEntity
+import com.paperchat.data.PaperChatDatabase
+import com.paperchat.data.ProviderEntity
+import com.paperchat.data.attachments.AttachmentStore
+import com.paperchat.data.settings.SecretStore
+import com.paperchat.data.settings.SettingsStore
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.InputStream
+import java.io.OutputStream
+import java.util.UUID
+
+class BackupService(
+    context: Context,
+    private val database: PaperChatDatabase,
+    private val attachmentStore: AttachmentStore,
+    private val settingsStore: SettingsStore,
+    private val secretStore: SecretStore,
+    private val appVersion: String,
+) {
+    private val appContext = context.applicationContext
+    private val dao = database.backupDao()
+
+    suspend fun exportTo(output: OutputStream) = withContext(Dispatchers.IO) {
+        val entities = database.withTransaction {
+            BackupEntities(
+                conversations = dao.getConversations(),
+                messages = dao.getMessages(),
+                citations = dao.getCitations(),
+                attachments = dao.getAttachments(),
+                providers = dao.getProviders(),
+                models = dao.getModels(),
+                experts = dao.getExperts(),
+            )
+        }
+        val files = mutableMapOf<String, File>()
+        val attachments = entities.attachments.map { attachment ->
+            val localEntry = localEntry(attachment.id)
+            files[localEntry] = File(attachment.localPath)
+            val sendEntry = when {
+                attachment.sendPath.isNullOrBlank() -> null
+                attachment.sendPath == attachment.localPath -> localEntry
+                else -> sendEntry(attachment.id).also { files[it] = File(attachment.sendPath) }
+            }
+            BackupAttachment(
+                id = attachment.id,
+                messageId = attachment.messageId,
+                kind = attachment.kind,
+                fileName = attachment.fileName,
+                mimeType = attachment.mimeType,
+                sizeBytes = attachment.sizeBytes,
+                localEntry = localEntry,
+                sendEntry = sendEntry,
+                width = attachment.width,
+                height = attachment.height,
+                extractedText = attachment.extractedText,
+                textTruncated = attachment.textTruncated,
+                sortOrder = attachment.sortOrder,
+                createdAt = attachment.createdAt,
+            )
+        }
+        val data = BackupData(
+            conversations = entities.conversations.sortedBy { it.createdAt },
+            messages = entities.messages.sortedBy { it.createdAt },
+            citations = entities.citations,
+            attachments = attachments,
+            providers = entities.providers,
+            models = entities.models,
+            experts = entities.experts,
+            settings = settingsStore.exportBackup(),
+        )
+        BackupCodec.write(
+            output = output,
+            data = data,
+            files = files,
+            appVersion = appVersion,
+            databaseVersion = 7,
+            exportedAt = System.currentTimeMillis(),
+        )
+    }
+
+    suspend fun inspect(input: InputStream): BackupPreview = withContext(Dispatchers.IO) {
+        BackupCodec.read(input).toPreview()
+    }
+
+    suspend fun restore(input: InputStream, mode: BackupRestoreMode): BackupRestoreResult =
+        withContext(Dispatchers.IO) {
+            val staging = File(appContext.cacheDir, "backup-restore-${UUID.randomUUID()}")
+            var plan: RestorePlan? = null
+            try {
+                val parsed = BackupCodec.read(input) { entry, source ->
+                    val target = File(staging, entry)
+                    target.parentFile?.mkdirs()
+                    target.outputStream().buffered().use { source.copyTo(it) }
+                }
+                val restorePlan = prepareRestore(parsed.data, staging, mode)
+                plan = restorePlan
+                database.withTransaction {
+                    if (mode == BackupRestoreMode.REPLACE) {
+                        dao.deleteAllConversations()
+                        dao.deleteAllProviders()
+                        dao.deleteAllExperts()
+                    }
+                    dao.insertProviders(restorePlan.providers)
+                    dao.insertModels(restorePlan.models)
+                    dao.insertExperts(restorePlan.experts)
+                    dao.insertConversations(restorePlan.conversations)
+                    dao.insertMessages(restorePlan.messages)
+                    dao.insertCitations(restorePlan.citations)
+                    dao.insertAttachments(restorePlan.attachments)
+                    normalizeDefaults()
+                }
+                restorePlan.committed = true
+                try {
+                    if (mode == BackupRestoreMode.REPLACE) {
+                        secretStore.clearAll()
+                        attachmentStore.cleanupOrphans(restorePlan.allAttachmentPaths)
+                    }
+                    settingsStore.restoreBackup(restorePlan.settings, mode == BackupRestoreMode.REPLACE)
+                } catch (error: Exception) {
+                    throw BackupException("数据已恢复，但设置或旧文件清理失败，请重启应用后检查", error)
+                }
+                restorePlan.result
+            } catch (error: BackupException) {
+                if (plan?.committed != true) plan?.deleteNewFiles()
+                throw error
+            } catch (error: Exception) {
+                if (plan?.committed != true) plan?.deleteNewFiles()
+                throw BackupException("恢复失败，现有数据未更改", error)
+            } finally {
+                staging.deleteRecursively()
+            }
+        }
+
+    private suspend fun prepareRestore(
+        data: BackupData,
+        staging: File,
+        mode: BackupRestoreMode,
+    ): RestorePlan {
+        val replace = mode == BackupRestoreMode.REPLACE
+        val existingProviders = if (replace) emptyList() else dao.getProviders()
+        val existingModels = if (replace) emptyList() else dao.getModels()
+        val existingExperts = if (replace) emptyList() else dao.getExperts()
+        val newFiles = mutableListOf<File>()
+        val providerIds = mutableMapOf<String, String>()
+        val modelIds = mutableMapOf<String, String>()
+        val expertIds = mutableMapOf<String, String>()
+        val providers = mutableListOf<ProviderEntity>()
+        val models = mutableListOf<ModelEntity>()
+        val experts = mutableListOf<ExpertEntity>()
+        var hasDefaultProvider = existingProviders.any { it.isDefault }
+        val defaultModelProviders = existingModels
+            .filter { it.isDefault }
+            .map { it.providerId }
+            .toMutableSet()
+
+        data.providers.forEach { imported ->
+            val existing = if (replace) {
+                null
+            } else if (imported.isLocked) {
+                existingProviders.firstOrNull { it.isLocked }
+                    ?: existingProviders.firstOrNull { it.id == imported.id }
+            } else {
+                existingProviders.firstOrNull { it.id == imported.id }
+            }
+            val targetId = existing?.id ?: imported.id
+            providerIds[imported.id] = targetId
+            if (existing == null) {
+                val entity = imported.copy(
+                    id = targetId,
+                    isDefault = imported.isDefault && !hasDefaultProvider,
+                )
+                providers += entity
+                hasDefaultProvider = hasDefaultProvider || entity.isDefault
+            }
+        }
+
+        data.models.forEach { imported ->
+            val targetProviderId = providerIds.getValue(imported.providerId)
+            val existing = if (replace) {
+                null
+            } else {
+                existingModels.firstOrNull {
+                    it.providerId == targetProviderId && it.apiName == imported.apiName
+                }
+            }
+            val idCollision = !replace && existingModels.any { it.id == imported.id } && existing == null
+            val targetId = existing?.id ?: if (idCollision) UUID.randomUUID().toString() else imported.id
+            modelIds[imported.id] = targetId
+            if (existing == null) {
+                val entity = imported.copy(
+                    id = targetId,
+                    providerId = targetProviderId,
+                    isDefault = imported.isDefault && targetProviderId !in defaultModelProviders,
+                )
+                models += entity
+                if (entity.isDefault) defaultModelProviders += targetProviderId
+            }
+        }
+
+        data.experts.forEach { imported ->
+            val existing = if (replace) null else existingExperts.firstOrNull { it.id == imported.id }
+            val targetId = existing?.id ?: imported.id
+            expertIds[imported.id] = targetId
+            if (existing == null) experts += imported.copy(id = targetId)
+        }
+
+        val conversationIds = data.conversations.associate { imported ->
+            imported.id to if (replace) imported.id else UUID.randomUUID().toString()
+        }
+        val messageIds = data.messages.associate { imported ->
+            imported.id to if (replace) imported.id else UUID.randomUUID().toString()
+        }
+        val conversations = data.conversations.map { imported ->
+            imported.copy(
+                id = conversationIds.getValue(imported.id),
+                providerId = imported.providerId?.let(providerIds::get),
+                modelId = imported.modelId?.let(modelIds::get),
+                expertId = imported.expertId?.let(expertIds::get),
+            )
+        }
+        val messages = data.messages.map { imported ->
+            imported.copy(
+                id = messageIds.getValue(imported.id),
+                conversationId = conversationIds.getValue(imported.conversationId),
+            )
+        }
+        val citations = data.citations.map { imported ->
+            imported.copy(
+                id = if (replace) imported.id else UUID.randomUUID().toString(),
+                messageId = messageIds.getValue(imported.messageId),
+            )
+        }
+        val originalMessages = data.messages.associateBy { it.id }
+        val attachments = mutableListOf<AttachmentEntity>()
+        data.attachments.forEach { imported ->
+            val newMessageId = messageIds.getValue(imported.messageId)
+            val newConversationId = conversationIds.getValue(
+                originalMessages.getValue(imported.messageId).conversationId,
+            )
+            val extension = imported.fileName.substringAfterLast('.', "")
+                .take(12)
+                .replace(Regex("[^A-Za-z0-9]"), "")
+                .ifBlank { "bin" }
+            val localFile = attachmentStore.newFile(newConversationId, extension)
+            val sendFile = when (imported.sendEntry) {
+                null -> null
+                imported.localEntry -> localFile
+                else -> attachmentStore.newFile(newConversationId, extension)
+            }
+            try {
+                newFiles += localFile
+                File(staging, imported.localEntry).inputStream().buffered().use { source ->
+                    localFile.outputStream().buffered().use { source.copyTo(it) }
+                }
+                if (sendFile != null && sendFile != localFile) {
+                    newFiles += sendFile
+                    File(staging, requireNotNull(imported.sendEntry)).inputStream().buffered().use { source ->
+                        sendFile.outputStream().buffered().use { source.copyTo(it) }
+                    }
+                }
+                attachments += imported.toEntity(
+                    localPath = localFile.absolutePath,
+                    sendPath = sendFile?.absolutePath,
+                    id = if (replace) imported.id else UUID.randomUUID().toString(),
+                    messageId = newMessageId,
+                )
+            } catch (error: Exception) {
+                newFiles.forEach { it.delete() }
+                throw BackupException("恢复附件失败：${imported.fileName}", error)
+            }
+        }
+        val defaultExpertId = data.settings.expertDefaultId
+            .let { expertIds[it] }
+            .orEmpty()
+        return RestorePlan(
+            providers = providers,
+            models = models,
+            experts = experts,
+            conversations = conversations,
+            messages = messages,
+            citations = citations,
+            attachments = attachments,
+            settings = data.settings.copy(expertDefaultId = defaultExpertId),
+            newFiles = newFiles,
+            result = BackupRestoreResult(
+                conversationCount = conversations.size,
+                messageCount = messages.size,
+                attachmentCount = attachments.size,
+            ),
+        )
+    }
+
+    private suspend fun normalizeDefaults() {
+        val providers = dao.getProviders()
+        val defaultProvider = providers.firstOrNull { it.isDefault && it.enabled }
+            ?: providers.firstOrNull { it.enabled }
+            ?: providers.firstOrNull()
+        if (defaultProvider != null) {
+            database.providerDao().setDefaultProvider(defaultProvider.id)
+        }
+        providers.forEach { provider ->
+            val models = database.providerDao().getModels(provider.id)
+            val defaultModel = models.firstOrNull {
+                it.isDefault && it.enabled && it.available && !it.hidden
+            } ?: models.firstOrNull { it.enabled && it.available && !it.hidden }
+                ?: models.firstOrNull { it.available && !it.hidden }
+            if (defaultModel != null) {
+                if (!defaultModel.enabled) {
+                    database.providerDao().updateModel(defaultModel.copy(enabled = true))
+                }
+                database.providerDao().setDefaultModel(provider.id, defaultModel.id)
+            } else {
+                database.providerDao().clearDefaultModels(provider.id)
+            }
+        }
+    }
+
+    private fun ParsedBackup.toPreview() = BackupPreview(
+        appVersion = manifest.appVersion,
+        exportedAt = manifest.exportedAt,
+        conversationCount = manifest.conversationCount,
+        messageCount = manifest.messageCount,
+        attachmentCount = manifest.attachmentCount,
+        attachmentBytes = manifest.files.sumOf { it.sizeBytes },
+    )
+
+    private fun localEntry(id: String) = "attachments/$id/local"
+
+    private fun sendEntry(id: String) = "attachments/$id/send"
+
+    private data class BackupEntities(
+        val conversations: List<ConversationEntity>,
+        val messages: List<MessageEntity>,
+        val citations: List<CitationEntity>,
+        val attachments: List<AttachmentEntity>,
+        val providers: List<ProviderEntity>,
+        val models: List<ModelEntity>,
+        val experts: List<ExpertEntity>,
+    )
+
+    private class RestorePlan(
+        val providers: List<ProviderEntity>,
+        val models: List<ModelEntity>,
+        val experts: List<ExpertEntity>,
+        val conversations: List<ConversationEntity>,
+        val messages: List<MessageEntity>,
+        val citations: List<CitationEntity>,
+        val attachments: List<AttachmentEntity>,
+        val settings: BackupSettings,
+        private val newFiles: List<File>,
+        val result: BackupRestoreResult,
+    ) {
+        var committed: Boolean = false
+        val allAttachmentPaths = attachments.flatMap { listOfNotNull(it.localPath, it.sendPath) }.toSet()
+
+        fun deleteNewFiles() {
+            newFiles.forEach { it.delete() }
+        }
+    }
+}

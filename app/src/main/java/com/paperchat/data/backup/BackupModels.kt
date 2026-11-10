@@ -1,0 +1,139 @@
+package com.paperchat.data.backup
+
+import com.paperchat.data.AttachmentEntity
+import com.paperchat.data.CitationEntity
+import com.paperchat.data.ConversationEntity
+import com.paperchat.data.ExpertEntity
+import com.paperchat.data.MessageEntity
+import com.paperchat.data.ModelEntity
+import com.paperchat.data.ProviderEntity
+import com.paperchat.data.SearchMode
+import com.paperchat.data.settings.DarkMode
+import com.paperchat.data.settings.FontScale
+import com.paperchat.data.settings.MotionScale
+import com.paperchat.data.settings.PageTransitionStyle
+import com.paperchat.data.settings.PaperTone
+import com.paperchat.data.settings.SettingsStore
+import com.paperchat.network.search.SearchKind
+import kotlinx.serialization.Serializable
+
+@Serializable
+data class BackupSettings(
+    val deepSeekSearchBaseUrl: String = "",
+    val bochaBaseUrl: String = SettingsStore.DEFAULT_BOCHA_BASE_URL,
+    val searchTimeoutMs: Int = SettingsStore.DEFAULT_SEARCH_TIMEOUT_MS,
+    val bochaFreshness: String = SettingsStore.DEFAULT_FRESHNESS,
+    val searchProvider: String = SearchKind.DEEPSEEK.id,
+    val deepSeekSearchEnabled: Boolean = true,
+    val bochaSearchEnabled: Boolean = true,
+    val searchCount: Int = SettingsStore.DEFAULT_SEARCH_COUNT,
+    val searchFetch: Boolean = true,
+    val searchDefaultMode: String = SearchMode.AUTO,
+    val paperTone: String = PaperTone.MORNING,
+    val darkMode: String = DarkMode.SYSTEM,
+    val fontScale: Float = FontScale.STANDARD,
+    val motionScale: Float = MotionScale.REDUCED,
+    val pageTransitionStyle: String = PageTransitionStyle.FADE.id,
+    val contextBudgetEnabled: Boolean = true,
+    val autoTitleEnabled: Boolean = true,
+    val keepKeyboardEnabled: Boolean = true,
+    val streamingEnabled: Boolean = true,
+    val onboardingDone: Boolean = true,
+    val expertDefaultId: String = "",
+)
+
+@Serializable
+data class BackupAttachment(
+    val id: String,
+    val messageId: String,
+    val kind: String,
+    val fileName: String,
+    val mimeType: String,
+    val sizeBytes: Long,
+    val localEntry: String,
+    val sendEntry: String? = null,
+    val width: Int? = null,
+    val height: Int? = null,
+    val extractedText: String? = null,
+    val textTruncated: Boolean = false,
+    val sortOrder: Int = 0,
+    val createdAt: Long,
+)
+
+@Serializable
+data class BackupData(
+    val conversations: List<ConversationEntity> = emptyList(),
+    val messages: List<MessageEntity> = emptyList(),
+    val citations: List<CitationEntity> = emptyList(),
+    val attachments: List<BackupAttachment> = emptyList(),
+    val providers: List<ProviderEntity> = emptyList(),
+    val models: List<ModelEntity> = emptyList(),
+    val experts: List<ExpertEntity> = emptyList(),
+    val settings: BackupSettings = BackupSettings(),
+)
+
+@Serializable
+data class BackupFileManifest(
+    val entry: String,
+    val sizeBytes: Long,
+    val sha256: String,
+)
+
+@Serializable
+data class BackupManifest(
+    val formatVersion: Int,
+    val appVersion: String,
+    val databaseVersion: Int,
+    val exportedAt: Long,
+    val conversationCount: Int,
+    val messageCount: Int,
+    val attachmentCount: Int,
+    val files: List<BackupFileManifest>,
+)
+
+data class BackupPreview(
+    val appVersion: String,
+    val exportedAt: Long,
+    val conversationCount: Int,
+    val messageCount: Int,
+    val attachmentCount: Int,
+    val attachmentBytes: Long,
+)
+
+data class BackupRestoreResult(
+    val conversationCount: Int,
+    val messageCount: Int,
+    val attachmentCount: Int,
+)
+
+enum class BackupRestoreMode {
+    MERGE,
+    REPLACE,
+}
+
+internal data class ParsedBackup(
+    val manifest: BackupManifest,
+    val data: BackupData,
+)
+
+internal fun BackupAttachment.toEntity(
+    localPath: String,
+    sendPath: String?,
+    id: String = this.id,
+    messageId: String = this.messageId,
+) = AttachmentEntity(
+    id = id,
+    messageId = messageId,
+    kind = kind,
+    fileName = fileName,
+    mimeType = mimeType,
+    sizeBytes = sizeBytes,
+    localPath = localPath,
+    sendPath = sendPath,
+    width = width,
+    height = height,
+    extractedText = extractedText,
+    textTruncated = textTruncated,
+    sortOrder = sortOrder,
+    createdAt = createdAt,
+)

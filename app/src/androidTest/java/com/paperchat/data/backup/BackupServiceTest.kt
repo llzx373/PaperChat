@@ -1,0 +1,275 @@
+package com.paperchat.data.backup
+
+import android.content.Context
+import androidx.room.Room
+import androidx.room.withTransaction
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.google.common.truth.Truth.assertThat
+import com.paperchat.data.AttachmentEntity
+import com.paperchat.data.AttachmentKind
+import com.paperchat.data.CitationEntity
+import com.paperchat.data.ConversationEntity
+import com.paperchat.data.ExpertEntity
+import com.paperchat.data.MessageEntity
+import com.paperchat.data.MessageRole
+import com.paperchat.data.ModelEntity
+import com.paperchat.data.PaperChatDatabase
+import com.paperchat.data.ProviderEntity
+import com.paperchat.data.attachments.AttachmentStore
+import com.paperchat.data.settings.SecretStore
+import com.paperchat.data.settings.SettingsStore
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertThrows
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.util.zip.ZipInputStream
+
+@RunWith(AndroidJUnit4::class)
+class BackupServiceTest {
+    private lateinit var context: Context
+    private lateinit var database: PaperChatDatabase
+    private lateinit var attachmentStore: AttachmentStore
+    private lateinit var settingsStore: SettingsStore
+    private lateinit var secretStore: SecretStore
+    private lateinit var service: BackupService
+
+    @Before
+    fun setUp() {
+        context = ApplicationProvider.getApplicationContext()
+        database = Room.inMemoryDatabaseBuilder(context, PaperChatDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        attachmentStore = AttachmentStore(context)
+        attachmentStore.clearAll()
+        secretStore = SecretStore(context)
+        secretStore.clearAll()
+        context.getSharedPreferences("paperchat_settings", Context.MODE_PRIVATE)
+            .edit().clear().commit()
+        settingsStore = SettingsStore(context, secretStore)
+        service = BackupService(
+            context = context,
+            database = database,
+            attachmentStore = attachmentStore,
+            settingsStore = settingsStore,
+            secretStore = secretStore,
+            appVersion = "test",
+        )
+    }
+
+    @After
+    fun tearDown() {
+        database.close()
+        attachmentStore.clearAll()
+        secretStore.clearAll()
+        context.getSharedPreferences("paperchat_settings", Context.MODE_PRIVATE)
+            .edit().clear().commit()
+    }
+
+    @Test
+    fun mergeRestoreCopiesConversationsAndDeduplicatesConfiguration() = runBlocking {
+        seedConversation()
+        settingsStore.searchCount = 9
+        settingsStore.expertDefaultId = "expert1"
+        settingsStore.bochaApiKey = "search-secret"
+        secretStore.put("provider_key_p1", "provider-secret")
+        val archive = export()
+
+        val first = service.restore(archive.inputStream(), BackupRestoreMode.MERGE)
+        val second = service.restore(archive.inputStream(), BackupRestoreMode.MERGE)
+
+        assertThat(first.conversationCount).isEqualTo(1)
+        assertThat(second.conversationCount).isEqualTo(1)
+        assertThat(database.backupDao().getConversations()).hasSize(3)
+        assertThat(database.backupDao().getMessages()).hasSize(6)
+        assertThat(database.backupDao().getProviders().map { it.id }).containsExactly("p1")
+        assertThat(database.backupDao().getModels().map { it.id }).containsExactly("m1")
+        assertThat(database.backupDao().getExperts().map { it.id }).containsExactly("expert1")
+        val restored = database.backupDao().getConversations().filter { it.id != "c1" }
+        assertThat(restored.map { it.providerId }).containsExactly("p1", "p1")
+        assertThat(restored.map { it.modelId }).containsExactly("m1", "m1")
+        assertThat(restored.map { it.expertId }).containsExactly("expert1", "expert1")
+        database.backupDao().getAttachments().forEach { attachment ->
+            assertThat(File(attachment.localPath).readText()).isEqualTo("original")
+            assertThat(File(attachment.sendPath!!).readText()).isEqualTo("compressed")
+        }
+        assertThat(settingsStore.searchCount).isEqualTo(9)
+        assertThat(settingsStore.expertDefaultId).isEqualTo("expert1")
+        assertThat(secretStore.get("provider_key_p1")).isEqualTo("provider-secret")
+        assertThat(settingsStore.bochaApiKey).isEqualTo("search-secret")
+    }
+
+    @Test
+    fun replaceRestoreRemovesCurrentDataAttachmentsAndSecrets() = runBlocking {
+        seedConversation()
+        settingsStore.bochaApiKey = "search-secret"
+        secretStore.put("provider_key_p1", "provider-secret")
+        val archive = export()
+        val oldFile = attachmentStore.newFile("old", "txt").apply { writeText("old") }
+        database.chatDao().insertConversation(
+            ConversationEntity("old", "Old", createdAt = 1, updatedAt = 1),
+        )
+        database.chatDao().insertMessage(
+            MessageEntity("old-message", "old", MessageRole.USER, "old", createdAt = 1),
+        )
+        database.chatDao().insertAttachments(
+            listOf(
+                AttachmentEntity(
+                    id = "old-attachment",
+                    messageId = "old-message",
+                    kind = AttachmentKind.DOCUMENT,
+                    fileName = "old.txt",
+                    mimeType = "text/plain",
+                    sizeBytes = 3,
+                    localPath = oldFile.absolutePath,
+                    createdAt = 1,
+                ),
+            ),
+        )
+
+        service.restore(archive.inputStream(), BackupRestoreMode.REPLACE)
+
+        assertThat(database.backupDao().getConversations().map { it.id }).containsExactly("c1")
+        assertThat(database.backupDao().getMessages()).hasSize(2)
+        assertThat(oldFile.exists()).isFalse()
+        assertThat(database.backupDao().getAttachments().single().localPath).isNotEqualTo(oldFile.absolutePath)
+        assertThat(secretStore.get("provider_key_p1")).isNull()
+        assertThat(settingsStore.bochaApiKey).isEmpty()
+    }
+
+    @Test
+    fun invalidBackupDoesNotChangeCurrentData() = runBlocking {
+        seedConversation()
+        val before = database.backupDao().getConversations()
+        val attachment = database.backupDao().getAttachments().single()
+        val invalid = byteArrayOf(1, 2, 3, 4, 5)
+
+        assertThrows(BackupException::class.java) {
+            runBlocking {
+                service.restore(ByteArrayInputStream(invalid), BackupRestoreMode.REPLACE)
+            }
+        }
+
+        assertThat(database.backupDao().getConversations()).isEqualTo(before)
+        assertThat(File(attachment.localPath).readText()).isEqualTo("original")
+    }
+
+    @Test
+    fun exportAndInspectContainExpectedCountsButNoSecrets() = runBlocking {
+        seedConversation()
+        settingsStore.bochaApiKey = "search-secret"
+        secretStore.put("provider_key_p1", "provider-secret")
+        val archive = export()
+
+        val preview = service.inspect(archive.inputStream())
+
+        assertThat(preview.conversationCount).isEqualTo(1)
+        assertThat(preview.messageCount).isEqualTo(2)
+        assertThat(preview.attachmentCount).isEqualTo(1)
+        assertThat(preview.attachmentBytes).isEqualTo(18)
+        val dataJson = ZipInputStream(archive.inputStream()).use { zip ->
+            generateSequence { zip.nextEntry }
+                .first { it.name == "data.json" }
+                .let { zip.readBytes().toString(Charsets.UTF_8) }
+        }
+        assertThat(dataJson).doesNotContain("search-secret")
+        assertThat(dataJson).doesNotContain("provider-secret")
+        assertThat(dataJson).doesNotContain("ApiKey")
+        assertThat(dataJson).doesNotContain("localPath")
+    }
+
+    private suspend fun seedConversation() {
+        val local = attachmentStore.newFile("c1", "txt").apply { writeText("original") }
+        val send = attachmentStore.newFile("c1", "txt").apply { writeText("compressed") }
+        database.withTransaction {
+            database.backupDao().insertProviders(
+                listOf(
+                    ProviderEntity(
+                        id = "p1",
+                        name = "Provider",
+                        protocol = "openai",
+                        baseUrl = "https://example.com/v1",
+                        isDefault = true,
+                        createdAt = 1,
+                        updatedAt = 1,
+                    ),
+                ),
+            )
+            database.backupDao().insertModels(
+                listOf(
+                    ModelEntity(
+                        id = "m1",
+                        providerId = "p1",
+                        apiName = "model",
+                        displayName = "Model",
+                        enabled = true,
+                        isDefault = true,
+                        createdAt = 1,
+                        updatedAt = 1,
+                    ),
+                ),
+            )
+            database.backupDao().insertExperts(
+                listOf(ExpertEntity("expert1", "Expert", prompt = "Prompt", createdAt = 1, updatedAt = 1)),
+            )
+            database.backupDao().insertConversations(
+                listOf(
+                    ConversationEntity(
+                        id = "c1",
+                        title = "Conversation",
+                        createdAt = 1,
+                        updatedAt = 2,
+                        providerId = "p1",
+                        modelId = "m1",
+                        expertId = "expert1",
+                    ),
+                ),
+            )
+            database.backupDao().insertMessages(
+                listOf(
+                    MessageEntity("u1", "c1", MessageRole.USER, "Question", createdAt = 1),
+                    MessageEntity("a1", "c1", MessageRole.ASSISTANT, "Answer", createdAt = 2),
+                ),
+            )
+            database.backupDao().insertCitations(
+                listOf(
+                    CitationEntity(
+                        id = "cit1",
+                        messageId = "a1",
+                        idx = 1,
+                        title = "Source",
+                        url = "https://example.com",
+                        domain = null,
+                        snippet = null,
+                        provider = "deepseek",
+                    ),
+                ),
+            )
+            database.backupDao().insertAttachments(
+                listOf(
+                    AttachmentEntity(
+                        id = "attachment1",
+                        messageId = "u1",
+                        kind = AttachmentKind.DOCUMENT,
+                        fileName = "document.txt",
+                        mimeType = "text/plain",
+                        sizeBytes = 8,
+                        localPath = local.absolutePath,
+                        sendPath = send.absolutePath,
+                        extractedText = "original",
+                        createdAt = 1,
+                    ),
+                ),
+            )
+        }
+    }
+
+    private suspend fun export(): ByteArray = ByteArrayOutputStream().also { output ->
+        service.exportTo(output)
+    }.toByteArray()
+}

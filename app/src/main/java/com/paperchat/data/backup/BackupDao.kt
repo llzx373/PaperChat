@@ -1,0 +1,67 @@
+package com.paperchat.data.backup
+
+import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import com.paperchat.data.AttachmentEntity
+import com.paperchat.data.CitationEntity
+import com.paperchat.data.ConversationEntity
+import com.paperchat.data.ExpertEntity
+import com.paperchat.data.MessageEntity
+import com.paperchat.data.ModelEntity
+import com.paperchat.data.ProviderEntity
+
+@Dao
+interface BackupDao {
+    @Query("SELECT * FROM conversations")
+    suspend fun getConversations(): List<ConversationEntity>
+
+    @Query("SELECT * FROM messages")
+    suspend fun getMessages(): List<MessageEntity>
+
+    @Query("SELECT * FROM citations")
+    suspend fun getCitations(): List<CitationEntity>
+
+    @Query("SELECT * FROM attachments")
+    suspend fun getAttachments(): List<AttachmentEntity>
+
+    @Query("SELECT * FROM providers")
+    suspend fun getProviders(): List<ProviderEntity>
+
+    @Query("SELECT * FROM models")
+    suspend fun getModels(): List<ModelEntity>
+
+    @Query("SELECT * FROM experts")
+    suspend fun getExperts(): List<ExpertEntity>
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertConversations(items: List<ConversationEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertMessages(items: List<MessageEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertCitations(items: List<CitationEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertAttachments(items: List<AttachmentEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertProviders(items: List<ProviderEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertModels(items: List<ModelEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertExperts(items: List<ExpertEntity>)
+
+    @Query("DELETE FROM conversations")
+    suspend fun deleteAllConversations()
+
+    @Query("DELETE FROM providers")
+    suspend fun deleteAllProviders()
+
+    @Query("DELETE FROM experts")
+    suspend fun deleteAllExperts()
+}

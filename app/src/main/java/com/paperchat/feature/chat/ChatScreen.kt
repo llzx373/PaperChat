@@ -109,9 +109,11 @@ private sealed interface PaperPage {
 fun ChatScreen(
     viewModel: ChatViewModel,
     providersViewModel: ProvidersViewModel,
+    backupViewModel: com.paperchat.feature.backup.BackupViewModel,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val providersState by providersViewModel.state.collectAsStateWithLifecycle()
+    val backupState by backupViewModel.state.collectAsStateWithLifecycle()
     val colors = PaperTheme.colors
     val listState = rememberLazyListState()
     val emergedMessageIds = remember { mutableStateMapOf<String, Unit>() }
@@ -273,6 +275,14 @@ fun ChatScreen(
                         onClearCache = viewModel::clearCache,
                         onDeleteAllConversations = viewModel::clearAllConversations,
                         onClearNotice = viewModel::clearSettingsNotice,
+                        backupState = backupState,
+                        onBackup = backupViewModel::export,
+                        onInspectBackup = backupViewModel::inspect,
+                        onRestoreBackup = { mode ->
+                            backupViewModel.restore(mode, viewModel::refreshAfterRestore)
+                        },
+                        onDismissBackupPreview = backupViewModel::dismissPreview,
+                        onClearBackupNotice = backupViewModel::clearNotice,
                     )
 
                     PaperPage.SearchProviders -> SearchProvidersPage(

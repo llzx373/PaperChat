@@ -1052,6 +1052,22 @@ class ChatViewModel(
         setSearchMode(SearchMode.OFF)
     }
 
+    fun refreshAfterRestore() {
+        viewModelScope.launch {
+            val settings = withContext(Dispatchers.IO) {
+                readSettings(providerRepository.deepSeekSearchCredentials().apiKey.isNotBlank())
+            }
+            _state.update {
+                it.copy(
+                    settings = settings,
+                    showOnboarding = !settingsStore.onboardingDone,
+                    settingsNotice = null,
+                )
+            }
+            refreshStorageUsage()
+        }
+    }
+
     fun refreshStorageUsage() {
         viewModelScope.launch {
             val usage = withContext(Dispatchers.IO) { storageManager.usage() }

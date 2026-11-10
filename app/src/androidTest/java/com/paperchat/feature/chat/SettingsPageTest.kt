@@ -46,6 +46,12 @@ class SettingsPageTest {
                     onClearCache = {},
                     onDeleteAllConversations = {},
                     onClearNotice = {},
+                    backupState = com.paperchat.feature.backup.BackupUiState(),
+                    onBackup = {},
+                    onInspectBackup = {},
+                    onRestoreBackup = {},
+                    onDismissBackupPreview = {},
+                    onClearBackupNotice = {},
                 )
             }
         }

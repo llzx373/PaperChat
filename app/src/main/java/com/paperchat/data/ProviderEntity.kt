@@ -5,7 +5,9 @@ import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
+import kotlinx.serialization.Serializable
 
+@Serializable
 @Entity(tableName = "providers")
 data class ProviderEntity(
     @PrimaryKey val id: String,
@@ -25,6 +27,7 @@ data class ProviderEntity(
     val lastTestMessage: String? = null,
 )
 
+@Serializable
 @Entity(
     tableName = "models",
     foreignKeys = [

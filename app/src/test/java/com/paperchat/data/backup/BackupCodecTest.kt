@@ -1,0 +1,236 @@
+package com.paperchat.data.backup
+
+import com.google.common.truth.Truth.assertThat
+import com.paperchat.data.CitationEntity
+import com.paperchat.data.ConversationEntity
+import com.paperchat.data.ExpertEntity
+import com.paperchat.data.MessageEntity
+import com.paperchat.data.MessageRole
+import com.paperchat.data.ModelEntity
+import com.paperchat.data.ProviderEntity
+import org.junit.Assert.assertThrows
+import org.junit.Test
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.nio.file.Files
+import java.util.zip.ZipEntry
+import java.util.zip.ZipInputStream
+import java.util.zip.ZipOutputStream
+
+class BackupCodecTest {
+    @Test
+    fun roundTripPreservesEntitiesAndAttachmentBytes() {
+        val directory = Files.createTempDirectory("paperchat-backup-test").toFile()
+        val attachment = File(directory, "photo.jpg").apply { writeBytes(byteArrayOf(1, 2, 3, 4)) }
+        val data = sampleData()
+        val output = ByteArrayOutputStream()
+
+        BackupCodec.write(
+            output = output,
+            data = data,
+            files = mapOf("attachments/a1/local" to attachment),
+            appVersion = "1.2.3",
+            databaseVersion = 7,
+            exportedAt = 1234,
+        )
+        val restoredFiles = mutableMapOf<String, ByteArray>()
+        val restored = BackupCodec.read(ByteArrayInputStream(output.toByteArray())) { entry, input ->
+            restoredFiles[entry] = input.readBytes()
+        }
+
+        assertThat(restored.manifest.appVersion).isEqualTo("1.2.3")
+        assertThat(restored.manifest.conversationCount).isEqualTo(1)
+        assertThat(restored.data.conversations.single().title).isEqualTo("论文")
+        assertThat(restored.data.messages).hasSize(2)
+        assertThat(restored.data.citations.single().url).isEqualTo("https://example.com")
+        assertThat(restoredFiles["attachments/a1/local"]).isEqualTo(byteArrayOf(1, 2, 3, 4))
+        assertThat(restored.data.settings.searchCount).isEqualTo(7)
+        val entries = unzip(output.toByteArray())
+        assertThat(entries.getValue("data.json").toString(Charsets.UTF_8)).doesNotContain("/tmp/")
+    }
+
+    @Test
+    fun rejectsChecksumMismatch() {
+        val archive = validArchive()
+        val corrupted = transformZip(archive) { name, bytes ->
+            if (name == "attachments/a1/local") byteArrayOf(9, 9, 9) else bytes
+        }
+
+        assertThrows(BackupException::class.java) {
+            BackupCodec.read(ByteArrayInputStream(corrupted))
+        }
+    }
+
+    @Test
+    fun rejectsUnsupportedFormatVersion() {
+        val archive = transformZip(validArchive()) { name, bytes ->
+            if (name == "manifest.json") {
+                bytes.toString(Charsets.UTF_8).replace("\"formatVersion\":1", "\"formatVersion\":99")
+                    .toByteArray(Charsets.UTF_8)
+            } else {
+                bytes
+            }
+        }
+
+        val error = assertThrows(BackupException::class.java) {
+            BackupCodec.read(ByteArrayInputStream(archive))
+        }
+        assertThat(error.message).contains("不支持的备份格式版本")
+    }
+
+    @Test
+    fun rejectsDuplicateAndUnsafeEntries() {
+        val duplicate = ByteArrayOutputStream()
+        ZipOutputStream(duplicate).use { zip ->
+            zip.putNextEntry(ZipEntry("attachments/a1/local"))
+            zip.write(1)
+            zip.closeEntry()
+            zip.putNextEntry(ZipEntry("attachments/a1/other"))
+            zip.write(2)
+            zip.closeEntry()
+        }
+        val duplicatedName = duplicate.toByteArray().toString(Charsets.ISO_8859_1)
+            .replace("attachments/a1/other", "attachments/a1/local")
+            .toByteArray(Charsets.ISO_8859_1)
+        assertThrows(BackupException::class.java) {
+            BackupCodec.read(ByteArrayInputStream(duplicatedName))
+        }
+
+        val unsafe = ByteArrayOutputStream()
+        ZipOutputStream(unsafe).use { zip ->
+            zip.putNextEntry(ZipEntry("../outside"))
+            zip.write(1)
+            zip.closeEntry()
+        }
+        assertThrows(BackupException::class.java) {
+            BackupCodec.read(ByteArrayInputStream(unsafe.toByteArray()))
+        }
+    }
+
+    @Test
+    fun rejectsBrokenEntityAndFileReferences() {
+        val broken = sampleData().copy(
+            messages = sampleData().messages.map { it.copy(conversationId = "missing") },
+        )
+        assertThrows(BackupException::class.java) {
+            BackupCodec.write(
+                ByteArrayOutputStream(),
+                broken,
+                emptyMap(),
+                "1",
+                7,
+                1,
+            )
+        }
+        assertThrows(BackupException::class.java) {
+            BackupCodec.write(
+                ByteArrayOutputStream(),
+                sampleData(),
+                emptyMap(),
+                "1",
+                7,
+                1,
+            )
+        }
+    }
+
+    private fun validArchive(): ByteArray {
+        val directory = Files.createTempDirectory("paperchat-backup-valid").toFile()
+        val attachment = File(directory, "document.txt").apply { writeText("attachment") }
+        return ByteArrayOutputStream().also { output ->
+            BackupCodec.write(output, sampleData(), mapOf("attachments/a1/local" to attachment), "1", 7, 1)
+        }.toByteArray()
+    }
+
+    private fun sampleData(): BackupData {
+        val provider = ProviderEntity(
+            id = "p1",
+            name = "Provider",
+            protocol = "openai",
+            baseUrl = "https://example.com/v1",
+            isDefault = true,
+            createdAt = 1,
+            updatedAt = 1,
+        )
+        val model = ModelEntity(
+            id = "model1",
+            providerId = provider.id,
+            apiName = "model",
+            displayName = "Model",
+            enabled = true,
+            isDefault = true,
+            createdAt = 1,
+            updatedAt = 1,
+        )
+        val expert = ExpertEntity(
+            id = "expert1",
+            name = "Expert",
+            prompt = "Prompt",
+            createdAt = 1,
+            updatedAt = 1,
+        )
+        return BackupData(
+            conversations = listOf(
+                ConversationEntity(
+                    id = "c1",
+                    title = "论文",
+                    createdAt = 1,
+                    updatedAt = 2,
+                    providerId = provider.id,
+                    modelId = model.id,
+                    expertId = expert.id,
+                ),
+            ),
+            messages = listOf(
+                MessageEntity("u1", "c1", MessageRole.USER, "Question", createdAt = 1),
+                MessageEntity("m1", "c1", MessageRole.ASSISTANT, "Answer", createdAt = 2),
+            ),
+            citations = listOf(
+                CitationEntity("cit1", "m1", 1, "Source", "https://example.com", null, null, "deepseek"),
+            ),
+            attachments = listOf(
+                BackupAttachment(
+                    id = "a1",
+                    messageId = "u1",
+                    kind = "document",
+                    fileName = "document.txt",
+                    mimeType = "text/plain",
+                    sizeBytes = 10,
+                    localEntry = "attachments/a1/local",
+                    createdAt = 1,
+                ),
+            ),
+            providers = listOf(provider),
+            models = listOf(model),
+            experts = listOf(expert),
+            settings = BackupSettings(searchCount = 7),
+        )
+    }
+
+    private fun unzip(archive: ByteArray): Map<String, ByteArray> {
+        val result = mutableMapOf<String, ByteArray>()
+        ZipInputStream(ByteArrayInputStream(archive)).use { zip ->
+            while (true) {
+                val entry = zip.nextEntry ?: break
+                result[entry.name] = zip.readBytes()
+            }
+        }
+        return result
+    }
+
+    private fun transformZip(
+        archive: ByteArray,
+        transform: (name: String, bytes: ByteArray) -> ByteArray,
+    ): ByteArray {
+        val output = ByteArrayOutputStream()
+        ZipOutputStream(output).use { zip ->
+            unzip(archive).forEach { (name, bytes) ->
+                zip.putNextEntry(ZipEntry(name))
+                zip.write(transform(name, bytes))
+                zip.closeEntry()
+            }
+        }
+        return output.toByteArray()
+    }
+}

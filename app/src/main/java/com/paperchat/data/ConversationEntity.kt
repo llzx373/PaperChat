@@ -5,7 +5,9 @@ import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
+import kotlinx.serialization.Serializable
 
+@Serializable
 @Entity(tableName = "conversations")
 data class ConversationEntity(
     @PrimaryKey val id: String,
@@ -31,6 +33,7 @@ object SearchMode {
     fun normalize(mode: String): String = if (mode == OFF) OFF else AUTO
 }
 
+@Serializable
 @Entity(
     tableName = "messages",
     foreignKeys = [

@@ -27,6 +27,12 @@ class MainActivity : ComponentActivity() {
     private val providersViewModel: ProvidersViewModel by viewModels {
         ProvidersViewModel.factory((application as PaperChatApp).container)
     }
+    private val backupViewModel: com.paperchat.feature.backup.BackupViewModel by viewModels {
+        com.paperchat.feature.backup.BackupViewModel.factory(
+            applicationContext,
+            (application as PaperChatApp).container,
+        )
+    }
 
     private val animatorsEnabled = mutableStateOf(true)
     private val lowRamDevice = mutableStateOf(false)
@@ -106,7 +112,7 @@ class MainActivity : ComponentActivity() {
                 motionScale = effectiveMotion,
                 pageTransitionStyle = pageTransitionStyle,
             ) {
-                ChatScreen(chatViewModel, providersViewModel)
+                ChatScreen(chatViewModel, providersViewModel, backupViewModel)
             }
         }
     }

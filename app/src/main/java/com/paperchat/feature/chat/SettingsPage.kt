@@ -1,5 +1,8 @@
 package com.paperchat.feature.chat
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -45,6 +48,9 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.paperchat.BuildConfig
+import com.paperchat.data.backup.BackupRestoreMode
+import com.paperchat.feature.backup.BackupOperation
+import com.paperchat.feature.backup.BackupUiState
 import com.paperchat.data.ModelEntity
 import com.paperchat.data.ProviderEntity
 import com.paperchat.data.SearchMode
@@ -86,6 +92,12 @@ fun SettingsPage(
     onClearCache: () -> Unit,
     onDeleteAllConversations: () -> Unit,
     onClearNotice: () -> Unit,
+    backupState: BackupUiState,
+    onBackup: (Uri) -> Unit,
+    onInspectBackup: (Uri) -> Unit,
+    onRestoreBackup: (BackupRestoreMode) -> Unit,
+    onDismissBackupPreview: () -> Unit,
+    onClearBackupNotice: () -> Unit,
 ) {
     val colors = PaperTheme.colors
 
@@ -96,6 +108,13 @@ fun SettingsPage(
     var draft by remember(simplifiedInitial) { mutableStateOf(simplifiedInitial) }
     var dialog by remember { mutableStateOf<SettingsDialog?>(null) }
     var confirmDeleteAll by remember { mutableStateOf(false) }
+    var confirmReplace by remember { mutableStateOf(false) }
+    val exportLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/octet-stream"),
+    ) { uri -> uri?.let(onBackup) }
+    val restoreLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri -> uri?.let(onInspectBackup) }
 
     LaunchedEffect(Unit) { onRefreshStorage() }
 
@@ -384,6 +403,38 @@ fun SettingsPage(
             Spacer(Modifier.height(38.dp))
             PaperSectionTitle("数据")
 
+            ActionRow(
+                title = "备份数据",
+                subtitle = "会话、设置与附件打包为 .paperchat；不包含 API Key",
+                onClick = {
+                    val stamp = java.text.SimpleDateFormat("yyyyMMdd-HHmm", Locale.US)
+                        .format(java.util.Date())
+                    exportLauncher.launch("PaperChat-$stamp.paperchat")
+                },
+            )
+            Spacer(Modifier.height(14.dp))
+            HorizontalDivider(color = colors.rule.copy(alpha = 0.7f))
+            Spacer(Modifier.height(14.dp))
+            ActionRow(
+                title = "恢复数据",
+                subtitle = "先校验并预览备份，再选择合并或替换恢复",
+                onClick = { restoreLauncher.launch(arrayOf("*/*")) },
+            )
+            backupState.operation?.let { operation ->
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    text = when (operation) {
+                        BackupOperation.EXPORT -> "正在备份数据…"
+                        BackupOperation.INSPECT -> "正在校验备份…"
+                        BackupOperation.RESTORE -> "正在恢复数据…"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.accent,
+                )
+            }
+            Spacer(Modifier.height(14.dp))
+            HorizontalDivider(color = colors.rule.copy(alpha = 0.7f))
+            Spacer(Modifier.height(14.dp))
             LabeledRow(
                 title = "存储占用",
                 subtitle = "会话数据 ${formatBytes(storageUsage.databaseBytes)} · 附件与缓存 ${formatBytes(storageUsage.attachmentBytes)}",
@@ -421,6 +472,27 @@ fun SettingsPage(
                     PaperTextButton(
                         text = "知道了",
                         onClick = onClearNotice,
+                        color = colors.inkTertiary,
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                }
+            }
+
+            backupState.notice?.let { notice ->
+                Spacer(Modifier.height(14.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = notice,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.inkTertiary,
+                        modifier = Modifier.weight(1f),
+                    )
+                    PaperTextButton(
+                        text = "知道了",
+                        onClick = onClearBackupNotice,
                         color = colors.inkTertiary,
                         style = MaterialTheme.typography.labelMedium,
                     )
@@ -496,11 +568,19 @@ fun SettingsPage(
         )
     }
 
+    com.paperchat.feature.backup.BackupRestoreDialog(
+        preview = backupState.preview,
+        busy = backupState.operation != null,
+        onRestore = onRestoreBackup,
+        onDismiss = onDismissBackupPreview,
+    )
+
     when (dialog) {
         SettingsDialog.Privacy -> SettingsInfoDialog(
             title = "隐私说明",
             body = "会话、设置与附件只保存在这台设备上。\n\n" +
-                "API Key 使用 Android Keystore 加密存储，不写入日志，也不会包含在导出的 Markdown 中。\n\n" +
+                "API Key 使用 Android Keystore 加密存储，不写入日志，也不会包含在 Markdown 或 .paperchat 备份中。\n\n" +
+                "备份会包含会话、设置与附件，导出后由你选择的存储位置负责保护；替换恢复会清除现有密钥。\n\n" +
                 "开启搜索时，你的问题会发送给所选的搜索服务商（DeepSeek / Bocha）；对话内容会发送给所选模型服务商。\n\n" +
                 "AI 生成的内容可能不准确，请自行核实。",
             onDismiss = { dialog = null },

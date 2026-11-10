@@ -59,6 +59,15 @@ class AppContainer(context: Context) {
     val modelListClient: ModelListClient = ModelListClient()
     val searchService: SearchService = SearchService()
     val storageManager: StorageManager = StorageManager(appContext)
+    val backupService: com.paperchat.data.backup.BackupService =
+        com.paperchat.data.backup.BackupService(
+            context = appContext,
+            database = database,
+            attachmentStore = attachmentStore,
+            settingsStore = settingsStore,
+            secretStore = secretStore,
+            appVersion = BuildConfig.VERSION_NAME,
+        )
 
     fun recoverLocalData() {
         runCatching { database.close() }

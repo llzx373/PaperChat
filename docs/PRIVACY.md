@@ -1,6 +1,6 @@
 # PaperChat 隐私说明
 
-生效日期：2026-11-07
+生效日期：2026-11-10
 
 PaperChat 是一款本地优先的 Android AI 对话应用。本说明解释应用会处理哪些数据、为什么处理，以及你可以如何删除它们。
 
@@ -15,10 +15,13 @@ PaperChat 是一款本地优先的 Android AI 对话应用。本说明解释应�
 
 这些数据不会自动上传到 PaperChat 的服务器。PaperChat 没有云端账户、团队协作或跨设备同步功能。
 
+你可以通过系统文件选择器主动导出 `.paperchat` 备份。备份包含会话、消息、附件、供应商配置和非敏感设置；文件保存位置由你选择，保护该文件及其中对话内容是用户的责任。应用不会自动上传备份，也不提供定时备份。
+
 ## 2. API Key
 
 - API Key 使用 Android Keystore 中的 AES-GCM 密钥加密后保存。
-- Key 不写入 Room 数据库、日志、崩溃信息、Markdown 导出或 Android 备份。
+- Key 不写入 Room 数据库、日志、崩溃信息、Markdown 导出、`.paperchat` 备份或 Android 备份。
+- 替换恢复会清除当前设备上的旧供应商与搜索密钥；备份本身不恢复任何密钥。
 - Debug 构建可从仓库根目录 `.env` 读取开发用 Key；Release 构建不内置任何 Key。
 
 ## 3. 网络请求与第三方

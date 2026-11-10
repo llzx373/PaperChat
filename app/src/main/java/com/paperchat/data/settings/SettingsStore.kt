@@ -225,6 +225,55 @@ class SettingsStore(
         return LegacyProviderConfig(id = id, apiKey = apiKey, model = model, baseUrl = baseUrl)
     }
 
+    fun exportBackup() = com.paperchat.data.backup.BackupSettings(
+        deepSeekSearchBaseUrl = deepSeekSearchBaseUrl,
+        bochaBaseUrl = bochaBaseUrl,
+        searchTimeoutMs = searchTimeoutMs,
+        bochaFreshness = bochaFreshness,
+        searchProvider = searchProvider,
+        deepSeekSearchEnabled = deepSeekSearchEnabled,
+        bochaSearchEnabled = bochaSearchEnabled,
+        searchCount = searchCount,
+        searchFetch = searchFetch,
+        searchDefaultMode = searchDefaultMode,
+        paperTone = paperTone,
+        darkMode = darkMode,
+        fontScale = fontScale,
+        motionScale = motionScale,
+        pageTransitionStyle = pageTransitionStyle.id,
+        contextBudgetEnabled = contextBudgetEnabled,
+        autoTitleEnabled = autoTitleEnabled,
+        keepKeyboardEnabled = keepKeyboardEnabled,
+        streamingEnabled = streamingEnabled,
+        onboardingDone = onboardingDone,
+        expertDefaultId = expertDefaultId,
+    )
+
+    fun restoreBackup(settings: com.paperchat.data.backup.BackupSettings, replace: Boolean) {
+        deepSeekSearchBaseUrl = settings.deepSeekSearchBaseUrl
+        bochaBaseUrl = settings.bochaBaseUrl
+        searchTimeoutMs = settings.searchTimeoutMs
+        bochaFreshness = settings.bochaFreshness
+        searchProvider = settings.searchProvider
+        deepSeekSearchEnabled = settings.deepSeekSearchEnabled
+        bochaSearchEnabled = settings.bochaSearchEnabled
+        searchCount = settings.searchCount
+        searchFetch = settings.searchFetch
+        searchDefaultMode = settings.searchDefaultMode
+        paperTone = settings.paperTone
+        darkMode = settings.darkMode
+        fontScale = settings.fontScale
+        motionScale = settings.motionScale
+        pageTransitionStyle = PageTransitionStyle.fromId(settings.pageTransitionStyle)
+        contextBudgetEnabled = settings.contextBudgetEnabled
+        autoTitleEnabled = settings.autoTitleEnabled
+        keepKeyboardEnabled = settings.keepKeyboardEnabled
+        streamingEnabled = settings.streamingEnabled
+        onboardingDone = if (replace) settings.onboardingDone else onboardingDone || settings.onboardingDone
+        expertDefaultId = settings.expertDefaultId
+        presetsSeeded = true
+    }
+
     companion object {
         const val DEFAULT_SEARCH_COUNT = 5
         const val DEFAULT_BOCHA_BASE_URL = "https://api.bocha.cn"
