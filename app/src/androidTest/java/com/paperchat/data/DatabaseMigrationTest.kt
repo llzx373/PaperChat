@@ -16,19 +16,25 @@ class DatabaseMigrationTest {
     private val context = ApplicationProvider.getApplicationContext<Context>()
 
     @Test
-    fun migratesFromVersion1To7() = verifyMigration(startVersion = 1)
+    fun migratesFromVersion1To8() = verifyMigration(startVersion = 1)
 
     @Test
-    fun migratesFromVersion2To7() = verifyMigration(startVersion = 2)
+    fun migratesFromVersion2To8() = verifyMigration(startVersion = 2)
 
     @Test
-    fun migratesFromVersion3To7() = verifyMigration(startVersion = 3)
+    fun migratesFromVersion3To8() = verifyMigration(startVersion = 3)
 
     @Test
-    fun migratesFromVersion4To7() = verifyMigration(startVersion = 4)
+    fun migratesFromVersion4To8() = verifyMigration(startVersion = 4)
 
     @Test
-    fun migratesFromVersion5To7() = verifyMigration(startVersion = 5)
+    fun migratesFromVersion5To8() = verifyMigration(startVersion = 5)
+
+    @Test
+    fun migratesFromVersion6To8() = verifyMigration(startVersion = 6)
+
+    @Test
+    fun migratesFromVersion7To8() = verifyMigration(startVersion = 7)
 
     private fun verifyMigration(startVersion: Int) = runBlocking {
         val name = "migration-$startVersion.db"
@@ -59,8 +65,14 @@ class DatabaseMigrationTest {
             assertThat(conversation.expertId).isNull()
 
             val messages = dao.getMessages(CONVERSATION_ID)
-            assertThat(messages).hasSize(1)
-            assertThat(messages.single().content).isEqualTo("迁移前的消息")
+            assertThat(messages).hasSize(2)
+            assertThat(messages[0].content).isEqualTo("迁移前的消息")
+            assertThat(messages[0].parentId).isNull()
+            assertThat(messages[1].parentId).isEqualTo(MESSAGE_ID)
+            assertThat(conversation.activeLeafMessageId).isEqualTo(ASSISTANT_MESSAGE_ID)
+            assertThat(dao.getActiveMessages(CONVERSATION_ID).map { it.id })
+                .containsExactly(MESSAGE_ID, ASSISTANT_MESSAGE_ID)
+                .inOrder()
 
             if (startVersion >= 2) {
                 assertThat(dao.getCitations(CONVERSATION_ID)).hasSize(1)
@@ -106,7 +118,7 @@ class DatabaseMigrationTest {
                 ),
             )
             assertThat(expertDao.getExpert("migration-expert")?.name).isEqualTo("迁移专家")
-            assertThat(room.openHelper.writableDatabase.version).isEqualTo(7)
+            assertThat(room.openHelper.writableDatabase.version).isEqualTo(8)
         } finally {
             room.close()
             context.deleteDatabase(name)
@@ -263,6 +275,29 @@ class DatabaseMigrationTest {
                 "CREATE INDEX `index_attachments_messageId` ON `attachments` (`messageId`)",
             )
         }
+        if (version >= 6) {
+            db.execSQL("ALTER TABLE providers ADD COLUMN allowCleartext INTEGER NOT NULL DEFAULT 0")
+            db.execSQL("ALTER TABLE providers ADD COLUMN allowInsecureTls INTEGER NOT NULL DEFAULT 0")
+        }
+        if (version >= 7) {
+            db.execSQL(
+                """
+                CREATE TABLE `experts` (
+                    `id` TEXT NOT NULL,
+                    `name` TEXT NOT NULL,
+                    `description` TEXT NOT NULL,
+                    `prompt` TEXT NOT NULL,
+                    `rules` TEXT NOT NULL,
+                    `builtIn` INTEGER NOT NULL,
+                    `sortOrder` INTEGER NOT NULL,
+                    `createdAt` INTEGER NOT NULL,
+                    `updatedAt` INTEGER NOT NULL,
+                    PRIMARY KEY(`id`)
+                )
+                """.trimIndent(),
+            )
+            db.execSQL("ALTER TABLE conversations ADD COLUMN expertId TEXT")
+        }
     }
 
     private fun seedData(db: SQLiteDatabase, version: Int) {
@@ -283,6 +318,22 @@ class DatabaseMigrationTest {
                 "",
                 "completed",
                 3L,
+                null,
+            ),
+        )
+        db.execSQL(
+            """
+            INSERT INTO messages (id, conversationId, role, content, reasoning, status, createdAt, error)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """.trimIndent(),
+            arrayOf<Any?>(
+                ASSISTANT_MESSAGE_ID,
+                CONVERSATION_ID,
+                MessageRole.ASSISTANT,
+                "迁移前的回答",
+                "",
+                "completed",
+                4L,
                 null,
             ),
         )
@@ -373,6 +424,7 @@ class DatabaseMigrationTest {
     private companion object {
         const val CONVERSATION_ID = "conversation-1"
         const val MESSAGE_ID = "message-1"
+        const val ASSISTANT_MESSAGE_ID = "assistant-message-1"
         const val PROVIDER_ID = "provider-1"
         const val MODEL_ID = "model-1"
     }

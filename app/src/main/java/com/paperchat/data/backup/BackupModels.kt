@@ -137,3 +137,31 @@ internal fun BackupAttachment.toEntity(
     sortOrder = sortOrder,
     createdAt = createdAt,
 )
+
+internal fun BackupData.withLinearBranchFallback(): BackupData {
+    val indexedMessages = messages.withIndex()
+        .sortedWith(compareBy({ it.value.conversationId }, { it.value.createdAt }, { it.index }))
+    val parentIds = mutableMapOf<String, String?>()
+    val activeLeaves = mutableMapOf<String, String>()
+    indexedMessages.groupBy { it.value.conversationId }.forEach { (conversationId, entries) ->
+        val conversation = conversations.firstOrNull { it.id == conversationId } ?: return@forEach
+        val legacy = conversation.activeLeafMessageId == null && entries.all { it.value.parentId == null }
+        var previousId: String? = null
+        entries.forEach { entry ->
+            parentIds[entry.value.id] = if (legacy) previousId else entry.value.parentId
+            previousId = entry.value.id
+        }
+        if (legacy) activeLeaves[conversationId] = previousId ?: return@forEach
+    }
+    return copy(
+        conversations = conversations.map { conversation ->
+            conversation.copy(
+                activeLeafMessageId = conversation.activeLeafMessageId
+                    ?: activeLeaves[conversation.id],
+            )
+        },
+        messages = messages.map { message ->
+            message.copy(parentId = parentIds[message.id] ?: message.parentId)
+        },
+    )
+}

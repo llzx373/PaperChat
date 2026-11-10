@@ -17,7 +17,7 @@ class ConversationRepository(
         query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_"),
     )
 
-    fun observeMessages(conversationId: String) = dao.observeMessages(conversationId)
+    fun observeMessages(conversationId: String) = dao.observeActiveMessages(conversationId)
 
     fun observeCitations(conversationId: String) = dao.observeCitations(conversationId)
 
@@ -32,7 +32,13 @@ class ConversationRepository(
 
     suspend fun latestConversation() = dao.latestConversation()
 
-    suspend fun getMessages(conversationId: String) = dao.getMessages(conversationId)
+    suspend fun getMessages(conversationId: String) = dao.getActiveMessages(conversationId)
+
+    suspend fun getAllMessages(conversationId: String) = dao.getMessages(conversationId)
+
+    suspend fun getBranchTargets(query: String): Map<String, String> = dao.findBranchTargets(
+        query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_"),
+    ).distinctBy { it.conversationId }.associate { it.conversationId to it.messageId }
 
     suspend fun getConversation(conversationId: String) = dao.getConversation(conversationId)
 
@@ -71,8 +77,10 @@ class ConversationRepository(
         text: String,
         attachments: List<DraftAttachment> = emptyList(),
         preview: String? = null,
+        parentId: String? = null,
     ): MessageEntity {
         val now = System.currentTimeMillis()
+        val conversation = dao.getConversation(conversationId)
         val message = MessageEntity(
             id = UUID.randomUUID().toString(),
             conversationId = conversationId,
@@ -80,9 +88,11 @@ class ConversationRepository(
             content = text,
             status = MessageStatus.COMPLETED,
             createdAt = now,
+            parentId = parentId ?: conversation?.activeLeafMessageId,
         )
         database.withTransaction {
             dao.insertMessage(message)
+            dao.updateActiveLeaf(conversationId, message.id)
             if (attachments.isNotEmpty()) {
                 dao.insertAttachments(
                     attachments.mapIndexed { index, draft ->
@@ -110,6 +120,37 @@ class ConversationRepository(
                 previewOf(preview?.takeIf { it.isNotBlank() } ?: text),
                 now,
             )
+        }
+        return message
+    }
+
+    suspend fun addUserBranch(source: MessageEntity, text: String): MessageEntity {
+        val now = System.currentTimeMillis()
+        val message = MessageEntity(
+            id = UUID.randomUUID().toString(),
+            conversationId = source.conversationId,
+            role = MessageRole.USER,
+            content = text,
+            status = MessageStatus.COMPLETED,
+            createdAt = now,
+            parentId = source.parentId,
+        )
+        val sourceAttachments = dao.getAttachments(source.id)
+        database.withTransaction {
+            dao.insertMessage(message)
+            dao.updateActiveLeaf(message.conversationId, message.id)
+            if (sourceAttachments.isNotEmpty()) {
+                dao.insertAttachments(
+                    sourceAttachments.map { attachment ->
+                        attachment.copy(
+                            id = UUID.randomUUID().toString(),
+                            messageId = message.id,
+                            createdAt = now,
+                        )
+                    },
+                )
+            }
+            dao.updatePreview(message.conversationId, previewOf(text), now)
         }
         return message
     }
@@ -144,8 +185,12 @@ class ConversationRepository(
         deleteAttachmentFiles(listOf(attachment))
     }
 
-    suspend fun addAssistantPlaceholder(conversationId: String): MessageEntity {
+    suspend fun addAssistantPlaceholder(
+        conversationId: String,
+        parentId: String? = null,
+    ): MessageEntity {
         val now = System.currentTimeMillis()
+        val conversation = dao.getConversation(conversationId)
         val message = MessageEntity(
             id = UUID.randomUUID().toString(),
             conversationId = conversationId,
@@ -153,9 +198,13 @@ class ConversationRepository(
             content = "",
             status = MessageStatus.STREAMING,
             createdAt = now,
+            parentId = parentId ?: conversation?.activeLeafMessageId,
         )
-        dao.insertMessage(message)
-        dao.touchConversation(conversationId, now)
+        database.withTransaction {
+            dao.insertMessage(message)
+            dao.updateActiveLeaf(conversationId, message.id)
+            dao.touchConversation(conversationId, now)
+        }
         return message
     }
 
@@ -199,6 +248,41 @@ class ConversationRepository(
         dao.updateSearchMode(conversationId, mode)
     }
 
+    suspend fun getBranchInfos(
+        conversationId: String,
+        activeMessages: List<MessageEntity>,
+    ): Map<String, MessageBranchInfo> {
+        val allMessages = dao.getMessages(conversationId)
+        val activeIds = activeMessages.mapTo(mutableSetOf()) { it.id }
+        return activeMessages.mapNotNull { message ->
+            if (message.id !in activeIds) return@mapNotNull null
+            val siblings = allMessages.filter { it.parentId == message.parentId }
+            if (siblings.size < 2) return@mapNotNull null
+            val index = siblings.indexOfFirst { it.id == message.id }
+            if (index < 0) return@mapNotNull null
+            message.id to MessageBranchInfo(
+                index = index,
+                count = siblings.size,
+                previousId = siblings.getOrNull(index - 1)?.id,
+                nextId = siblings.getOrNull(index + 1)?.id,
+            )
+        }.toMap()
+    }
+
+    suspend fun activateBranch(conversationId: String, messageId: String): Boolean {
+        val allMessages = dao.getMessages(conversationId)
+        val target = allMessages.firstOrNull { it.id == messageId } ?: return false
+        var leaf = target
+        while (true) {
+            leaf = allMessages.lastOrNull { it.parentId == leaf.id } ?: break
+        }
+        database.withTransaction {
+            dao.updateActiveLeaf(conversationId, leaf.id)
+            refreshPreview(conversationId, dao.getConversation(conversationId)?.updatedAt)
+        }
+        return true
+    }
+
     suspend fun replaceCitations(messageId: String, citations: List<CitationEntity>) {
         database.withTransaction {
             dao.deleteCitations(messageId)
@@ -208,28 +292,6 @@ class ConversationRepository(
 
     suspend fun stopStaleStreams() {
         dao.updateStreamingStatus(MessageStatus.STOPPED)
-    }
-
-    suspend fun deleteMessage(messageId: String) {
-        val attachments = dao.getAttachments(messageId)
-        val message = dao.getMessage(messageId)
-        dao.deleteMessage(messageId)
-        deleteAttachmentFiles(attachments)
-        if (message != null) refreshPreview(message.conversationId)
-    }
-
-    suspend fun deleteMessages(conversationId: String, messageIds: List<String>) {
-        if (messageIds.isEmpty()) return
-        val attachments = dao.getAttachmentsForMessages(messageIds)
-        dao.deleteMessages(messageIds)
-        deleteAttachmentFiles(attachments)
-        refreshPreview(conversationId)
-    }
-
-    suspend fun updateUserMessage(messageId: String, content: String) {
-        val message = dao.getMessage(messageId) ?: return
-        dao.updateMessageContent(messageId, content)
-        refreshPreview(message.conversationId)
     }
 
     suspend fun markAssistantStreaming(messageId: String) {
@@ -248,13 +310,13 @@ class ConversationRepository(
 
     suspend fun buildConversationMarkdown(conversationId: String): ConversationExport? {
         val conversation = dao.getConversation(conversationId) ?: return null
-        val messages = dao.getMessages(conversationId)
+        val messages = dao.getActiveMessages(conversationId)
         val citations = dao.getCitations(conversationId)
         return ConversationMarkdown.build(conversation, messages, citations)
     }
 
-    private suspend fun refreshPreview(conversationId: String) {
-        val last = dao.getMessages(conversationId)
+    private suspend fun refreshPreview(conversationId: String, updatedAt: Long? = null) {
+        val last = dao.getActiveMessages(conversationId)
             .lastOrNull {
                 it.content.isNotBlank() || dao.getAttachments(it.id).isNotEmpty()
             }
@@ -268,7 +330,7 @@ class ConversationRepository(
         dao.updatePreview(
             conversationId,
             preview,
-            System.currentTimeMillis(),
+            updatedAt ?: System.currentTimeMillis(),
         )
     }
 

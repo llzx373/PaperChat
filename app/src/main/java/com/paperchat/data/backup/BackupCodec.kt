@@ -191,6 +191,27 @@ internal object BackupCodec {
         if (data.messages.any { it.conversationId !in conversations }) {
             throw BackupException("备份包含不属于任何会话的消息")
         }
+        val messagesById = data.messages.associateBy { it.id }
+        data.messages.forEach { message ->
+            val visited = mutableSetOf<String>()
+            var current = message
+            while (current.parentId != null) {
+                if (!visited.add(current.id)) throw BackupException("备份消息分支存在循环引用")
+                val parent = messagesById[current.parentId]
+                    ?: throw BackupException("备份消息引用了不存在的父消息")
+                if (parent.conversationId != message.conversationId) {
+                    throw BackupException("备份消息父节点属于其他会话")
+                }
+                current = parent
+            }
+        }
+        data.conversations.forEach { conversation ->
+            val leafId = conversation.activeLeafMessageId ?: return@forEach
+            val leaf = messagesById[leafId] ?: throw BackupException("会话活动叶消息不存在")
+            if (leaf.conversationId != conversation.id) {
+                throw BackupException("会话活动叶属于其他会话")
+            }
+        }
         if (data.citations.any { it.messageId !in messages }) {
             throw BackupException("备份包含无效的消息引用")
         }

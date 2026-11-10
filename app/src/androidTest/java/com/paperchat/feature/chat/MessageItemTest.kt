@@ -1,6 +1,8 @@
 package com.paperchat.feature.chat
 
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -8,6 +10,7 @@ import com.google.common.truth.Truth.assertThat
 import com.paperchat.data.AttachmentEntity
 import com.paperchat.data.AttachmentKind
 import com.paperchat.data.CitationEntity
+import com.paperchat.data.MessageBranchInfo
 import com.paperchat.data.MessageEntity
 import com.paperchat.data.MessageRole
 import com.paperchat.data.MessageStatus
@@ -113,5 +116,48 @@ class MessageItemTest {
         compose.onNodeWithText("论文.pdf").performClick()
 
         assertThat(opened).isEqualTo(attachment)
+    }
+
+    @Test
+    fun branchSwitcherShowsPositionAndHonorsEnabledState() {
+        var selected: String? = null
+        val message = MessageEntity(
+            id = "assistant-2",
+            conversationId = "c",
+            role = MessageRole.ASSISTANT,
+            content = "第二个回答",
+            createdAt = 2,
+            parentId = "user",
+        )
+        compose.setContent {
+            PaperChatTheme(motionScale = 0f) {
+                MessageItem(
+                    message = message,
+                    streamingContent = null,
+                    isStreaming = false,
+                    citations = emptyList(),
+                    attachments = emptyList(),
+                    isSearching = false,
+                    canContinue = false,
+                    onRegenerate = {},
+                    onContinue = {},
+                    onQuote = {},
+                    onEdit = {},
+                    onOpenAttachment = {},
+                    branchInfo = MessageBranchInfo(
+                        index = 1,
+                        count = 3,
+                        previousId = "assistant-1",
+                        nextId = "assistant-3",
+                    ),
+                    branchSwitchEnabled = false,
+                    onSwitchBranch = { selected = it },
+                )
+            }
+        }
+
+        compose.onNodeWithText("2 / 3").assertExists()
+        compose.onNodeWithContentDescription("下一个分支").assertIsNotEnabled()
+        assertThat(selected).isNull()
     }
 }

@@ -28,6 +28,41 @@ interface ChatDao {
     @Query("SELECT * FROM messages WHERE conversationId = :conversationId ORDER BY createdAt ASC, rowid ASC")
     suspend fun getMessages(conversationId: String): List<MessageEntity>
 
+    @Query(
+        "WITH RECURSIVE active_path(id, parentId, depth) AS (" +
+            "SELECT id, parentId, 0 FROM messages WHERE id = (" +
+            "SELECT activeLeafMessageId FROM conversations WHERE id = :conversationId" +
+            ") " +
+            "UNION ALL " +
+            "SELECT parent.id, parent.parentId, active_path.depth + 1 FROM messages AS parent " +
+            "JOIN active_path ON parent.id = active_path.parentId" +
+            ") " +
+            "SELECT messages.* FROM messages JOIN active_path ON messages.id = active_path.id " +
+            "ORDER BY active_path.depth DESC",
+    )
+    fun observeActiveMessages(conversationId: String): Flow<List<MessageEntity>>
+
+    @Query(
+        "WITH RECURSIVE active_path(id, parentId, depth) AS (" +
+            "SELECT id, parentId, 0 FROM messages WHERE id = (" +
+            "SELECT activeLeafMessageId FROM conversations WHERE id = :conversationId" +
+            ") " +
+            "UNION ALL " +
+            "SELECT parent.id, parent.parentId, active_path.depth + 1 FROM messages AS parent " +
+            "JOIN active_path ON parent.id = active_path.parentId" +
+            ") " +
+            "SELECT messages.* FROM messages JOIN active_path ON messages.id = active_path.id " +
+            "ORDER BY active_path.depth DESC",
+    )
+    suspend fun getActiveMessages(conversationId: String): List<MessageEntity>
+
+    @Query(
+        "SELECT conversationId, id AS messageId FROM messages " +
+            "WHERE content LIKE '%' || :query || '%' ESCAPE '\\' " +
+            "ORDER BY conversationId ASC, createdAt ASC, rowid ASC",
+    )
+    suspend fun findBranchTargets(query: String): List<ConversationBranchTarget>
+
     @Query("SELECT * FROM messages WHERE id = :id LIMIT 1")
     suspend fun getMessage(id: String): MessageEntity?
 
@@ -114,6 +149,9 @@ interface ChatDao {
 
     @Query("UPDATE conversations SET preview = :preview, updatedAt = :updatedAt WHERE id = :id")
     suspend fun updatePreview(id: String, preview: String?, updatedAt: Long)
+
+    @Query("UPDATE conversations SET activeLeafMessageId = :messageId WHERE id = :conversationId")
+    suspend fun updateActiveLeaf(conversationId: String, messageId: String?)
 
     @Query(
         "SELECT c.* FROM citations c INNER JOIN messages m ON c.messageId = m.id " +

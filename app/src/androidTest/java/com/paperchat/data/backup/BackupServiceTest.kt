@@ -183,6 +183,41 @@ class BackupServiceTest {
         assertThat(dataJson).doesNotContain("localPath")
     }
 
+    @Test
+    fun backupRestoresEveryBranchAndMappedActiveLeaf() = runBlocking {
+        seedConversation()
+        database.chatDao().insertMessage(
+            MessageEntity(
+                id = "alternative",
+                conversationId = "c1",
+                role = MessageRole.ASSISTANT,
+                content = "Alternative",
+                createdAt = 3,
+                parentId = "u1",
+            ),
+        )
+        database.chatDao().updateActiveLeaf("c1", "alternative")
+        val archive = export()
+
+        service.restore(archive.inputStream(), BackupRestoreMode.REPLACE)
+
+        assertThat(database.chatDao().getMessages("c1")).hasSize(3)
+        assertThat(database.chatDao().getActiveMessages("c1").map { it.id })
+            .containsExactly("u1", "alternative")
+            .inOrder()
+        assertThat(database.chatDao().getConversation("c1")?.activeLeafMessageId)
+            .isEqualTo("alternative")
+
+        service.restore(archive.inputStream(), BackupRestoreMode.MERGE)
+
+        val merged = database.backupDao().getConversations().single { it.id != "c1" }
+        val mergedMessages = database.chatDao().getActiveMessages(merged.id)
+        assertThat(mergedMessages.map { it.content }).containsExactly("Question", "Alternative").inOrder()
+        assertThat(mergedMessages[1].parentId).isEqualTo(mergedMessages[0].id)
+        assertThat(merged.activeLeafMessageId).isEqualTo(mergedMessages[1].id)
+        assertThat(database.chatDao().getMessages(merged.id)).hasSize(3)
+    }
+
     private suspend fun seedConversation() {
         val local = attachmentStore.newFile("c1", "txt").apply { writeText("original") }
         val send = attachmentStore.newFile("c1", "txt").apply { writeText("compressed") }
@@ -227,13 +262,14 @@ class BackupServiceTest {
                         providerId = "p1",
                         modelId = "m1",
                         expertId = "expert1",
+                        activeLeafMessageId = "a1",
                     ),
                 ),
             )
             database.backupDao().insertMessages(
                 listOf(
                     MessageEntity("u1", "c1", MessageRole.USER, "Question", createdAt = 1),
-                    MessageEntity("a1", "c1", MessageRole.ASSISTANT, "Answer", createdAt = 2),
+                    MessageEntity("a1", "c1", MessageRole.ASSISTANT, "Answer", createdAt = 2, parentId = "u1"),
                 ),
             )
             database.backupDao().insertCitations(

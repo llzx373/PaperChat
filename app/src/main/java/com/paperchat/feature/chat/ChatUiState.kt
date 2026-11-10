@@ -5,6 +5,7 @@ import com.paperchat.data.ConversationEntity
 import com.paperchat.data.EnabledModel
 import com.paperchat.data.ExpertEntity
 import com.paperchat.data.ExpertRule
+import com.paperchat.data.MessageBranchInfo
 import com.paperchat.data.MessageEntity
 import com.paperchat.data.ModelEntity
 import com.paperchat.data.ProviderEntity
@@ -93,7 +94,9 @@ data class ChatUiState(
     val conversations: List<ConversationEntity> = emptyList(),
     val conversationQuery: String = "",
     val conversationSearchResults: List<ConversationEntity> = emptyList(),
+    val conversationSearchTargets: Map<String, String> = emptyMap(),
     val messages: List<MessageEntity> = emptyList(),
+    val branchInfos: Map<String, MessageBranchInfo> = emptyMap(),
     val attachments: Map<String, List<AttachmentEntity>> = emptyMap(),
     val draftAttachments: List<DraftAttachment> = emptyList(),
     val attachmentsBusy: Boolean = false,

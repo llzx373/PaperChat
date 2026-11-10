@@ -21,6 +21,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ChevronLeft
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.FormatQuote
 import androidx.compose.material.icons.rounded.Refresh
@@ -28,6 +30,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -54,6 +57,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.paperchat.data.AttachmentEntity
 import com.paperchat.data.CitationEntity
+import com.paperchat.data.MessageBranchInfo
 import com.paperchat.data.MessageEntity
 import com.paperchat.data.MessageRole
 import com.paperchat.data.MessageStatus
@@ -76,33 +80,84 @@ fun MessageItem(
     onQuote: () -> Unit,
     onEdit: () -> Unit,
     onOpenAttachment: (AttachmentEntity) -> Unit,
+    branchInfo: MessageBranchInfo? = null,
+    branchSwitchEnabled: Boolean = true,
+    onSwitchBranch: (String) -> Unit = {},
     animateEntrance: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     val content = streamingContent ?: message.content
-    if (message.role == MessageRole.ASSISTANT) {
-        AssistantMessage(
-            message = message,
-            content = content,
-            isStreaming = isStreaming,
-            isSearching = isSearching,
-            canContinue = canContinue,
-            citations = citations,
-            onRegenerate = onRegenerate,
-            onContinue = onContinue,
-            onQuote = onQuote,
-            animateEntrance = animateEntrance,
-            modifier = modifier,
+    Column(modifier = modifier.fillMaxWidth()) {
+        if (branchInfo != null) {
+            BranchSwitcher(
+                info = branchInfo,
+                enabled = branchSwitchEnabled,
+                onSwitchBranch = onSwitchBranch,
+            )
+        }
+        if (message.role == MessageRole.ASSISTANT) {
+            AssistantMessage(
+                message = message,
+                content = content,
+                isStreaming = isStreaming,
+                isSearching = isSearching,
+                canContinue = canContinue,
+                citations = citations,
+                onRegenerate = onRegenerate,
+                onContinue = onContinue,
+                onQuote = onQuote,
+                animateEntrance = animateEntrance,
+                modifier = Modifier,
+            )
+        } else {
+            UserMessage(
+                message = message,
+                attachments = attachments,
+                onOpenAttachment = onOpenAttachment,
+                onQuote = onQuote,
+                onEdit = onEdit,
+                modifier = Modifier,
+            )
+        }
+    }
+}
+
+@Composable
+private fun BranchSwitcher(
+    info: MessageBranchInfo,
+    enabled: Boolean,
+    onSwitchBranch: (String) -> Unit,
+) {
+    val colors = PaperTheme.colors
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IconButton(
+            onClick = { info.previousId?.let(onSwitchBranch) },
+            enabled = enabled && info.previousId != null,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.ChevronLeft,
+                contentDescription = "上一个分支",
+                tint = colors.inkTertiary,
+            )
+        }
+        Text(
+            text = "${info.index + 1} / ${info.count}",
+            style = MaterialTheme.typography.labelMedium,
+            color = colors.inkTertiary,
         )
-    } else {
-        UserMessage(
-            message = message,
-            attachments = attachments,
-            onOpenAttachment = onOpenAttachment,
-            onQuote = onQuote,
-            onEdit = onEdit,
-            modifier = modifier,
-        )
+        IconButton(
+            onClick = { info.nextId?.let(onSwitchBranch) },
+            enabled = enabled && info.nextId != null,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.ChevronRight,
+                contentDescription = "下一个分支",
+                tint = colors.inkTertiary,
+            )
+        }
     }
 }
 

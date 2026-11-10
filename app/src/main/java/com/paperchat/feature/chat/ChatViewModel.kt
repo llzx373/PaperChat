@@ -332,7 +332,14 @@ class ChatViewModel(
     private fun expertAllowsSearch(expert: ExpertEntity?): Boolean =
         expert == null || ExpertRule.isEnabled(expert.rules, ExpertRule.SEARCH)
 
-    fun selectConversation(conversationId: String) {
+    fun selectConversation(conversationId: String, branchMessageId: String? = null) {
+        if (branchMessageId != null) {
+            viewModelScope.launch {
+                repository.activateBranch(conversationId, branchMessageId)
+                selectConversation(conversationId)
+            }
+            return
+        }
         if (currentConversationId == conversationId) return
         streamJob?.cancel()
         discardDraftFiles()
@@ -353,6 +360,7 @@ class ChatViewModel(
                     expert.id == conversation?.expertId
                 },
                 messages = emptyList(),
+                branchInfos = emptyMap(),
                 attachments = emptyMap(),
                 citations = emptyMap(),
                 error = null,
@@ -369,7 +377,10 @@ class ChatViewModel(
 
         messagesJob = viewModelScope.launch {
             repository.observeMessages(conversationId).collect { messages ->
-                _state.update { it.copy(messages = messages) }
+                val branchInfos = withContext(Dispatchers.IO) {
+                    repository.getBranchInfos(conversationId, messages)
+                }
+                _state.update { it.copy(messages = messages, branchInfos = branchInfos) }
             }
         }
 
@@ -428,12 +439,19 @@ class ChatViewModel(
         _state.update { it.copy(conversationQuery = query) }
         conversationSearchJob?.cancel()
         if (query.isBlank()) {
-            _state.update { it.copy(conversationSearchResults = emptyList()) }
+            _state.update {
+                it.copy(conversationSearchResults = emptyList(), conversationSearchTargets = emptyMap())
+            }
             return
         }
         conversationSearchJob = viewModelScope.launch {
             repository.observeSearchConversations(query.trim()).collect { results ->
-                _state.update { it.copy(conversationSearchResults = results) }
+                val targets = withContext(Dispatchers.IO) {
+                    repository.getBranchTargets(query.trim())
+                }
+                _state.update {
+                    it.copy(conversationSearchResults = results, conversationSearchTargets = targets)
+                }
             }
         }
     }
@@ -479,6 +497,7 @@ class ChatViewModel(
                     it.copy(
                         conversationQuery = "",
                         conversationSearchResults = emptyList(),
+                        conversationSearchTargets = emptyMap(),
                         isStreaming = false,
                         isSearching = false,
                         streamingMessageId = null,
@@ -842,9 +861,8 @@ class ChatViewModel(
                         restoreFailedSend(text, editingId, "原消息不存在，无法编辑", drafts)
                         return@launch
                     }
-                    repository.updateUserMessage(editingId, text)
+                    repository.addUserBranch(all[index], text)
                     messageWritten = true
-                    repository.deleteMessages(conversationId, all.drop(index + 1).map { it.id })
                     _state.update { it.copy(editingMessageId = null) }
                     repository.getMessages(conversationId)
                 } else {
@@ -1502,6 +1520,14 @@ class ChatViewModel(
         streamJob?.cancel()
     }
 
+    fun switchBranch(messageId: String) {
+        if (_state.value.isStreaming) return
+        val conversationId = _state.value.conversationId ?: return
+        viewModelScope.launch {
+            repository.activateBranch(conversationId, messageId)
+        }
+    }
+
     fun regenerate(assistantId: String) {
         val snapshot = _state.value
         if (snapshot.isStreaming) return
@@ -1532,8 +1558,10 @@ class ChatViewModel(
                 ?.content
                 .orEmpty()
 
-            repository.deleteMessage(assistantId)
-            val assistant = repository.addAssistantPlaceholder(conversationId)
+            val assistant = repository.addAssistantPlaceholder(
+                conversationId = conversationId,
+                parentId = allMessages[index].parentId,
+            )
 
             _state.update {
                 it.copy(

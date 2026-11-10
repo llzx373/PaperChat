@@ -231,8 +231,9 @@ fun ChatScreen(
                         query = state.conversationQuery,
                         onQueryChange = viewModel::setConversationQuery,
                         onSelect = { id ->
+                            val branchMessageId = state.conversationSearchTargets[id]
                             viewModel.setConversationQuery("")
-                            viewModel.selectConversation(id)
+                            viewModel.selectConversation(id, branchMessageId)
                             page = PaperPage.Chat
                         },
                         onNew = {
@@ -668,6 +669,9 @@ private fun ChatPage(
                             keyboard?.show()
                         },
                         onOpenAttachment = { viewerAttachment = it },
+                        branchInfo = state.branchInfos[message.id],
+                        branchSwitchEnabled = !state.isStreaming,
+                        onSwitchBranch = viewModel::switchBranch,
                         modifier = if (shouldEmerge) Modifier.paperEmerge() else Modifier,
                     )
                 }

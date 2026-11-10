@@ -20,6 +20,7 @@ data class ConversationEntity(
     val expertId: String? = null,
     @ColumnInfo(defaultValue = "0") val pinned: Boolean = false,
     val preview: String? = null,
+    val activeLeafMessageId: String? = null,
 )
 
 object SearchMode {
@@ -44,7 +45,7 @@ object SearchMode {
             onDelete = ForeignKey.CASCADE,
         ),
     ],
-    indices = [Index("conversationId")],
+    indices = [Index("conversationId"), Index("parentId")],
 )
 data class MessageEntity(
     @PrimaryKey val id: String,
@@ -55,6 +56,7 @@ data class MessageEntity(
     val status: String = "completed",
     val createdAt: Long,
     val error: String? = null,
+    val parentId: String? = null,
 )
 
 object MessageRole {
@@ -68,3 +70,15 @@ object MessageStatus {
     const val STOPPED = "stopped"
     const val FAILED = "failed"
 }
+
+data class MessageBranchInfo(
+    val index: Int,
+    val count: Int,
+    val previousId: String?,
+    val nextId: String?,
+)
+
+data class ConversationBranchTarget(
+    val conversationId: String,
+    val messageId: String,
+)

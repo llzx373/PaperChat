@@ -44,6 +44,7 @@
 | D-21 | 先完成功能补全与测试补全，在稳定基础上再继续后续里程碑。 |
 | D-22 | **专家 = 独立系统提示词 + 可选规则**。专家按会话选择并支持全局默认；规则既影响提示词追加，也决定对话页搜索 / 附件入口是否可见；未选择专家时保持旧提示词不变。内置专家只读，可复制为自定义。 |
 | D-23 | 本地备份使用版本化 `.paperchat` ZIP，包含用户内容与非敏感设置，不包含任何 API Key；通过 SAF 导出 / 导入，支持预览、合并和替换恢复，不做定时备份、外部平台导入或跨设备同步。 |
+| D-24 | 会话使用消息树保存分支。编辑用户消息和重写助手回答创建同级节点，不删除原消息；通过 `parentId` 与活动叶确定当前路径，请求、预览和 Markdown 导出只使用活动分支，备份保存全部节点。 |
 
 ---
 
@@ -117,6 +118,7 @@ v1.0 明确不做：
 | --- | --- | --- | --- |
 | 对话 | 流式对话、停止、重新生成、复制 | P0 | `[x]` |
 | 对话 | 多轮上下文 | P0 | `[x]` 基础实现 |
+| 对话 | 非破坏性消息分支、同级切换与活动路径 | P0 | `[x]` |
 | 对话 | 上下文预算与裁剪提示 | P0 | `[x]` |
 | 对话 | 消息错误态与重试 / 继续生成 | P0 | `[x]` |
 | 对话 | 引用到输入框、编辑重发 | P1 | `[x]` |
@@ -195,6 +197,15 @@ v1.0 明确不做：
 - 引用（把消息作为引用片段加入输入框）`[x]`
 - 编辑并重新发送（仅用户消息）`[x]`
 - 长按消息触发浮动工具条与触感反馈 `[x]`（用户消息长按；助手消息使用底部操作条）
+
+#### FR-CHAT-08 非破坏性消息分支 `[x]`
+
+- `messages.parentId` 表示父消息，`conversations.activeLeafMessageId` 表示当前活动叶；活动路径由叶向父回溯，空会话的活动叶为空。
+- 普通发送追加到当前活动叶；重写以原助手父节点创建同级助手；编辑以原用户父节点创建同级用户并复制附件引用，不修改或删除旧分支。
+- 同级分支显示「当前 / 总数」与前后按钮；切换时选择目标分支最近后代，流式期间禁止切换。
+- 请求历史、上下文预算、会话预览、引用和附件展示只使用活动路径；继续生成不创建新节点。
+- 全文搜索覆盖全部节点，打开搜索结果时激活命中消息所在分支；Markdown 默认导出活动路径。
+- `.paperchat` 备份保存全部节点及活动叶；旧版线性备份恢复时按原顺序补齐父子链。
 
 #### FR-CHAT-04 自动滚动 `[~]`
 
@@ -871,7 +882,7 @@ InkPageTransition(
 
 ### 5.3 数据模型
 
-#### 当前 Room 表（version 7）
+#### 当前 Room 表（version 8）
 
 ```sql
 conversations(
@@ -884,7 +895,8 @@ conversations(
   modelId TEXT,
   expertId TEXT,
   pinned INTEGER NOT NULL DEFAULT 0,
-  preview TEXT
+  preview TEXT,
+  activeLeafMessageId TEXT
 )
 
 experts(
@@ -907,7 +919,8 @@ messages(
   reasoning TEXT NOT NULL DEFAULT '',
   status TEXT NOT NULL,
   createdAt INTEGER NOT NULL,
-  error TEXT
+  error TEXT,
+  parentId TEXT
 )
 
 citations(
@@ -988,6 +1001,7 @@ attachments(
 - `MIGRATION_4_5`：新建 attachments，messageId 外键级联删除。
 - `MIGRATION_5_6`：providers 增加 `allowCleartext` / `allowInsecureTls`，默认 `0`。
 - `MIGRATION_6_7`：新建 experts，conversations 增加 `expertId`。
+- `MIGRATION_7_8`：messages 增加 `parentId`，conversations 增加 `activeLeafMessageId`；按原消息顺序建立线性父子链并设置活动叶。
 
 #### 规划中的表与字段
 
@@ -1322,12 +1336,13 @@ OkHttpClient.Builder()
 | `DeepSeekSearchClientTest` | 搜索 / Fetch 请求与响应、排序、HTTPS 限制、错误映射 |
 | `BochaSearchClientTest` | 搜索请求、`datePublished`、HTTPS 限制、未配置 Key |
 | `SearchServiceTest` | 超时、单条失败、全部失败、Fetch 跳过 |
-| `ChatViewModelTest` | 清空竞态、会话切换、继续生成、流式持久化、离线输入、模型参数、超限重试（仪器测试） |
+| `ChatViewModelTest` | 清空竞态、会话切换、继续生成不建分支、活动分支请求隔离、编辑与重写保留旧消息、流式持久化、离线输入、模型参数、超限重试（仪器测试） |
+| `ConversationBranchTest` | 同级分支、深层后代切换、附件引用、失败 / 停止节点、活动路径导出（仪器测试） |
 | `ProviderRepositoryTest` | 名称校验、不可用模型、锁定协议、密钥存取（仪器测试） |
 | `ChatDaoTest` | DAO、字面量搜索、同时间戳顺序、级联删除、附件排序（仪器测试） |
-| `DatabaseMigrationTest` | 迁移 1→6（仪器测试） |
+| `DatabaseMigrationTest` | 迁移 1→7、线性消息转消息树（仪器测试） |
 | `PaperComposerTest` | 发送、停止、离线禁用、工具能力、附件菜单、搜索开关（Compose UI） |
-| `MessageItemTest` | 来源、AI 标识、文档附件打开（Compose UI） |
+| `MessageItemTest` | 来源、AI 标识、文档附件、分支序号与禁用状态（Compose UI） |
 | `MarkdownViewTest` | 任务列表、表格、裸链接、内联 HTML、行内图片、流式后台解析、代码复制（Compose UI） |
 | `SearchProvidersPageTest` | 提供商开关、保存回退（Compose UI） |
 | `AddProviderPageTest` | 新增供应商表单（Compose UI） |
@@ -1637,8 +1652,8 @@ docs/RELEASE.md
 - `[x]` Markdown 块解析与流式尾块（`MarkdownParserTest`）
 - `[x]` Room DAO、级联删除、默认模型回退（`ChatDaoTest` / `ModelFallbackTest`）
 - `[x]` 备份 ZIP 往返、恶意路径、重复条目、未知版本、附件校验与无密钥导出（`BackupCodecTest`）
-- `[x]` 合并 / 重复 / 替换恢复、附件与密钥处理、失败回滚及恢复对话框（`BackupServiceTest` / `BackupRestoreDialogTest`）
-- `[x]` 数据库迁移 1→2、2→3、3→4、4→5（`DatabaseMigrationTest`）
+- `[x]` 合并 / 重复 / 替换恢复、附件与密钥处理、全部分支及活动叶、失败回滚及恢复对话框（`BackupServiceTest` / `BackupRestoreDialogTest`）
+- `[x]` 数据库迁移 1→7，旧线性消息自动补齐父子链（`DatabaseMigrationTest`）
 - `[~]` Compose UI：发送、停止、搜索开关、来源、供应商表单、搜索提供商开关已覆盖；危险开关随 7.4 暂缓
 
 ### 7.8 Release 工程

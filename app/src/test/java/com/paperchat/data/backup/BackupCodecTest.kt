@@ -135,6 +135,27 @@ class BackupCodecTest {
         }
     }
 
+    @Test
+    fun legacyLinearBackupBuildsParentChainAndRejectsCycles() {
+        val legacy = sampleData().copy(
+            conversations = sampleData().conversations.map { it.copy(activeLeafMessageId = null) },
+            messages = sampleData().messages.map { it.copy(parentId = null) },
+        )
+
+        val normalized = legacy.withLinearBranchFallback()
+
+        assertThat(normalized.messages[0].parentId).isNull()
+        assertThat(normalized.messages[1].parentId).isEqualTo("u1")
+        assertThat(normalized.conversations.single().activeLeafMessageId).isEqualTo("m1")
+
+        val cyclic = normalized.copy(
+            messages = normalized.messages.map { it.copy(parentId = "m1") },
+        )
+        assertThrows(BackupException::class.java) {
+            BackupCodec.write(ByteArrayOutputStream(), cyclic, emptyMap(), "1", 8, 1)
+        }
+    }
+
     private fun validArchive(): ByteArray {
         val directory = Files.createTempDirectory("paperchat-backup-valid").toFile()
         val attachment = File(directory, "document.txt").apply { writeText("attachment") }
@@ -180,11 +201,12 @@ class BackupCodecTest {
                     providerId = provider.id,
                     modelId = model.id,
                     expertId = expert.id,
+                    activeLeafMessageId = "m1",
                 ),
             ),
             messages = listOf(
                 MessageEntity("u1", "c1", MessageRole.USER, "Question", createdAt = 1),
-                MessageEntity("m1", "c1", MessageRole.ASSISTANT, "Answer", createdAt = 2),
+                MessageEntity("m1", "c1", MessageRole.ASSISTANT, "Answer", createdAt = 2, parentId = "u1"),
             ),
             citations = listOf(
                 CitationEntity("cit1", "m1", 1, "Source", "https://example.com", null, null, "deepseek"),

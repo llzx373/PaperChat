@@ -14,7 +14,7 @@ import com.paperchat.data.backup.BackupDao
         AttachmentEntity::class,
         ExpertEntity::class,
     ],
-    version = 7,
+    version = 8,
     exportSchema = true,
 )
 abstract class PaperChatDatabase : RoomDatabase() {

@@ -198,8 +198,10 @@ class ChatViewModelTest {
         }
 
         val continued = viewModel.state.value.messages.last()
+        assertThat(continued.id).isEqualTo(assistant.id)
         assertThat(continued.content).isEqualTo("partial continued")
         assertThat(continued.reasoning).isEqualTo("before")
+        assertThat(repository.getAllMessages(viewModel.state.value.conversationId!!)).hasSize(2)
     }
 
     @Test
@@ -367,6 +369,60 @@ class ChatViewModelTest {
         assertThat(repository.getConversation(newId)?.expertId).isEqualTo(expertId)
     }
 
+    @Test
+    fun regenerateKeepsSiblingsAndNextRequestUsesOnlyActiveBranch() = runBlocking {
+        val conversationId = viewModel.state.value.conversationId!!
+        fakeClient.respond("first answer")
+        viewModel.updateInput("question")
+        viewModel.send()
+        awaitState { it.messages.lastOrNull()?.content == "first answer" && !it.isStreaming }
+        val first = viewModel.state.value.messages.last()
+
+        fakeClient.respond("second answer")
+        viewModel.regenerate(first.id)
+        awaitState { it.messages.lastOrNull()?.content == "second answer" && !it.isStreaming }
+        val second = viewModel.state.value.messages.last()
+        assertThat(second.id).isNotEqualTo(first.id)
+
+        viewModel.switchBranch(first.id)
+        awaitState { it.messages.lastOrNull()?.id == first.id }
+        fakeClient.respond("follow up answer")
+        viewModel.updateInput("follow up")
+        viewModel.send()
+        awaitState { it.messages.lastOrNull()?.content == "follow up answer" && !it.isStreaming }
+
+        val request = fakeClient.requests.last()
+        assertThat(request.messageContents).contains("first answer")
+        assertThat(request.messageContents).contains("follow up")
+        assertThat(request.messageContents).doesNotContain("second answer")
+        assertThat(repository.getAllMessages(conversationId).map { it.id })
+            .containsAtLeast(first.id, second.id)
+        Unit
+    }
+
+    @Test
+    fun editingUserCreatesNewBranchWithoutDeletingOriginalQuestionOrAnswer() = runBlocking {
+        val conversationId = viewModel.state.value.conversationId!!
+        fakeClient.respond("original answer")
+        viewModel.updateInput("original question")
+        viewModel.send()
+        awaitState { it.messages.lastOrNull()?.content == "original answer" && !it.isStreaming }
+        val originalUser = viewModel.state.value.messages.first()
+
+        fakeClient.respond("edited answer")
+        viewModel.startEdit(originalUser.id)
+        viewModel.updateInput("edited question")
+        viewModel.send()
+        awaitState { it.messages.lastOrNull()?.content == "edited answer" && !it.isStreaming }
+
+        assertThat(viewModel.state.value.messages.map { it.content })
+            .containsExactly("edited question", "edited answer")
+            .inOrder()
+        assertThat(repository.getAllMessages(conversationId).map { it.content })
+            .containsAtLeast("original question", "original answer", "edited question", "edited answer")
+        assertThat(viewModel.state.value.branchInfos.values.single().count).isEqualTo(2)
+    }
+
     private suspend fun awaitState(
         timeoutMs: Long = 5_000,
         predicate: (ChatUiState) -> Boolean,
@@ -401,6 +457,14 @@ class ChatViewModelTest {
                 maxOutputTokens = maxOutputTokens,
                 streaming = streaming,
                 messageCount = messages.size,
+                messageContents = messages.map { message ->
+                    when (message) {
+                        is ChatApiMessage.Text -> message.content
+                        is ChatApiMessage.User -> message.text
+                        is ChatApiMessage.Assistant -> message.content.orEmpty()
+                        is ChatApiMessage.Tool -> message.content
+                    }
+                },
                 systemPrompt = (messages.firstOrNull() as? ChatApiMessage.Text)?.content.orEmpty(),
                 tools = tools.map { it.name },
             )
@@ -412,6 +476,7 @@ class ChatViewModelTest {
         val maxOutputTokens: Int,
         val streaming: Boolean,
         val messageCount: Int,
+        val messageContents: List<String>,
         val systemPrompt: String,
         val tools: List<String>,
     )

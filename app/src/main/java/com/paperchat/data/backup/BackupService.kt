@@ -84,7 +84,7 @@ class BackupService(
             data = data,
             files = files,
             appVersion = appVersion,
-            databaseVersion = 7,
+            databaseVersion = 8,
             exportedAt = System.currentTimeMillis(),
         )
     }
@@ -143,10 +143,11 @@ class BackupService(
         }
 
     private suspend fun prepareRestore(
-        data: BackupData,
+        input: BackupData,
         staging: File,
         mode: BackupRestoreMode,
     ): RestorePlan {
+        val data = input.withLinearBranchFallback()
         val replace = mode == BackupRestoreMode.REPLACE
         val existingProviders = if (replace) emptyList() else dao.getProviders()
         val existingModels = if (replace) emptyList() else dao.getModels()
@@ -227,12 +228,14 @@ class BackupService(
                 providerId = imported.providerId?.let(providerIds::get),
                 modelId = imported.modelId?.let(modelIds::get),
                 expertId = imported.expertId?.let(expertIds::get),
+                activeLeafMessageId = imported.activeLeafMessageId?.let(messageIds::get),
             )
         }
         val messages = data.messages.map { imported ->
             imported.copy(
                 id = messageIds.getValue(imported.id),
                 conversationId = conversationIds.getValue(imported.conversationId),
+                parentId = imported.parentId?.let(messageIds::get),
             )
         }
         val citations = data.citations.map { imported ->

@@ -182,6 +182,38 @@ object DatabaseMigrations {
         }
     }
 
+    val MIGRATION_7_8 = object : Migration(7, 8) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE messages ADD COLUMN parentId TEXT")
+            db.execSQL("ALTER TABLE conversations ADD COLUMN activeLeafMessageId TEXT")
+            db.execSQL("CREATE INDEX IF NOT EXISTS `index_messages_parentId` ON `messages` (`parentId`)")
+            db.execSQL(
+                """
+                UPDATE messages SET parentId = (
+                    SELECT previous.id FROM messages AS previous
+                    WHERE previous.conversationId = messages.conversationId
+                        AND (
+                            previous.createdAt < messages.createdAt
+                            OR (previous.createdAt = messages.createdAt AND previous.rowid < messages.rowid)
+                        )
+                    ORDER BY previous.createdAt DESC, previous.rowid DESC
+                    LIMIT 1
+                )
+                """.trimIndent(),
+            )
+            db.execSQL(
+                """
+                UPDATE conversations SET activeLeafMessageId = (
+                    SELECT latest.id FROM messages AS latest
+                    WHERE latest.conversationId = conversations.id
+                    ORDER BY latest.createdAt DESC, latest.rowid DESC
+                    LIMIT 1
+                )
+                """.trimIndent(),
+            )
+        }
+    }
+
     val ALL = arrayOf(
         MIGRATION_1_2,
         MIGRATION_2_3,
@@ -189,5 +221,6 @@ object DatabaseMigrations {
         MIGRATION_4_5,
         MIGRATION_5_6,
         MIGRATION_6_7,
+        MIGRATION_7_8,
     )
 }
