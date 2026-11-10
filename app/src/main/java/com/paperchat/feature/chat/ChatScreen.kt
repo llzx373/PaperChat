@@ -294,6 +294,7 @@ fun ChatScreen(
                         initial = state.settings,
                         activeProvider = state.activeProvider,
                         activeModel = state.activeModel,
+                        enabledModels = state.enabledModels,
                         storageUsage = state.storageUsage,
                         settingsNotice = state.settingsNotice,
                         defaultExpertName = state.experts
@@ -568,8 +569,13 @@ private fun ChatPage(
     val colors = PaperTheme.colors
     val messages = state.messages
     val hasOmitted = state.omittedMessages > 0 && messages.isNotEmpty()
-    val headerCount = (if (messages.isEmpty()) 1 else 0) + (if (hasOmitted) 1 else 0)
+    val hasCompactControls = messages.size >= 2
+    val headerCount = (if (messages.isEmpty()) 1 else 0) +
+        (if (hasOmitted) 1 else 0) + (if (hasCompactControls) 1 else 0)
     val composerIndex = headerCount + messages.size
+    val activeCapsules = state.contextCapsules.filter { capsule ->
+        messages.any { message -> message.id == capsule.anchorMessageId }
+    }.associateBy { it.anchorMessageId }
     var composerFocused by remember { mutableStateOf(false) }
     var unreadCount by remember { mutableStateOf(0) }
     var lastMessageCount by remember { mutableStateOf(messages.size) }
@@ -721,6 +727,18 @@ private fun ChatPage(
                     }
                 }
 
+                if (hasCompactControls) {
+                    item(key = "context-compact") {
+                        ContextCompactBar(
+                            busy = state.isCompacting || state.isStreaming,
+                            compactedMessages = state.compactedMessages,
+                            notice = state.compactNotice,
+                            onCompact = viewModel::compactNow,
+                            onClearNotice = viewModel::clearCompactNotice,
+                        )
+                    }
+                }
+
                 items(
                     items = messages,
                     key = { message -> message.id },
@@ -757,6 +775,14 @@ private fun ChatPage(
                         onSwitchBranch = viewModel::switchBranch,
                         modifier = if (shouldEmerge) Modifier.paperEmerge() else Modifier,
                     )
+                    activeCapsules[message.id]?.let { capsule ->
+                        ContextCapsuleView(
+                            capsule = capsule,
+                            busy = state.isCompacting || state.isStreaming,
+                            onRecompact = { viewModel.recompactCapsule(capsule.id) },
+                            onDelete = { viewModel.deleteContextCapsule(capsule.id) },
+                        )
+                    }
                 }
 
                 item(key = "composer") {

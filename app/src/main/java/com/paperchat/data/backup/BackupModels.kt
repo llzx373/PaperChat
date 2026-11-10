@@ -2,6 +2,7 @@ package com.paperchat.data.backup
 
 import com.paperchat.data.AttachmentEntity
 import com.paperchat.data.CitationEntity
+import com.paperchat.data.ContextCapsuleEntity
 import com.paperchat.data.ConversationEntity
 import com.paperchat.data.ExpertEntity
 import com.paperchat.data.MessageEntity
@@ -38,6 +39,11 @@ data class BackupSettings(
     val autoTitleEnabled: Boolean = true,
     val keepKeyboardEnabled: Boolean = true,
     val streamingEnabled: Boolean = true,
+    val autoCompactEnabled: Boolean = true,
+    val compactRecentMessages: Int = 8,
+    val compactPrompt: String = SettingsStore.DEFAULT_COMPACT_PROMPT,
+    val compactProviderId: String = "",
+    val compactModelId: String = "",
     val onboardingDone: Boolean = true,
     val expertDefaultId: String = "",
 )
@@ -69,6 +75,7 @@ data class BackupData(
     val providers: List<ProviderEntity> = emptyList(),
     val models: List<ModelEntity> = emptyList(),
     val experts: List<ExpertEntity> = emptyList(),
+    val contextCapsules: List<ContextCapsuleEntity> = emptyList(),
     val settings: BackupSettings = BackupSettings(),
 )
 

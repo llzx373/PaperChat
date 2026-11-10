@@ -6,6 +6,7 @@ import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import com.paperchat.data.AttachmentEntity
 import com.paperchat.data.CitationEntity
+import com.paperchat.data.ContextCapsuleEntity
 import com.paperchat.data.ConversationEntity
 import com.paperchat.data.ExpertEntity
 import com.paperchat.data.MessageEntity
@@ -55,6 +56,12 @@ interface BackupDao {
 
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertExperts(items: List<ExpertEntity>)
+
+    @Query("SELECT * FROM context_capsules")
+    suspend fun getContextCapsules(): List<ContextCapsuleEntity>
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertContextCapsules(items: List<ContextCapsuleEntity>)
 
     @Query("DELETE FROM conversations")
     suspend fun deleteAllConversations()

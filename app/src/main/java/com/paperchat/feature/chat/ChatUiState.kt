@@ -1,6 +1,7 @@
 package com.paperchat.feature.chat
 
 import com.paperchat.data.CitationEntity
+import com.paperchat.data.ContextCapsuleEntity
 import com.paperchat.data.ConversationEntity
 import com.paperchat.data.EnabledModel
 import com.paperchat.data.ExpertEntity
@@ -45,6 +46,11 @@ data class ChatSettings(
     val autoTitleEnabled: Boolean = true,
     val keepKeyboardEnabled: Boolean = true,
     val streamingEnabled: Boolean = true,
+    val autoCompactEnabled: Boolean = true,
+    val compactRecentMessages: Int = 8,
+    val compactPrompt: String = SettingsStore.DEFAULT_COMPACT_PROMPT,
+    val compactProviderId: String = "",
+    val compactModelId: String = "",
     val defaultExpertId: String = "",
 ) {
     val searchKind: SearchKind
@@ -96,6 +102,7 @@ data class ChatUiState(
     val conversationSearchResults: List<ConversationEntity> = emptyList(),
     val conversationSearchTargets: Map<String, String> = emptyMap(),
     val messages: List<MessageEntity> = emptyList(),
+    val contextCapsules: List<ContextCapsuleEntity> = emptyList(),
     val branchInfos: Map<String, MessageBranchInfo> = emptyMap(),
     val attachments: Map<String, List<AttachmentEntity>> = emptyMap(),
     val draftAttachments: List<DraftAttachment> = emptyList(),
@@ -116,6 +123,9 @@ data class ChatUiState(
     val streamingMessageId: String? = null,
     val streamingContent: String = "",
     val omittedMessages: Int = 0,
+    val compactedMessages: Int = 0,
+    val isCompacting: Boolean = false,
+    val compactNotice: String? = null,
     val searchMode: String = SearchMode.AUTO,
     val settings: ChatSettings = ChatSettings(),
     val searchTest: SearchTestState = SearchTestState.Idle,

@@ -45,6 +45,7 @@
 | D-22 | **专家 = 独立系统提示词 + 可选规则**。专家按会话选择并支持全局默认；规则既影响提示词追加，也决定对话页搜索 / 附件入口是否可见；未选择专家时保持旧提示词不变。内置专家只读，可复制为自定义。 |
 | D-23 | 本地备份使用版本化 `.paperchat` ZIP，包含用户内容与非敏感设置，不包含任何 API Key；通过 SAF 导出 / 导入，支持预览、合并和替换恢复，不做定时备份、外部平台导入或跨设备同步。 |
 | D-24 | 会话使用消息树保存分支。编辑用户消息和重写助手回答创建同级节点，不删除原消息；通过 `parentId` 与活动叶确定当前路径，请求、预览和 Markdown 导出只使用活动分支，备份保存全部节点。 |
+| D-25 | 长对话使用非破坏性 Context Compact。摘要保存为锚定当前活动路径的胶囊，保留原始消息与最近原文；压缩请求不启用工具、不写普通消息，分支间不得混用摘要，失败回退普通裁剪。 |
 
 ---
 
@@ -120,6 +121,7 @@ v1.0 明确不做：
 | 对话 | 多轮上下文 | P0 | `[x]` 基础实现 |
 | 对话 | 非破坏性消息分支、同级切换与活动路径 | P0 | `[x]` |
 | 对话 | 上下文预算与裁剪提示 | P0 | `[x]` |
+| 对话 | 自动 / 手动 Context Compact 与摘要胶囊 | P0 | `[x]` |
 | 对话 | 消息错误态与重试 / 继续生成 | P0 | `[x]` |
 | 对话 | 引用到输入框、编辑重发 | P1 | `[x]` |
 | 渲染 | 基础 Markdown（标题/列表/引用/代码/链接/图片） | P0 | `[x]` |
@@ -189,6 +191,16 @@ v1.0 明确不做：
 - `[x]` 从最新消息向前保留；system prompt 与工具定义始终保留；最少保留最近 2 轮（4 条）。
 - `[x]` 被裁剪时在消息流顶部显示「已省略较早的 N 条消息」。
 - `[x]` 上下文超限时自动裁剪并重试一次；仍失败时提示新建会话或缩短问题。
+
+#### FR-CHAT-09 Context Compact `[x]`
+
+- 发送前估算超预算且自动压缩开启时，先调用当前或专用模型生成摘要；也可在消息流顶部手动压缩。
+- 摘要胶囊记录会话、起止消息、摘要、源消息数、模型、提示词版本与时间；原始消息及后续分支不删除。
+- 压缩候选不以用户消息结尾；小历史无法按最近条数截取时回退完整问答前缀，最近保留条数可在 0–20 间配置，默认 8。
+- 请求仅采用当前活动路径锚点最深的有效胶囊；摘要与最近原文逐字发送，摘要自身 token 纳入预算。
+- 压缩请求不声明搜索工具，不写普通 user / assistant 消息；失败或停止时不写胶囊，并回退普通裁剪与超限重试。
+- 消息流在锚点显示胶囊，可展开、重压缩和删除；重压缩先保存新摘要再删除旧摘要，删除摘要不影响原文。
+- 备份保存全部胶囊及 ID 映射；无胶囊的旧备份按未压缩历史恢复。
 
 #### FR-CHAT-03 消息操作 `[x]`
 
@@ -506,7 +518,7 @@ v1.0 只内置两家，不允许新增或删除：
 | AI 服务 | 服务商与模型入口、当前供应商 / 模型显示 | `[x]` |
 | 搜索服务 | 独立面板、提供商标记、启用 / 禁用、端点 / Key、条目数、超时、默认开关、正文抓取、freshness、测试搜索 | `[x]` |
 | 外观 | 纸张背景（晨纸 / 米纸 / 冷纸 / 横线纸 / 方格纸 / 点阵纸 / 牛皮纸 / 羊皮纸 / 柠檬便签 / 薄荷便签）、深色模式（跟随系统 / 浅色 / 深色）、字号 | `[x]` |
-| 对话 | 上下文预算、自动生成标题、发送后保持键盘、流式渲染开关 | `[x]` |
+| 对话 | 上下文预算、自动 Compact、最近原文条数、压缩模型与提示词、自动生成标题、发送后保持键盘、流式渲染开关 | `[x]` |
 | 数据 | 本地备份与恢复、存储占用、清理缓存、删除全部会话 | `[x]` |
 | 关于 | 版本、隐私政策、开源许可、反馈 | `[x]` |
 
@@ -515,7 +527,7 @@ v1.0 只内置两家，不允许新增或删除：
 #### FR-BACKUP-01 本地备份与恢复 `[x]`
 
 - 通过 SAF 导出版本化 `.paperchat` ZIP，包含 `manifest.json`、`data.json` 与附件条目；清单记录应用 / 数据库 / 格式版本、数量、附件大小和 SHA-256。
-- 数据包含会话、消息、引用、附件、供应商、模型、专家及非敏感设置；不保存原设备绝对路径，不包含 API Key、搜索 Key 或 Keystore 密文。
+- 数据包含会话、消息、引用、附件、供应商、模型、专家、上下文摘要胶囊及非敏感设置；不保存原设备绝对路径，不包含 API Key、搜索 Key 或 Keystore 密文。
 - 导入先校验格式版本、JSON 结构、实体引用、ZIP 路径、重复条目、附件数量与校验值，异常文件不得修改现有数据。
 - 合并恢复为会话、消息和附件生成新 ID，并复用已有供应商、模型与专家；重复合并不重复创建配置。
 - 替换恢复需二次确认，使用暂存附件与 Room 事务；数据库成功后才清理旧附件与旧密钥，失败时清理新文件并保留原数据。
@@ -885,7 +897,7 @@ InkPageTransition(
 
 ### 5.3 数据模型
 
-#### 当前 Room 表（version 8）
+#### 当前 Room 表（version 9）
 
 ```sql
 conversations(
@@ -924,6 +936,19 @@ messages(
   createdAt INTEGER NOT NULL,
   error TEXT,
   parentId TEXT
+)
+
+context_capsules(
+  id TEXT PRIMARY KEY,
+  conversationId TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+  startMessageId TEXT NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+  anchorMessageId TEXT NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+  summary TEXT NOT NULL,
+  sourceMessageCount INTEGER NOT NULL,
+  providerId TEXT,
+  modelId TEXT,
+  promptVersion INTEGER NOT NULL DEFAULT 1,
+  createdAt INTEGER NOT NULL
 )
 
 citations(
@@ -1005,6 +1030,7 @@ attachments(
 - `MIGRATION_5_6`：providers 增加 `allowCleartext` / `allowInsecureTls`，默认 `0`。
 - `MIGRATION_6_7`：新建 experts，conversations 增加 `expertId`。
 - `MIGRATION_7_8`：messages 增加 `parentId`，conversations 增加 `activeLeafMessageId`；按原消息顺序建立线性父子链并设置活动叶。
+- `MIGRATION_8_9`：新建 `context_capsules`，保存摘要、起止消息、源消息数、模型和提示词版本。
 
 #### 规划中的表与字段
 
@@ -1325,6 +1351,7 @@ OkHttpClient.Builder()
 | `ModelFallbackTest` | 禁用默认模型后的回退选择 |
 | `CitationParserTest` | 引用 `[n]` 解析、越界 / 重复 / 非数字边界 |
 | `ContextBudgetTest` | Token 估算、128k 预算、历史裁剪、最少保留、搜索两态与历史 `FORCE` 兼容 |
+| `ContextComposerTest` | 摘要预算、最近原文条数、问答边界、小历史回退、分支胶囊选择、附件压缩输入 |
 | `ConversationMarkdownTest` | 会话 Markdown 导出、来源列表、空占位跳过、文件名清洗 |
 | `AttachmentBudgetTest` | 图片固定 token、文档文本 token 估算 |
 | `MarkdownParserTest` | 标题、列表、任务列表、引用、代码块、表格与对齐、图片、删除线、自动链接、内联 HTML、URL 白名单、引用上标、流式尾块 |
@@ -1339,11 +1366,12 @@ OkHttpClient.Builder()
 | `DeepSeekSearchClientTest` | 搜索 / Fetch 请求与响应、排序、HTTPS 限制、错误映射 |
 | `BochaSearchClientTest` | 搜索请求、`datePublished`、HTTPS 限制、未配置 Key |
 | `SearchServiceTest` | 超时、单条失败、全部失败、Fetch 跳过 |
-| `ChatViewModelTest` | 清空竞态、会话切换、继续生成不建分支、活动分支请求隔离、编辑与重写保留旧消息、流式持久化、离线输入、模型参数、超限重试（仪器测试） |
+| `ChatViewModelTest` | 清空竞态、会话切换、继续生成不建分支、活动分支请求隔离、编辑与重写保留旧消息、自动 / 手动 Compact、失败回退、分支摘要隔离、流式持久化、离线输入、模型参数、超限重试（仪器测试） |
 | `ConversationBranchTest` | 同级分支、深层后代切换、附件引用、失败 / 停止节点、活动路径导出（仪器测试） |
+| `ContextCapsuleViewTest` | 手动 Compact、胶囊展开、重压缩与确认删除（Compose UI） |
 | `ProviderRepositoryTest` | 名称校验、不可用模型、锁定协议、密钥存取（仪器测试） |
 | `ChatDaoTest` | DAO、字面量搜索、同时间戳顺序、级联删除、附件排序（仪器测试） |
-| `DatabaseMigrationTest` | 迁移 1→7、线性消息转消息树（仪器测试） |
+| `DatabaseMigrationTest` | 迁移 1→8、线性消息转消息树、摘要表创建（仪器测试） |
 | `PaperComposerTest` | 发送、停止、离线禁用、工具能力、附件菜单、搜索开关（Compose UI） |
 | `MessageItemTest` | 来源、AI 标识、文档附件、分支序号与禁用状态（Compose UI） |
 | `MarkdownViewTest` | 任务列表、表格、裸链接、内联 HTML、行内图片、流式后台解析、代码复制（Compose UI） |
@@ -1393,12 +1421,16 @@ app/src/main/java/com/paperchat/
 │   │   ├── AttachmentProcessor.kt
 │   │   ├── AttachmentStore.kt
 │   │   └── DraftAttachment.kt
+│   ├── ContextCapsuleEntity.kt
+│   ├── ContextCapsuleDao.kt
 │   ├── backup/
 │   │   ├── BackupModels.kt
 │   │   ├── BackupCodec.kt
 │   │   ├── BackupDao.kt
 │   │   └── BackupService.kt
-│   ├── context/ContextBudget.kt
+│   ├── context/
+│   │   ├── ContextBudget.kt
+│   │   └── ContextComposer.kt
 │   ├── model/
 │   │   ├── ModelDefaults.kt
 │   │   └── ModelFallback.kt
@@ -1415,6 +1447,7 @@ app/src/main/java/com/paperchat/
 │   │   ├── ChatScreen.kt
 │   │   ├── ChatUiState.kt
 │   │   ├── ChatViewModel.kt
+│   │   ├── ContextCapsuleView.kt
 │   │   ├── ConversationsPage.kt
 │   │   ├── MessageItem.kt
 │   │   ├── PaperComposer.kt
@@ -1626,7 +1659,7 @@ docs/RELEASE.md
 ### 7.6 P1 · 设置、引导与无障碍
 
 - `[x]` 外观：10 种纸张背景 / 深色跟随 / 字号
-- `[x]` 对话：上下文预算 / 自动标题 / 保持键盘 / 流式开关
+- `[x]` 对话：上下文预算 / 自动 Compact / 最近原文条数 / 压缩模型与提示词 / 自动标题 / 保持键盘 / 流式开关
 - `[x]` 数据：本地备份与恢复 / 存储占用 / 清理缓存 / 删除全部会话
 - `[x]` 关于：版本 / 隐私政策 / 开源许可 / 反馈
 - `[x]` 首次启动说明：AI 可能出错、数据仅存本地、搜索发给第三方
@@ -1655,8 +1688,8 @@ docs/RELEASE.md
 - `[x]` Markdown 块解析与流式尾块（`MarkdownParserTest`）
 - `[x]` Room DAO、级联删除、默认模型回退（`ChatDaoTest` / `ModelFallbackTest`）
 - `[x]` 备份 ZIP 往返、恶意路径、重复条目、未知版本、附件校验与无密钥导出（`BackupCodecTest`）
-- `[x]` 合并 / 重复 / 替换恢复、附件与密钥处理、全部分支及活动叶、失败回滚及恢复对话框（`BackupServiceTest` / `BackupRestoreDialogTest`）
-- `[x]` 数据库迁移 1→7，旧线性消息自动补齐父子链（`DatabaseMigrationTest`）
+- `[x]` 合并 / 重复 / 替换恢复、附件与密钥处理、全部分支及活动叶、摘要胶囊、失败回滚及恢复对话框（`BackupServiceTest` / `BackupRestoreDialogTest`）
+- `[x]` 数据库迁移 1→8，旧线性消息自动补齐父子链并创建摘要表（`DatabaseMigrationTest`）
 - `[~]` Compose UI：发送、停止、搜索开关、来源、供应商表单、搜索提供商开关已覆盖；危险开关随 7.4 暂缓
 
 ### 7.8 Release 工程

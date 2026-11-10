@@ -76,6 +76,11 @@ class BackupServiceTest {
         seedConversation()
         settingsStore.searchCount = 9
         settingsStore.expertDefaultId = "expert1"
+        settingsStore.autoCompactEnabled = false
+        settingsStore.compactRecentMessages = 12
+        settingsStore.compactPrompt = "Custom compact prompt"
+        settingsStore.compactProviderId = "p1"
+        settingsStore.compactModelId = "m1"
         settingsStore.bochaApiKey = "search-secret"
         secretStore.put("provider_key_p1", "provider-secret")
         val archive = export()
@@ -100,6 +105,11 @@ class BackupServiceTest {
         }
         assertThat(settingsStore.searchCount).isEqualTo(9)
         assertThat(settingsStore.expertDefaultId).isEqualTo("expert1")
+        assertThat(settingsStore.autoCompactEnabled).isFalse()
+        assertThat(settingsStore.compactRecentMessages).isEqualTo(12)
+        assertThat(settingsStore.compactPrompt).isEqualTo("Custom compact prompt")
+        assertThat(settingsStore.compactProviderId).isEqualTo("p1")
+        assertThat(settingsStore.compactModelId).isEqualTo("m1")
         assertThat(secretStore.get("provider_key_p1")).isEqualTo("provider-secret")
         assertThat(settingsStore.bochaApiKey).isEqualTo("search-secret")
     }
@@ -197,6 +207,17 @@ class BackupServiceTest {
             ),
         )
         database.chatDao().updateActiveLeaf("c1", "alternative")
+        database.contextCapsuleDao().insert(
+            com.paperchat.data.ContextCapsuleEntity(
+                id = "capsule1",
+                conversationId = "c1",
+                startMessageId = "u1",
+                anchorMessageId = "alternative",
+                summary = "Summary",
+                sourceMessageCount = 2,
+                createdAt = 4,
+            ),
+        )
         val archive = export()
 
         service.restore(archive.inputStream(), BackupRestoreMode.REPLACE)
@@ -207,6 +228,7 @@ class BackupServiceTest {
             .inOrder()
         assertThat(database.chatDao().getConversation("c1")?.activeLeafMessageId)
             .isEqualTo("alternative")
+        assertThat(database.contextCapsuleDao().get("capsule1")?.summary).isEqualTo("Summary")
 
         service.restore(archive.inputStream(), BackupRestoreMode.MERGE)
 
@@ -216,6 +238,10 @@ class BackupServiceTest {
         assertThat(mergedMessages[1].parentId).isEqualTo(mergedMessages[0].id)
         assertThat(merged.activeLeafMessageId).isEqualTo(mergedMessages[1].id)
         assertThat(database.chatDao().getMessages(merged.id)).hasSize(3)
+        val mergedCapsule = database.contextCapsuleDao().getForConversation(merged.id).single()
+        assertThat(mergedCapsule.startMessageId).isEqualTo(mergedMessages[0].id)
+        assertThat(mergedCapsule.anchorMessageId).isEqualTo(mergedMessages[1].id)
+        assertThat(mergedCapsule.summary).isEqualTo("Summary")
     }
 
     private suspend fun seedConversation() {

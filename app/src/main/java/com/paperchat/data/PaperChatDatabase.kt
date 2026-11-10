@@ -13,8 +13,9 @@ import com.paperchat.data.backup.BackupDao
         ModelEntity::class,
         AttachmentEntity::class,
         ExpertEntity::class,
+        ContextCapsuleEntity::class,
     ],
-    version = 8,
+    version = 9,
     exportSchema = true,
 )
 abstract class PaperChatDatabase : RoomDatabase() {
@@ -22,4 +23,5 @@ abstract class PaperChatDatabase : RoomDatabase() {
     abstract fun providerDao(): ProviderDao
     abstract fun expertDao(): ExpertDao
     abstract fun backupDao(): BackupDao
+    abstract fun contextCapsuleDao(): ContextCapsuleDao
 }

@@ -16,25 +16,25 @@ class DatabaseMigrationTest {
     private val context = ApplicationProvider.getApplicationContext<Context>()
 
     @Test
-    fun migratesFromVersion1To8() = verifyMigration(startVersion = 1)
+    fun migratesFromVersion1To9() = verifyMigration(startVersion = 1)
 
     @Test
-    fun migratesFromVersion2To8() = verifyMigration(startVersion = 2)
+    fun migratesFromVersion2To9() = verifyMigration(startVersion = 2)
 
     @Test
-    fun migratesFromVersion3To8() = verifyMigration(startVersion = 3)
+    fun migratesFromVersion3To9() = verifyMigration(startVersion = 3)
 
     @Test
-    fun migratesFromVersion4To8() = verifyMigration(startVersion = 4)
+    fun migratesFromVersion4To9() = verifyMigration(startVersion = 4)
 
     @Test
-    fun migratesFromVersion5To8() = verifyMigration(startVersion = 5)
+    fun migratesFromVersion5To9() = verifyMigration(startVersion = 5)
 
     @Test
-    fun migratesFromVersion6To8() = verifyMigration(startVersion = 6)
+    fun migratesFromVersion6To9() = verifyMigration(startVersion = 6)
 
     @Test
-    fun migratesFromVersion7To8() = verifyMigration(startVersion = 7)
+    fun migratesFromVersion7To9() = verifyMigration(startVersion = 7)
 
     private fun verifyMigration(startVersion: Int) = runBlocking {
         val name = "migration-$startVersion.db"
@@ -118,7 +118,20 @@ class DatabaseMigrationTest {
                 ),
             )
             assertThat(expertDao.getExpert("migration-expert")?.name).isEqualTo("迁移专家")
-            assertThat(room.openHelper.writableDatabase.version).isEqualTo(8)
+            room.contextCapsuleDao().insert(
+                ContextCapsuleEntity(
+                    id = "migration-capsule",
+                    conversationId = CONVERSATION_ID,
+                    startMessageId = MESSAGE_ID,
+                    anchorMessageId = MESSAGE_ID,
+                    summary = "迁移后的摘要",
+                    sourceMessageCount = 1,
+                    createdAt = 5,
+                ),
+            )
+            assertThat(room.contextCapsuleDao().get("migration-capsule")?.summary)
+                .isEqualTo("迁移后的摘要")
+            assertThat(room.openHelper.writableDatabase.version).isEqualTo(9)
         } finally {
             room.close()
             context.deleteDatabase(name)

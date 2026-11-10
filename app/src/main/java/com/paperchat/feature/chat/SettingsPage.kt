@@ -48,6 +48,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.paperchat.BuildConfig
+import com.paperchat.data.EnabledModel
 import com.paperchat.data.backup.BackupRestoreMode
 import com.paperchat.feature.backup.BackupOperation
 import com.paperchat.feature.backup.BackupUiState
@@ -65,6 +66,7 @@ import com.paperchat.ui.component.PaperChoiceChip
 import com.paperchat.ui.component.PaperFieldLabel
 import com.paperchat.ui.component.PaperSectionTitle
 import com.paperchat.ui.component.PaperSwitch
+import com.paperchat.ui.component.PaperTextField
 import com.paperchat.ui.paper.PaperStockPreview
 import com.paperchat.ui.theme.PaperTheme
 import java.util.Locale
@@ -73,6 +75,7 @@ private enum class SettingsDialog {
     Privacy,
     Licenses,
     Feedback,
+    CompactModel,
 }
 
 @Composable
@@ -80,6 +83,7 @@ fun SettingsPage(
     initial: ChatSettings,
     activeProvider: ProviderEntity?,
     activeModel: ModelEntity?,
+    enabledModels: List<EnabledModel> = emptyList(),
     storageUsage: StorageUsage,
     settingsNotice: String?,
     defaultExpertName: String?,
@@ -380,6 +384,73 @@ fun SettingsPage(
             )
             Spacer(Modifier.height(20.dp))
             SwitchRow(
+                title = "自动压缩上下文",
+                subtitle = "超预算时先生成摘要并保留原文；失败时仍使用普通裁剪",
+                checked = draft.autoCompactEnabled,
+                onCheckedChange = { draft = draft.copy(autoCompactEnabled = it) },
+            )
+            Spacer(Modifier.height(18.dp))
+            PaperFieldLabel("压缩后保留原文")
+            Spacer(Modifier.height(7.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                StepButton(
+                    label = "−",
+                    enabled = draft.compactRecentMessages > 0,
+                    onClick = {
+                        draft = draft.copy(
+                            compactRecentMessages = (draft.compactRecentMessages - 1).coerceAtLeast(0),
+                        )
+                    },
+                )
+                Text(
+                    text = "${draft.compactRecentMessages} 条",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = colors.ink,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.width(64.dp),
+                )
+                StepButton(
+                    label = "+",
+                    enabled = draft.compactRecentMessages < 20,
+                    onClick = {
+                        draft = draft.copy(
+                            compactRecentMessages = (draft.compactRecentMessages + 1).coerceAtMost(20),
+                        )
+                    },
+                )
+                Spacer(Modifier.weight(1f))
+                Text(
+                    text = "0–20 条",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.inkTertiary,
+                )
+            }
+            Spacer(Modifier.height(18.dp))
+            NavigationRow(
+                title = "压缩模型",
+                subtitle = if (draft.compactModelId.isBlank()) {
+                    "跟随当前会话模型"
+                } else {
+                    enabledModels.firstOrNull { it.model.id == draft.compactModelId }
+                        ?.let { "${it.providerName} · ${it.model.displayName}" }
+                        ?: "专用模型不可用，恢复时将跟随当前会话"
+                },
+                onClick = { dialog = SettingsDialog.CompactModel },
+            )
+            Spacer(Modifier.height(18.dp))
+            PaperFieldLabel("压缩提示词")
+            Spacer(Modifier.height(7.dp))
+            PaperTextField(
+                value = draft.compactPrompt,
+                onValueChange = { draft = draft.copy(compactPrompt = it) },
+                singleLine = false,
+                minLines = 3,
+            )
+            Spacer(Modifier.height(20.dp))
+            SwitchRow(
                 title = "自动生成标题",
                 subtitle = "用首条用户消息生成会话标题",
                 checked = draft.autoTitleEnabled,
@@ -576,6 +647,20 @@ fun SettingsPage(
     )
 
     when (dialog) {
+        SettingsDialog.CompactModel -> CompactModelDialog(
+            models = enabledModels,
+            selectedProviderId = draft.compactProviderId,
+            selectedModelId = draft.compactModelId,
+            onSelect = { providerId, modelId ->
+                draft = draft.copy(
+                    compactProviderId = providerId,
+                    compactModelId = modelId,
+                )
+                dialog = null
+            },
+            onDismiss = { dialog = null },
+        )
+
         SettingsDialog.Privacy -> SettingsInfoDialog(
             title = "隐私说明",
             body = "会话、设置与附件只保存在这台设备上。\n\n" +
@@ -608,6 +693,48 @@ fun SettingsPage(
 
         null -> Unit
     }
+}
+
+@Composable
+private fun CompactModelDialog(
+    models: List<EnabledModel>,
+    selectedProviderId: String,
+    selectedModelId: String,
+    onSelect: (String, String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val colors = PaperTheme.colors
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = colors.paperElevated,
+        titleContentColor = colors.ink,
+        textContentColor = colors.inkSecondary,
+        title = { Text("选择压缩模型", style = MaterialTheme.typography.titleMedium) },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                PaperChoiceChip(
+                    label = "跟随当前会话模型",
+                    selected = selectedModelId.isBlank(),
+                    onClick = { onSelect("", "") },
+                )
+                models.forEach { enabled ->
+                    PaperChoiceChip(
+                        label = "${enabled.providerName} · ${enabled.model.displayName}",
+                        selected = selectedProviderId == enabled.model.providerId &&
+                            selectedModelId == enabled.model.id,
+                        onClick = { onSelect(enabled.model.providerId, enabled.model.id) },
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            PaperTextButton(
+                text = "取消",
+                onClick = onDismiss,
+                color = colors.inkTertiary,
+            )
+        },
+    )
 }
 
 @Composable

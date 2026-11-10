@@ -1,7 +1,10 @@
 package com.paperchat.feature.chat
 
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -69,5 +72,47 @@ class SettingsPageTest {
         assertEquals(PaperTone.DOT_GRID, saved?.paperTone)
         assertEquals(MotionScale.REDUCED, saved?.motionScale)
         assertEquals(PageTransitionStyle.PAGE_COVER, saved?.pageTransitionStyle)
+    }
+
+    @Test
+    fun compactSettingsCanBeDisabledAndModelSelected() {
+        var saved: ChatSettings? = null
+        compose.setContent {
+            PaperChatTheme {
+                SettingsPage(
+                    initial = ChatSettings(),
+                    activeProvider = null,
+                    activeModel = null,
+                    storageUsage = StorageUsage(),
+                    settingsNotice = null,
+                    defaultExpertName = null,
+                    onOpenProviders = {},
+                    onOpenExperts = {},
+                    onOpenSearchProviders = {},
+                    onDismiss = {},
+                    onSave = { saved = it },
+                    onRefreshStorage = {},
+                    onClearCache = {},
+                    onDeleteAllConversations = {},
+                    onClearNotice = {},
+                    backupState = com.paperchat.feature.backup.BackupUiState(),
+                    onBackup = {},
+                    onInspectBackup = {},
+                    onRestoreBackup = {},
+                    onDismissBackupPreview = {},
+                    onClearBackupNotice = {},
+                )
+            }
+        }
+
+        compose.onNodeWithContentDescription("自动压缩上下文").performScrollTo().performClick()
+        compose.onNodeWithText("压缩模型").performScrollTo().performClick()
+        compose.onAllNodesWithText("跟随当前会话模型").assertCountEquals(2)
+        compose.onNodeWithText("取消").performClick()
+        compose.onNodeWithText("保存").performClick()
+
+        assertEquals(false, saved?.autoCompactEnabled)
+        assertEquals(8, saved?.compactRecentMessages)
+        assertEquals("", saved?.compactModelId)
     }
 }

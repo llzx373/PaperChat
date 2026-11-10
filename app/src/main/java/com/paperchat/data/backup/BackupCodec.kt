@@ -185,6 +185,7 @@ internal object BackupCodec {
         val providers = data.providers.uniqueIds("供应商")
         data.models.uniqueIds("模型")
         data.experts.uniqueIds("专家")
+        data.contextCapsules.uniqueIds("摘要")
         if (data.providers.count { it.isLocked } > 1) {
             throw BackupException("备份包含多个锁定供应商")
         }
@@ -217,6 +218,22 @@ internal object BackupCodec {
         }
         if (data.attachments.any { it.messageId !in messages }) {
             throw BackupException("备份包含无效的消息附件")
+        }
+        data.contextCapsules.forEach { capsule ->
+            if (capsule.conversationId !in conversations || capsule.summary.isBlank() ||
+                capsule.sourceMessageCount <= 0
+            ) {
+                throw BackupException("备份包含无效的上下文摘要")
+            }
+            val start = messagesById[capsule.startMessageId]
+                ?: throw BackupException("摘要起始消息不存在")
+            val anchor = messagesById[capsule.anchorMessageId]
+                ?: throw BackupException("摘要锚点消息不存在")
+            if (start.conversationId != capsule.conversationId ||
+                anchor.conversationId != capsule.conversationId
+            ) {
+                throw BackupException("摘要锚点属于其他会话")
+            }
         }
         if (data.models.any { it.providerId !in providers }) {
             throw BackupException("备份包含无效的供应商模型")
@@ -276,6 +293,7 @@ internal object BackupCodec {
                 is com.paperchat.data.ProviderEntity -> item.id
                 is com.paperchat.data.ModelEntity -> item.id
                 is com.paperchat.data.ExpertEntity -> item.id
+                is com.paperchat.data.ContextCapsuleEntity -> item.id
                 else -> error("Unsupported backup entity")
             }
             if (id.isBlank()) throw BackupException("$label ID 为空")

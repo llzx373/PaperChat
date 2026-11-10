@@ -110,6 +110,26 @@ class SettingsStore(
         get() = prefs.getBoolean(KEY_CONTEXT_BUDGET, true)
         set(value) = prefs.edit().putBoolean(KEY_CONTEXT_BUDGET, value).apply()
 
+    var autoCompactEnabled: Boolean
+        get() = prefs.getBoolean(KEY_AUTO_COMPACT, true)
+        set(value) = prefs.edit().putBoolean(KEY_AUTO_COMPACT, value).apply()
+
+    var compactRecentMessages: Int
+        get() = prefs.getInt(KEY_COMPACT_RECENT, 8).coerceIn(0, 20)
+        set(value) = prefs.edit().putInt(KEY_COMPACT_RECENT, value.coerceIn(0, 20)).apply()
+
+    var compactPrompt: String
+        get() = prefs.getString(KEY_COMPACT_PROMPT, DEFAULT_COMPACT_PROMPT) ?: DEFAULT_COMPACT_PROMPT
+        set(value) = prefs.edit().putString(KEY_COMPACT_PROMPT, value.trim().ifBlank { DEFAULT_COMPACT_PROMPT }).apply()
+
+    var compactProviderId: String
+        get() = prefs.getString(KEY_COMPACT_PROVIDER, "") ?: ""
+        set(value) = prefs.edit().putString(KEY_COMPACT_PROVIDER, value).apply()
+
+    var compactModelId: String
+        get() = prefs.getString(KEY_COMPACT_MODEL, "") ?: ""
+        set(value) = prefs.edit().putString(KEY_COMPACT_MODEL, value).apply()
+
     var autoTitleEnabled: Boolean
         get() = prefs.getBoolean(KEY_AUTO_TITLE, true)
         set(value) = prefs.edit().putBoolean(KEY_AUTO_TITLE, value).apply()
@@ -162,6 +182,20 @@ class SettingsStore(
             .putBoolean(KEY_KEEP_KEYBOARD, keepKeyboardEnabled)
             .putBoolean(KEY_STREAMING, streamingEnabled)
             .apply()
+    }
+
+    fun saveCompact(
+        autoEnabled: Boolean,
+        recentMessages: Int,
+        prompt: String,
+        providerId: String,
+        modelId: String,
+    ) {
+        autoCompactEnabled = autoEnabled
+        compactRecentMessages = recentMessages
+        compactPrompt = prompt
+        compactProviderId = providerId
+        compactModelId = modelId
     }
 
     fun saveSearch(
@@ -245,6 +279,11 @@ class SettingsStore(
         autoTitleEnabled = autoTitleEnabled,
         keepKeyboardEnabled = keepKeyboardEnabled,
         streamingEnabled = streamingEnabled,
+        autoCompactEnabled = autoCompactEnabled,
+        compactRecentMessages = compactRecentMessages,
+        compactPrompt = compactPrompt,
+        compactProviderId = compactProviderId,
+        compactModelId = compactModelId,
         onboardingDone = onboardingDone,
         expertDefaultId = expertDefaultId,
     )
@@ -269,6 +308,11 @@ class SettingsStore(
         autoTitleEnabled = settings.autoTitleEnabled
         keepKeyboardEnabled = settings.keepKeyboardEnabled
         streamingEnabled = settings.streamingEnabled
+        autoCompactEnabled = settings.autoCompactEnabled
+        compactRecentMessages = settings.compactRecentMessages
+        compactPrompt = settings.compactPrompt
+        compactProviderId = settings.compactProviderId
+        compactModelId = settings.compactModelId
         onboardingDone = if (replace) settings.onboardingDone else onboardingDone || settings.onboardingDone
         expertDefaultId = settings.expertDefaultId
         presetsSeeded = true
@@ -281,6 +325,7 @@ class SettingsStore(
         const val MIN_SEARCH_TIMEOUT_MS = 3_000
         const val MAX_SEARCH_TIMEOUT_MS = 30_000
         const val DEFAULT_FRESHNESS = "noLimit"
+        const val DEFAULT_COMPACT_PROMPT = "请总结这段对话，保留用户目标、关键事实、决定、待办事项、重要附件与来源信息。只输出简洁摘要，不要回答问题或添加新事实。"
 
         private const val KEY_LEGACY_MODEL = "model"
         private const val KEY_LEGACY_BASE_URL = "base_url"
@@ -304,6 +349,11 @@ class SettingsStore(
         private const val KEY_MOTION_SCALE = "motion_scale"
         private const val KEY_PAGE_TRANSITION_STYLE = "page_transition_style"
         private const val KEY_CONTEXT_BUDGET = "context_budget_enabled"
+        private const val KEY_AUTO_COMPACT = "auto_compact_enabled"
+        private const val KEY_COMPACT_RECENT = "compact_recent_messages"
+        private const val KEY_COMPACT_PROMPT = "compact_prompt"
+        private const val KEY_COMPACT_PROVIDER = "compact_provider_id"
+        private const val KEY_COMPACT_MODEL = "compact_model_id"
         private const val KEY_AUTO_TITLE = "auto_title_enabled"
         private const val KEY_KEEP_KEYBOARD = "keep_keyboard_enabled"
         private const val KEY_STREAMING = "streaming_enabled"

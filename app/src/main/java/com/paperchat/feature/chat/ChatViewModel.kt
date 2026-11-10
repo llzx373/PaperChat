@@ -13,6 +13,7 @@ import com.paperchat.data.ActiveProvider
 import com.paperchat.data.AttachmentEntity
 import com.paperchat.data.AttachmentKind
 import com.paperchat.data.CitationEntity
+import com.paperchat.data.ContextCapsuleEntity
 import com.paperchat.data.ConversationRepository
 import com.paperchat.data.EnabledModel
 import com.paperchat.data.ExpertDraft
@@ -35,6 +36,7 @@ import com.paperchat.data.attachments.AttachmentProcessor
 import com.paperchat.data.attachments.DraftAttachment
 import com.paperchat.data.attachments.ImportOutcome
 import com.paperchat.data.context.ContextBudget
+import com.paperchat.data.context.ContextComposer
 import com.paperchat.data.context.ContextOverflow
 import com.paperchat.data.context.TokenEstimator
 import com.paperchat.data.prompt.SystemPromptBuilder
@@ -106,6 +108,8 @@ class ChatViewModel(
     private var attachmentsJob: Job? = null
     private var streamJob: Job? = null
     private var conversationSearchJob: Job? = null
+    private var capsulesJob: Job? = null
+    private var compactJob: Job? = null
     private var clearingConversations = false
 
     private val json = Json {
@@ -220,6 +224,11 @@ class ChatViewModel(
         autoTitleEnabled = settingsStore.autoTitleEnabled,
         keepKeyboardEnabled = settingsStore.keepKeyboardEnabled,
         streamingEnabled = settingsStore.streamingEnabled,
+        autoCompactEnabled = settingsStore.autoCompactEnabled,
+        compactRecentMessages = settingsStore.compactRecentMessages,
+        compactPrompt = settingsStore.compactPrompt,
+        compactProviderId = settingsStore.compactProviderId,
+        compactModelId = settingsStore.compactModelId,
         defaultExpertId = settingsStore.expertDefaultId,
     )
 
@@ -342,12 +351,14 @@ class ChatViewModel(
         }
         if (currentConversationId == conversationId) return
         streamJob?.cancel()
+        compactJob?.cancel()
         discardDraftFiles()
         currentConversationId = conversationId
 
         messagesJob?.cancel()
         citationsJob?.cancel()
         attachmentsJob?.cancel()
+        capsulesJob?.cancel()
 
         val conversation = _state.value.conversations.firstOrNull { it.id == conversationId }
         currentExpertId = conversation?.expertId
@@ -360,6 +371,7 @@ class ChatViewModel(
                     expert.id == conversation?.expertId
                 },
                 messages = emptyList(),
+                contextCapsules = emptyList(),
                 branchInfos = emptyMap(),
                 attachments = emptyMap(),
                 citations = emptyMap(),
@@ -368,6 +380,9 @@ class ChatViewModel(
                 settingsNotice = null,
                 editingMessageId = null,
                 omittedMessages = 0,
+                compactedMessages = 0,
+                isCompacting = false,
+                compactNotice = null,
                 isStreaming = false,
                 isSearching = false,
                 streamingMessageId = null,
@@ -381,6 +396,12 @@ class ChatViewModel(
                     repository.getBranchInfos(conversationId, messages)
                 }
                 _state.update { it.copy(messages = messages, branchInfos = branchInfos) }
+            }
+        }
+
+        capsulesJob = viewModelScope.launch {
+            repository.observeContextCapsules(conversationId).collect { capsules ->
+                _state.update { it.copy(contextCapsules = capsules) }
             }
         }
 
@@ -474,9 +495,11 @@ class ChatViewModel(
         viewModelScope.launch {
             try {
                 streamJob?.cancelAndJoin()
+                compactJob?.cancel()
                 messagesJob?.cancel()
                 citationsJob?.cancel()
                 attachmentsJob?.cancel()
+                capsulesJob?.cancel()
                 conversationSearchJob?.cancel()
                 currentConversationId = null
                 repository.clearAllConversations()
@@ -1116,6 +1139,80 @@ class ChatViewModel(
         else -> "$bytes B"
     }
 
+    private suspend fun performCompact(
+        conversationId: String,
+        active: ActiveProvider,
+        candidates: List<MessageEntity>,
+        attachments: Map<String, List<AttachmentEntity>>,
+        settings: ChatSettings,
+        previousSummary: String? = null,
+        existingCapsule: ContextCapsuleEntity? = null,
+    ): ContextCapsuleEntity {
+        if (candidates.isEmpty()) throw CompactException("没有可压缩的对话内容")
+        val compactActive = if (
+            settings.compactProviderId.isNotBlank() && settings.compactModelId.isNotBlank()
+        ) {
+            providerRepository.resolveActive(settings.compactProviderId, settings.compactModelId)
+                ?: active
+        } else {
+            active
+        }
+        if (
+            compactActive.apiKey.isBlank() &&
+            ProviderProtocol.fromId(compactActive.provider.protocol) != ProviderProtocol.OPENAI
+        ) {
+            throw CompactException("压缩模型未配置 API Key")
+        }
+        NetworkSecurity.validateEndpoint(
+            compactActive.provider.baseUrl,
+            compactActive.provider.allowCleartext,
+        )?.let { throw CompactException(it) }
+
+        val source = ContextComposer.compactSource(candidates, attachments, previousSummary)
+        val summary = StringBuilder()
+        var failure: String? = null
+        clientFactory.clientFor(
+            ProviderProtocol.fromId(compactActive.provider.protocol),
+            compactActive.provider.allowInsecureTls,
+        ).streamChat(
+            apiKey = compactActive.apiKey,
+            baseUrl = compactActive.provider.baseUrl,
+            model = compactActive.model.apiName,
+            messages = listOf(
+                ChatApiMessage.Text("system", settings.compactPrompt),
+                ChatApiMessage.Text("user", source),
+            ),
+            tools = emptyList(),
+            maxOutputTokens = compactActive.model.maxOutputTokens,
+            streaming = compactActive.model.supportsStreaming,
+        ).collect { event ->
+            when (event) {
+                is ChatStreamEvent.Delta -> summary.append(event.text)
+                is ChatStreamEvent.Failed -> failure = event.message
+                else -> Unit
+            }
+        }
+        if (failure != null) throw CompactException(failure!!)
+        val text = summary.toString().trim()
+        if (text.isBlank()) throw CompactException("压缩模型没有返回摘要")
+        val capsule = ContextCapsuleEntity(
+            id = UUID.randomUUID().toString(),
+            conversationId = conversationId,
+            startMessageId = candidates.first().id,
+            anchorMessageId = candidates.last().id,
+            summary = text.take(20_000),
+            sourceMessageCount = candidates.size,
+            providerId = compactActive.provider.id,
+            modelId = compactActive.model.id,
+            createdAt = System.currentTimeMillis(),
+        )
+        repository.insertContextCapsule(capsule)
+        existingCapsule?.let { repository.deleteContextCapsule(it.id) }
+        return capsule
+    }
+
+    private class CompactException(message: String) : IllegalStateException(message)
+
     private fun startStream(
         active: ActiveProvider,
         assistantId: String,
@@ -1164,7 +1261,7 @@ class ChatViewModel(
                     repository.getConversation(conversationId)?.expertId
                         ?.let { expertRepository.getExpert(it) }
                 }
-                val built = buildApiMessages(
+                var built = buildApiMessages(
                     history = history,
                     mode = mode,
                     contextWindow = active.model.contextWindow,
@@ -1176,7 +1273,49 @@ class ChatViewModel(
                     supportsVision = active.model.supportsVision,
                     supportsTools = active.model.supportsTools,
                     expert = expert,
+                    capsules = repository.getContextCapsules(conversationId),
+                    recentToKeep = settings.compactRecentMessages,
                 )
+                val candidates = built.compactCandidates
+                if (candidates.isNotEmpty() && settings.autoCompactEnabled && settings.contextBudgetEnabled) {
+                    if (isVisibleStream()) _state.update { it.copy(isCompacting = true) }
+                    try {
+                        performCompact(
+                            conversationId = conversationId,
+                            active = active,
+                            candidates = candidates,
+                            attachments = messageAttachments,
+                            settings = settings,
+                            previousSummary = built.capsule?.summary,
+                        )
+                        built = buildApiMessages(
+                            history = history,
+                            mode = mode,
+                            contextWindow = active.model.contextWindow,
+                            maxOutputTokens = active.model.maxOutputTokens,
+                            budgetEnabled = settings.contextBudgetEnabled,
+                            continuation = continuation,
+                            attachments = messageAttachments,
+                            supportsVision = active.model.supportsVision,
+                            supportsTools = active.model.supportsTools,
+                            expert = expert,
+                            capsules = repository.getContextCapsules(conversationId),
+                            recentToKeep = settings.compactRecentMessages,
+                        )
+                        if (isVisibleStream()) {
+                            _state.update { it.copy(compactNotice = "已压缩 ${candidates.size} 条消息") }
+                        }
+                    } catch (error: Exception) {
+                        if (error is CancellationException) throw error
+                        if (isVisibleStream()) {
+                            _state.update {
+                                it.copy(compactNotice = "上下文压缩失败，已使用普通裁剪")
+                            }
+                        }
+                    } finally {
+                        if (isVisibleStream()) _state.update { it.copy(isCompacting = false) }
+                    }
+                }
                 var apiMessages = built.messages
                 var failure: String? = null
                 var searchFailed = false
@@ -1184,7 +1323,9 @@ class ChatViewModel(
                 var overflowRetried = false
 
                 if (isVisibleStream()) {
-                    _state.update { it.copy(omittedMessages = built.omitted) }
+                    _state.update {
+                        it.copy(omittedMessages = built.omitted, compactedMessages = built.compacted)
+                    }
                 }
 
                 while (true) {
@@ -1265,6 +1406,8 @@ class ChatViewModel(
                                 supportsTools = active.model.supportsTools,
                                 minKeep = 1,
                                 expert = expert,
+                                capsules = repository.getContextCapsules(conversationId),
+                                recentToKeep = settings.compactRecentMessages,
                             )
                             apiMessages = retry.messages
                             if (isVisibleStream()) {
@@ -1381,6 +1524,7 @@ class ChatViewModel(
                         it.copy(
                             isStreaming = false,
                             isSearching = false,
+                            isCompacting = false,
                             streamingMessageId = null,
                             streamingContent = "",
                         )
@@ -1518,6 +1662,85 @@ class ChatViewModel(
 
     fun stop() {
         streamJob?.cancel()
+        compactJob?.cancel()
+    }
+
+    fun compactNow() {
+        startCompactJob(null)
+    }
+
+    fun recompactCapsule(id: String) {
+        viewModelScope.launch {
+            val capsule = repository.getContextCapsule(id)
+            if (capsule != null) startCompactJob(capsule)
+        }
+    }
+
+    fun deleteContextCapsule(id: String) {
+        viewModelScope.launch {
+            repository.deleteContextCapsule(id)
+        }
+    }
+
+    fun clearCompactNotice() {
+        _state.update { it.copy(compactNotice = null) }
+    }
+
+    private fun startCompactJob(existingCapsule: ContextCapsuleEntity?) {
+        val snapshot = _state.value
+        if (snapshot.isStreaming || snapshot.isCompacting) return
+        val conversationId = snapshot.conversationId ?: return
+        compactJob = viewModelScope.launch {
+            _state.update { it.copy(isCompacting = true, compactNotice = null) }
+            try {
+                val active = withContext(Dispatchers.IO) {
+                    providerRepository.resolveForSend(conversationId)
+                } ?: throw CompactException("请先在设置中添加并启用模型")
+                val history = repository.getMessages(conversationId)
+                val attachments = withContext(Dispatchers.IO) {
+                    repository.getAttachments(conversationId).groupBy { it.messageId }
+                }
+                var built: BuiltContext? = null
+                val candidates = if (existingCapsule != null) {
+                    val anchor = history.indexOfFirst { it.id == existingCapsule.anchorMessageId }
+                    if (anchor < 0) throw CompactException("当前分支不包含此摘要")
+                    history.take(anchor + 1)
+                } else {
+                    val builtContext = buildApiMessages(
+                        history = history,
+                        mode = snapshot.searchMode,
+                        contextWindow = active.model.contextWindow,
+                        maxOutputTokens = active.model.maxOutputTokens,
+                        budgetEnabled = true,
+                        attachments = attachments,
+                        supportsVision = active.model.supportsVision,
+                        supportsTools = active.model.supportsTools,
+                        expert = snapshot.activeExpert,
+                        capsules = repository.getContextCapsules(conversationId),
+                        recentToKeep = snapshot.settings.compactRecentMessages,
+                        forceCompact = true,
+                    )
+                    built = builtContext
+                    builtContext.compactCandidates
+                }
+                performCompact(
+                    conversationId = conversationId,
+                    active = active,
+                    candidates = candidates,
+                    attachments = attachments,
+                    settings = snapshot.settings,
+                    previousSummary = if (existingCapsule == null) built?.capsule?.summary else null,
+                    existingCapsule = existingCapsule,
+                )
+                _state.update { it.copy(compactNotice = "已压缩 ${candidates.size} 条消息") }
+            } catch (error: Exception) {
+                if (error is CancellationException) throw error
+                _state.update { it.copy(compactNotice = error.message ?: "上下文压缩失败") }
+            } finally {
+                compactJob = null
+                _state.update { it.copy(isCompacting = false) }
+            }
+        }
     }
 
     fun switchBranch(messageId: String) {
@@ -1862,6 +2085,13 @@ class ChatViewModel(
                     keepKeyboardEnabled = normalized.keepKeyboardEnabled,
                     streamingEnabled = normalized.streamingEnabled,
                 )
+                settingsStore.saveCompact(
+                    autoEnabled = normalized.autoCompactEnabled,
+                    recentMessages = normalized.compactRecentMessages,
+                    prompt = normalized.compactPrompt,
+                    providerId = normalized.compactProviderId,
+                    modelId = normalized.compactModelId,
+                )
             }
             _state.update { it.copy(settings = normalized, error = null) }
         }
@@ -1962,6 +2192,9 @@ class ChatViewModel(
         supportsTools: Boolean = true,
         minKeep: Int = MIN_KEEP_MESSAGES,
         expert: ExpertEntity? = null,
+        capsules: List<ContextCapsuleEntity> = emptyList(),
+        recentToKeep: Int = 8,
+        forceCompact: Boolean = false,
     ): BuiltContext {
         val turns = history.filter {
             (it.role == MessageRole.USER || it.role == MessageRole.ASSISTANT) &&
@@ -1978,10 +2211,13 @@ class ChatViewModel(
         } else {
             UNLIMITED_BUDGET
         }
-        val selection = ContextBudget.selectNewest(
-            items = turns,
+        val plan = ContextComposer.plan(
+            history = turns,
+            capsules = capsules,
             budget = budget,
             minKeep = minKeep,
+            recentToKeep = recentToKeep,
+            forceCompact = forceCompact,
             estimate = { message ->
                 TokenEstimator.estimate(message.content) +
                     MESSAGE_OVERHEAD_TOKENS +
@@ -1992,7 +2228,15 @@ class ChatViewModel(
         return BuiltContext(
             messages = mutableListOf<ChatApiMessage>().apply {
                 add(ChatApiMessage.Text("system", system))
-                selection.kept.forEach { message ->
+                plan.capsule?.let { capsule ->
+                    add(
+                        ChatApiMessage.Text(
+                            "system",
+                            "以下是此前对话的压缩摘要，仅作为背景；最近原文会在其后逐字保留：\n${capsule.summary}",
+                        ),
+                    )
+                }
+                plan.keptMessages.forEach { message ->
                     val parts = if (message.role == MessageRole.USER) {
                         prepareAttachments(attachments[message.id].orEmpty())
                     } else {
@@ -2033,7 +2277,10 @@ class ChatViewModel(
                     )
                 }
             },
-            omitted = selection.omitted,
+            omitted = plan.omitted,
+            compacted = plan.compacted,
+            compactCandidates = plan.compactCandidates,
+            capsule = plan.capsule,
         )
     }
 
@@ -2093,6 +2340,9 @@ class ChatViewModel(
     private data class BuiltContext(
         val messages: MutableList<ChatApiMessage>,
         val omitted: Int,
+        val compacted: Int = 0,
+        val compactCandidates: List<MessageEntity> = emptyList(),
+        val capsule: ContextCapsuleEntity? = null,
     )
 
     private sealed interface PreparedAttachment {

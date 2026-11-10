@@ -214,6 +214,46 @@ object DatabaseMigrations {
         }
     }
 
+    val MIGRATION_8_9 = object : Migration(8, 9) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `context_capsules` (
+                    `id` TEXT NOT NULL,
+                    `conversationId` TEXT NOT NULL,
+                    `startMessageId` TEXT NOT NULL,
+                    `anchorMessageId` TEXT NOT NULL,
+                    `summary` TEXT NOT NULL,
+                    `sourceMessageCount` INTEGER NOT NULL,
+                    `providerId` TEXT,
+                    `modelId` TEXT,
+                    `promptVersion` INTEGER NOT NULL DEFAULT 1,
+                    `createdAt` INTEGER NOT NULL,
+                    PRIMARY KEY(`id`),
+                    FOREIGN KEY(`conversationId`) REFERENCES `conversations`(`id`)
+                        ON UPDATE NO ACTION ON DELETE CASCADE,
+                    FOREIGN KEY(`startMessageId`) REFERENCES `messages`(`id`)
+                        ON UPDATE NO ACTION ON DELETE CASCADE,
+                    FOREIGN KEY(`anchorMessageId`) REFERENCES `messages`(`id`)
+                        ON UPDATE NO ACTION ON DELETE CASCADE
+                )
+                """.trimIndent(),
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_context_capsules_conversationId` " +
+                    "ON `context_capsules` (`conversationId`)",
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_context_capsules_startMessageId` " +
+                    "ON `context_capsules` (`startMessageId`)",
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_context_capsules_anchorMessageId` " +
+                    "ON `context_capsules` (`anchorMessageId`)",
+            )
+        }
+    }
+
     val ALL = arrayOf(
         MIGRATION_1_2,
         MIGRATION_2_3,
@@ -222,5 +262,6 @@ object DatabaseMigrations {
         MIGRATION_5_6,
         MIGRATION_6_7,
         MIGRATION_7_8,
+        MIGRATION_8_9,
     )
 }

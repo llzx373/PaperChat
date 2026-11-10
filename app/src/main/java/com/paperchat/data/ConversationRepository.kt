@@ -248,6 +248,22 @@ class ConversationRepository(
         dao.updateSearchMode(conversationId, mode)
     }
 
+    fun observeContextCapsules(conversationId: String) =
+        database.contextCapsuleDao().observeForConversation(conversationId)
+
+    suspend fun getContextCapsules(conversationId: String) =
+        database.contextCapsuleDao().getForConversation(conversationId)
+
+    suspend fun getContextCapsule(id: String) = database.contextCapsuleDao().get(id)
+
+    suspend fun insertContextCapsule(capsule: ContextCapsuleEntity) {
+        database.contextCapsuleDao().insert(capsule)
+    }
+
+    suspend fun deleteContextCapsule(id: String) {
+        database.contextCapsuleDao().delete(id)
+    }
+
     suspend fun getBranchInfos(
         conversationId: String,
         activeMessages: List<MessageEntity>,

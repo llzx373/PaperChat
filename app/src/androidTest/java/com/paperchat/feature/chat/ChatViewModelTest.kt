@@ -268,6 +268,8 @@ class ChatViewModelTest {
 
     @Test
     fun overflowRetryDropsMoreThanTheMinimumInitialHistory() = runBlocking {
+        viewModel.saveSettings(viewModel.state.value.settings.copy(autoCompactEnabled = false))
+        awaitState { !it.settings.autoCompactEnabled }
         val model = viewModel.state.value.activeModel!!
         providerRepository.updateModel(model.copy(contextWindow = 200, maxOutputTokens = 1))
         awaitState { it.activeModel?.contextWindow == 200 }
@@ -421,6 +423,160 @@ class ChatViewModelTest {
         assertThat(repository.getAllMessages(conversationId).map { it.content })
             .containsAtLeast("original question", "original answer", "edited question", "edited answer")
         assertThat(viewModel.state.value.branchInfos.values.single().count).isEqualTo(2)
+    }
+
+    @Test
+    fun automaticCompactStoresSummaryWithoutDeletingMessages() = runBlocking {
+        val model = viewModel.state.value.activeModel!!
+        providerRepository.updateModel(model.copy(contextWindow = 200, maxOutputTokens = 1))
+        awaitState { it.activeModel?.contextWindow == 200 }
+        val conversationId = viewModel.state.value.conversationId!!
+        repeat(3) { index ->
+            repository.addUserMessage(conversationId, "user-$index " + "long ".repeat(40))
+            val assistant = repository.addAssistantPlaceholder(conversationId)
+            repository.updateAssistant(
+                assistant.id,
+                "assistant-$index " + "answer ".repeat(40),
+                "",
+                MessageStatus.COMPLETED,
+            )
+        }
+        awaitState { it.messages.size == 6 }
+        fakeClient.handler = {
+            val compact = fakeClient.requests.last().systemPrompt.contains("总结")
+            if (compact) {
+                flowOf(ChatStreamEvent.Delta("compressed summary"), ChatStreamEvent.Completed("stop"))
+            } else {
+                flowOf(ChatStreamEvent.Delta("ok"), ChatStreamEvent.Completed("stop"))
+            }
+        }
+
+        viewModel.updateInput("latest " + "question ".repeat(40))
+        viewModel.send()
+        awaitState { it.messages.lastOrNull()?.content == "ok" && !it.isStreaming }
+
+        val capsules = repository.getContextCapsules(conversationId)
+        assertThat(capsules).hasSize(1)
+        assertThat(capsules.single().summary).isEqualTo("compressed summary")
+        assertThat(repository.getAllMessages(conversationId)).hasSize(8)
+        assertThat(viewModel.state.value.compactedMessages).isEqualTo(6)
+        assertThat(fakeClient.requests.last().messageContents.any { it.contains("compressed summary") })
+            .isTrue()
+        assertThat(fakeClient.requests.last().tools).isEmpty()
+        assertThat(viewModel.state.value.isCompacting).isFalse()
+    }
+
+    @Test
+    fun manualCompactRecompactAndDeleteKeepOriginalMessages() = runBlocking {
+        val conversationId = viewModel.state.value.conversationId!!
+        fakeClient.respond("answer")
+        viewModel.updateInput("question")
+        viewModel.send()
+        awaitState { it.messages.lastOrNull()?.content == "answer" && !it.isStreaming }
+        val messageCount = repository.getAllMessages(conversationId).size
+
+        fakeClient.respond("manual summary")
+        viewModel.compactNow()
+        awaitState { it.contextCapsules.isNotEmpty() && !it.isCompacting }
+
+        val capsule = repository.getContextCapsules(conversationId).single()
+        assertThat(capsule.summary).isEqualTo("manual summary")
+        assertThat(repository.getAllMessages(conversationId)).hasSize(messageCount)
+
+        fakeClient.respond("revised summary")
+        viewModel.recompactCapsule(capsule.id)
+        awaitState {
+            it.contextCapsules.singleOrNull()?.summary == "revised summary" && !it.isCompacting
+        }
+        val revised = repository.getContextCapsules(conversationId).single()
+        viewModel.deleteContextCapsule(revised.id)
+        awaitState { it.contextCapsules.isEmpty() }
+
+        assertThat(repository.getContextCapsules(conversationId)).isEmpty()
+        assertThat(repository.getAllMessages(conversationId)).hasSize(messageCount)
+    }
+
+    @Test
+    fun compactInputDoesNotIncludeSiblingBranchSummary() = runBlocking {
+        fakeClient.respond("first answer")
+        viewModel.updateInput("question")
+        viewModel.send()
+        awaitState { it.messages.lastOrNull()?.content == "first answer" && !it.isStreaming }
+        val first = viewModel.state.value.messages.last()
+        fakeClient.respond("second answer")
+        viewModel.regenerate(first.id)
+        awaitState { it.messages.lastOrNull()?.content == "second answer" && !it.isStreaming }
+
+        fakeClient.respond("second summary")
+        viewModel.compactNow()
+        awaitState { it.contextCapsules.isNotEmpty() && !it.isCompacting }
+        viewModel.switchBranch(first.id)
+        awaitState { it.messages.lastOrNull()?.id == first.id }
+
+        fakeClient.respond("first summary")
+        viewModel.compactNow()
+        awaitState {
+            it.contextCapsules.any { capsule -> capsule.summary == "first summary" } && !it.isCompacting
+        }
+
+        val compactSource = fakeClient.requests.last().messageContents[1]
+        assertThat(compactSource).contains("first answer")
+        assertThat(compactSource).doesNotContain("second answer")
+        assertThat(compactSource).doesNotContain("second summary")
+    }
+
+    @Test
+    fun compactFailureFallsBackToNormalHistoryTrimming() = runBlocking {
+        val model = viewModel.state.value.activeModel!!
+        providerRepository.updateModel(model.copy(contextWindow = 200, maxOutputTokens = 1))
+        awaitState { it.activeModel?.contextWindow == 200 }
+        val conversationId = viewModel.state.value.conversationId!!
+        repeat(3) { index ->
+            repository.addUserMessage(conversationId, "user-$index " + "long ".repeat(40))
+            val assistant = repository.addAssistantPlaceholder(conversationId)
+            repository.updateAssistant(assistant.id, "assistant-$index " + "answer ".repeat(40), "", MessageStatus.COMPLETED)
+        }
+        awaitState { it.messages.size == 6 }
+        fakeClient.handler = {
+            val compact = fakeClient.requests.last().systemPrompt.contains("总结")
+            if (compact) {
+                flowOf(ChatStreamEvent.Failed("compact failed"))
+            } else {
+                flowOf(ChatStreamEvent.Delta("fallback"), ChatStreamEvent.Completed("stop"))
+            }
+        }
+
+        viewModel.updateInput("latest " + "question ".repeat(40))
+        viewModel.send()
+        awaitState { it.messages.lastOrNull()?.content == "fallback" && !it.isStreaming }
+
+        assertThat(repository.getContextCapsules(conversationId)).isEmpty()
+        assertThat(viewModel.state.value.compactNotice).contains("普通裁剪")
+        assertThat(viewModel.state.value.omittedMessages).isGreaterThan(0)
+    }
+
+    @Test
+    fun stoppingManualCompactDoesNotWriteCapsuleOrMessages() = runBlocking {
+        val conversationId = viewModel.state.value.conversationId!!
+        fakeClient.respond("answer")
+        viewModel.updateInput("question")
+        viewModel.send()
+        awaitState { it.messages.lastOrNull()?.content == "answer" && !it.isStreaming }
+        val messageCount = repository.getAllMessages(conversationId).size
+        fakeClient.handler = {
+            flow {
+                emit(ChatStreamEvent.Delta("partial"))
+                awaitCancellation()
+            }
+        }
+
+        viewModel.compactNow()
+        awaitState { it.isCompacting }
+        viewModel.stop()
+        awaitState { !it.isCompacting }
+
+        assertThat(repository.getContextCapsules(conversationId)).isEmpty()
+        assertThat(repository.getAllMessages(conversationId)).hasSize(messageCount)
     }
 
     private suspend fun awaitState(
