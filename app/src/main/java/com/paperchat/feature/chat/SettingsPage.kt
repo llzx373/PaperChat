@@ -44,6 +44,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -690,7 +691,9 @@ fun SettingsPage(
                 "Room · Apache 2.0\n" +
                 "Coil · Apache 2.0\n" +
                 "commonmark-java · BSD 2-Clause\n" +
-                "Material Icons · Apache 2.0",
+                "RaTeX · MIT（KaTeX 字体 · SIL OFL 1.1）\n" +
+                "Material Icons · Apache 2.0\n\n" +
+                LocalContext.current.assets.open("licenses/RaTeX.txt").bufferedReader().use { it.readText() },
             onDismiss = { dialog = null },
         )
 

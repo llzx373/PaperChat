@@ -167,6 +167,7 @@ dependencies {
     implementation(libs.commonmark.ext.gfm.strikethrough)
     implementation(libs.commonmark.ext.task.list.items)
     implementation(libs.pdfbox.android)
+    implementation(libs.ratex.android)
     implementation(libs.androidx.profileinstaller)
 
     testImplementation(libs.junit)

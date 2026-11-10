@@ -1,0 +1,389 @@
+package com.paperchat.ui.markdown
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.text.Spannable
+import android.text.SpannableStringBuilder
+import android.text.Spanned
+import android.text.TextPaint
+import android.text.method.LinkMovementMethod
+import android.text.style.BackgroundColorSpan
+import android.text.style.ClickableSpan
+import android.text.style.RelativeSizeSpan
+import android.text.style.ReplacementSpan
+import android.text.style.StrikethroughSpan
+import android.text.style.StyleSpan
+import android.text.style.SubscriptSpan
+import android.text.style.SuperscriptSpan
+import android.text.style.TypefaceSpan
+import android.text.style.URLSpan
+import android.text.style.UnderlineSpan
+import android.util.LruCache
+import android.view.View
+import android.widget.TextView
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color as ComposeColor
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import com.paperchat.ui.theme.PaperTheme
+import io.ratex.RaTeXEngine
+import io.ratex.RaTeXFontLoader
+import io.ratex.RaTeXRenderer
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+internal data class RenderedMath(
+    val bitmap: Bitmap,
+    val baselinePx: Float,
+)
+
+private val renderedMathCache = LruCache<String, RenderedMath>(80)
+
+internal suspend fun renderMath(
+    context: Context,
+    latex: String,
+    fontSizePx: Float,
+    color: Int,
+    displayMode: Boolean,
+): RenderedMath = withContext(Dispatchers.IO) {
+    val key = "$latex\u0000$fontSizePx\u0000$color\u0000$displayMode"
+    renderedMathCache.get(key)?.let { return@withContext it }
+    RaTeXFontLoader.ensureLoaded(context.applicationContext)
+    val displayList = RaTeXEngine.parse(latex, displayMode, color)
+    val renderer = RaTeXRenderer(displayList, fontSizePx) { RaTeXFontLoader.getTypeface(it) }
+    val bitmap = Bitmap.createBitmap(
+        kotlin.math.ceil(renderer.widthPx).toInt().coerceAtLeast(1),
+        kotlin.math.ceil(renderer.totalHeightPx).toInt().coerceAtLeast(1),
+        Bitmap.Config.ARGB_8888,
+    )
+    renderer.draw(Canvas(bitmap))
+    RenderedMath(bitmap, renderer.heightPx).also { renderedMathCache.put(key, it) }
+}
+
+private class CachedMathSpan(private val math: RenderedMath) : ReplacementSpan() {
+    override fun getSize(
+        paint: Paint,
+        text: CharSequence?,
+        start: Int,
+        end: Int,
+        fm: Paint.FontMetricsInt?,
+    ): Int {
+        fm?.let {
+            it.ascent = -kotlin.math.ceil(math.baselinePx).toInt()
+            it.descent = kotlin.math.ceil(math.bitmap.height - math.baselinePx).toInt()
+            it.top = it.ascent
+            it.bottom = it.descent
+        }
+        return math.bitmap.width
+    }
+
+    override fun draw(
+        canvas: Canvas,
+        text: CharSequence?,
+        start: Int,
+        end: Int,
+        x: Float,
+        top: Int,
+        y: Int,
+        bottom: Int,
+        paint: Paint,
+    ) {
+        canvas.drawBitmap(math.bitmap, x, y - math.baselinePx, null)
+    }
+}
+
+@Composable
+internal fun MathBlockView(block: MdBlock.MathBlock, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val density = LocalDensity.current
+    val clipboard = remember(context) {
+        context.getSystemService(android.content.ClipboardManager::class.java)
+    }
+    val color = PaperTheme.colors.ink
+    val fontSizePx = with(density) { MaterialTheme.typography.bodyLarge.fontSize.toPx() }
+    var copied by remember(block.latex) { mutableStateOf(false) }
+    LaunchedEffect(copied) {
+        if (copied) {
+            kotlinx.coroutines.delay(1200)
+            copied = false
+        }
+    }
+    val rendered by produceState<Result<RenderedMath>?>(initialValue = null, block.latex, fontSizePx, color) {
+        value = runCatching {
+            renderMath(context, block.latex, fontSizePx, color.toArgb(), displayMode = true)
+        }
+    }
+
+    Box(modifier = modifier.fillMaxWidth()) {
+        val result = rendered
+        if (result?.isSuccess == true) {
+            val math = result.getOrThrow()
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(vertical = 4.dp)
+                    .semantics { contentDescription = "数学公式：${block.latex}" },
+                contentAlignment = Alignment.Center,
+            ) {
+                Image(
+                    bitmap = math.bitmap.asImageBitmap(),
+                    contentDescription = null,
+                    modifier = Modifier
+                        .width(with(density) { math.bitmap.width.toDp() })
+                        .height(with(density) { math.bitmap.height.toDp() }),
+                )
+            }
+        } else {
+            Text(
+                text = if (result == null) "公式渲染中…" else block.latex,
+                color = if (result == null) PaperTheme.colors.inkTertiary else PaperTheme.colors.danger,
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 8.dp)
+                    .semantics { contentDescription = "数学公式：${block.latex}" },
+            )
+        }
+        if (copied) {
+            Text(
+                text = "已复制",
+                style = MaterialTheme.typography.labelMedium,
+                color = PaperTheme.colors.inkTertiary,
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .padding(end = 40.dp),
+            )
+        }
+        IconButton(
+            onClick = {
+                clipboard.setPrimaryClip(
+                    android.content.ClipData.newPlainText("LaTeX 公式", block.latex),
+                )
+                copied = true
+            },
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .size(40.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.ContentCopy,
+                contentDescription = "复制公式源码",
+                tint = PaperTheme.colors.inkTertiary,
+                modifier = Modifier.size(17.dp),
+            )
+        }
+    }
+}
+
+internal fun hasMath(inlines: List<MdInline>): Boolean = inlines.any {
+    it is MdInline.Math || (it is MdInline.Styled && hasMath(it.children)) ||
+        (it is MdInline.Link && hasMath(it.children))
+}
+
+@Composable
+internal fun MathParagraphView(
+    inlines: List<MdInline>,
+    onCitationClick: (Int) -> Unit,
+    color: ComposeColor,
+    style: TextStyle,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val density = LocalDensity.current
+    val textSizePx = with(density) {
+        (if (style.fontSize == TextUnit.Unspecified) MaterialTheme.typography.bodyLarge.fontSize else style.fontSize).toPx()
+    }
+    val fontSizeDp = textSizePx / density.density
+    val plain = remember(inlines) { mathAwarePlainText(inlines) }
+    var rendered by remember(inlines, textSizePx, color) { mutableStateOf<Spanned?>(null) }
+
+    LaunchedEffect(inlines, textSizePx, color) {
+        rendered = runCatching {
+            val builder = SpannableStringBuilder()
+            appendMathInlines(
+                context = context,
+                builder = builder,
+                inlines = inlines,
+                fontSizeDp = fontSizeDp,
+                color = color.toArgb(),
+                onCitationClick = onCitationClick,
+            )
+            builder as Spanned
+        }.getOrNull()
+    }
+
+    AndroidView(
+        factory = { viewContext ->
+            TextView(viewContext).apply {
+                setTextIsSelectable(true)
+                movementMethod = LinkMovementMethod.getInstance()
+                setLineSpacing(0f, 1.25f)
+                setPadding(0, 0, 0, 0)
+            }
+        },
+        update = { textView ->
+            textView.setTextColor(color.toArgb())
+            textView.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, textSizePx)
+            textView.contentDescription = plain
+            textView.text = rendered ?: mathFallbackSpanned(inlines, color.toArgb(), onCitationClick)
+        },
+        modifier = modifier
+            .fillMaxWidth()
+            .semantics { contentDescription = plain },
+    )
+}
+
+private suspend fun appendMathInlines(
+    context: Context,
+    builder: SpannableStringBuilder,
+    inlines: List<MdInline>,
+    fontSizeDp: Float,
+    color: Int,
+    onCitationClick: (Int) -> Unit,
+    styled: MdInline.Styled? = null,
+) {
+    inlines.forEach { inline ->
+        val start = builder.length
+        when (inline) {
+            is MdInline.Text -> builder.append(inline.text)
+            is MdInline.Styled -> appendMathInlines(context, builder, inline.children, fontSizeDp, color, onCitationClick, inline)
+            is MdInline.Code -> {
+                builder.append(inline.text)
+                builder.setSpan(TypefaceSpan("monospace"), start, builder.length)
+                builder.setSpan(BackgroundColorSpan(0x16000000), start, builder.length)
+            }
+            is MdInline.Link -> {
+                appendMathInlines(context, builder, inline.children, fontSizeDp, color, onCitationClick, styled)
+                if (isSafeWebUrl(inline.url)) {
+                    builder.setSpan(URLSpan(inline.url), start, builder.length)
+                    builder.setSpan(UnderlineSpan(), start, builder.length)
+                }
+            }
+            is MdInline.Break -> builder.append(if (inline.hard) "\n" else " ")
+            is MdInline.Math -> {
+                builder.append('\u200B')
+                builder.setSpan(
+                    CachedMathSpan(
+                        renderMath(
+                            context = context,
+                            latex = inline.latex,
+                            fontSizePx = fontSizeDp * context.resources.displayMetrics.density,
+                            color = color,
+                            displayMode = false,
+                        ),
+                    ),
+                    start,
+                    builder.length,
+                    Spannable.SPAN_EXCLUSIVE_EXCLUSIVE,
+                )
+            }
+            is MdInline.ImageRef -> builder.append(inline.alt.ifBlank { "[图片]" })
+            is MdInline.Citation -> {
+                builder.append("[${inline.index}]")
+                builder.setSpan(CitationClickableSpan(color) { onCitationClick(inline.index) }, start, builder.length)
+                builder.setSpan(SuperscriptSpan(), start, builder.length)
+                builder.setSpan(RelativeSizeSpan(0.65f), start, builder.length)
+            }
+            else -> Unit
+        }
+        if (styled != null && inline !is MdInline.Math && builder.length > start) {
+            if (styled.bold) builder.setSpan(StyleSpan(android.graphics.Typeface.BOLD), start, builder.length)
+            if (styled.italic) builder.setSpan(StyleSpan(android.graphics.Typeface.ITALIC), start, builder.length)
+            if (styled.strike) builder.setSpan(StrikethroughSpan(), start, builder.length)
+            if (styled.underline) builder.setSpan(UnderlineSpan(), start, builder.length)
+            if (styled.superscript) builder.setSpan(SuperscriptSpan(), start, builder.length)
+            if (styled.subscript) builder.setSpan(SubscriptSpan(), start, builder.length)
+        }
+    }
+}
+
+private class CitationClickableSpan(
+    private val color: Int,
+    private val onClick: () -> Unit,
+) : ClickableSpan() {
+    override fun onClick(widget: View) = onClick()
+    override fun updateDrawState(ds: TextPaint) {
+        ds.color = color
+        ds.isUnderlineText = false
+    }
+}
+
+private fun SpannableStringBuilder.setSpan(span: Any, start: Int, end: Int) {
+    setSpan(span, start, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+}
+
+private fun mathAwarePlainText(inlines: List<MdInline>): String = buildString {
+    fun appendMathText(items: List<MdInline>): Unit = items.forEach { inline ->
+        when (inline) {
+            is MdInline.Text -> append(inline.text)
+            is MdInline.Styled -> appendMathText(inline.children)
+            is MdInline.Code -> append(inline.text)
+            is MdInline.Link -> appendMathText(inline.children)
+            is MdInline.Break -> append(if (inline.hard) '\n' else ' ')
+            is MdInline.Math -> append("数学公式：${inline.latex}")
+            is MdInline.ImageRef -> append(inline.alt)
+            is MdInline.Citation -> append("[${inline.index}]")
+            else -> Unit
+        }
+    }
+    appendMathText(inlines)
+}
+
+private fun mathFallbackSpanned(
+    inlines: List<MdInline>,
+    color: Int,
+    onCitationClick: (Int) -> Unit,
+): Spanned = SpannableStringBuilder().apply {
+    fun appendFallback(items: List<MdInline>): Unit = items.forEach { inline ->
+        val start = length
+        when (inline) {
+            is MdInline.Text -> append(inline.text)
+            is MdInline.Styled -> appendFallback(inline.children)
+            is MdInline.Code -> append(inline.text)
+            is MdInline.Link -> appendFallback(inline.children)
+            is MdInline.Break -> append(if (inline.hard) '\n' else ' ')
+            is MdInline.Math -> append("${'$'}${inline.latex}${'$'}")
+            is MdInline.ImageRef -> append(inline.alt)
+            is MdInline.Citation -> {
+                append("[${inline.index}]")
+                setSpan(CitationClickableSpan(color) { onCitationClick(inline.index) }, start, length)
+            }
+            else -> Unit
+        }
+    }
+    appendFallback(inlines)
+}

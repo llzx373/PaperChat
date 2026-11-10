@@ -14,6 +14,7 @@ coroutines = "1.11.0"
 coil = "3.6.3"
 commonmark = "0.30.0"
 pdfbox = "2.0.27.0"
+ratex = "0.1.15"
 junit = "4.13.2"
 truth = "1.4.4"
 turbine = "1.2.1"
@@ -60,6 +61,7 @@ commonmark-ext-gfm-strikethrough = { module = "org.commonmark:commonmark-ext-gfm
 commonmark-ext-task-list-items = { module = "org.commonmark:commonmark-ext-task-list-items", version.ref = "commonmark" }
 
 pdfbox-android = { module = "com.tom-roush:pdfbox-android", version.ref = "pdfbox" }
+ratex-android = { module = "io.github.erweixin:ratex-android", version.ref = "ratex" }
 
 junit = { module = "junit:junit", version.ref = "junit" }
 truth = { module = "com.google.truth:truth", version.ref = "truth" }

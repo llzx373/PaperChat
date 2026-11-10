@@ -357,7 +357,7 @@ v1.0 不实现。后续版本使用系统语音输入与 TTS，不申请后台�
 | 表格 | `[x]` | 按内容自适应列宽、支持 GFM 对齐，超宽横向滚动，首行加粗 |
 | 任务列表 | `[x]` | 只读勾选样式 |
 | 脚注 `[1]` | `[x]` | 引用上标可点击定位来源 |
-| 数学公式 | `[ ]` | 后续版本；v1.0 按源码文本展示 |
+| 数学公式 | `[x]` | 四种常用定界符；RaTeX 原生离线渲染，行内基线对齐、块公式滚动与源码复制 |
 | HTML 内联 | `[x]` | 常见标签映射为样式，其余按纯文本展示 |
 
 #### FR-RENDER-02 代码块 `[x]`
@@ -857,6 +857,7 @@ InkPageTransition(
 | 图片 | Coil 3 |
 | 文档 | PdfBox-Android（PDF 文本层）+ 系统 PdfRenderer（扫描页）+ 自研 DOCX / 文本提取 |
 | Markdown | commonmark-java + GFM Tables 扩展 + 自研 Compose 渲染 |
+| 数学公式 | RaTeX 0.1.15（Rust + Android Canvas，KaTeX 字体本地打包，无 WebView / CDN） |
 | 构建 | Gradle KTS + Version Catalog |
 | SDK | minSdk 35 / target 36 / compileSdk 37 |
 | Java | 编译目标 17，构建 JDK 21 |
@@ -1293,7 +1294,8 @@ URL: https://...
 - 代码高亮由 `CodeHighlighter` 完成：覆盖 Kotlin、Java、Python、JS/TS、C/C++、C#、Go、Rust、Swift、Shell、SQL、JSON、YAML、TOML、Ruby、PHP、Dart、Lua、R、PowerShell、HTML/XML、CSS 等常见语言；未闭合字符串在换行处截断，避免流式期间污染后续文本。
 - 流式渲染策略：维护完整文本 buffer，UI 更新按 50ms 合并；解析在后台线程执行，新结果完成前保留上一次渲染结果；结束时始终渲染完整内容；CommonMark 支持未闭合代码块。
 - 块级动效参数化，未变化的块跳过重组；流式表格冻结列宽，结束后统一校准。
-- 公式 v1.0 按源码展示。
+- 数学公式支持 `$...$`、`$$...$$`、`\(...\)` 与 `\[...\]`；CommonMark 解析前以保护状态机排除代码、链接 URL 和图片地址，处理转义美元、货币及未闭合流式尾部。
+- 公式使用 RaTeX 原生 Rust + Canvas 在 IO 线程解析与栅格化，结果缓存 80 项；不使用 WebView、CDN 或远程脚本。行内公式使用带缓存的 `ReplacementSpan` 对齐基线；块公式支持居中、横向滚动、复制源码和失败回退；TalkBack 朗读“数学公式 + LaTeX 源码”，颜色跟随纸张深浅色与字号。
 
 ### 5.9 密钥与安全
 
@@ -1369,7 +1371,7 @@ OkHttpClient.Builder()
 | `GenerationOverridesTest` | 参数范围、全局 / 会话解析、恢复默认、模型输出回退、协议能力 |
 | `ConversationMarkdownTest` | 会话 Markdown 导出、来源列表、空占位跳过、文件名清洗 |
 | `AttachmentBudgetTest` | 图片固定 token、文档文本 token 估算 |
-| `MarkdownParserTest` | 标题、列表、任务列表、引用、代码块、表格与对齐、图片、删除线、自动链接、内联 HTML、URL 白名单、引用上标、流式尾块 |
+| `MarkdownParserTest` | CommonMark 回归、四种公式定界符、多公式、转义美元、货币、代码 / 链接排除、未闭合流式公式 |
 | `CodeHighlighterTest` | Kotlin / Python / SQL / JSON / HTML 高亮、未闭合字符串、未知语言回退 |
 | `TableColumnWidthTest` | 短列保持、长列压缩、等比拉伸、最小宽度与无界宽度 |
 | `SearchProviderPolicyTest` | 搜索提供商启用 / 禁用、Key 检查与回退 |
@@ -1387,10 +1389,10 @@ OkHttpClient.Builder()
 | `GenerationParamsEditorTest` | 数值参数与推理等级保存、恢复默认（Compose UI） |
 | `ProviderRepositoryTest` | 名称校验、不可用模型、锁定协议、密钥存取（仪器测试） |
 | `ChatDaoTest` | DAO、字面量搜索、同时间戳顺序、级联删除、附件排序（仪器测试） |
-| `DatabaseMigrationTest` | 迁移 1→9、线性消息转消息树、摘要表创建、会话生成参数字段（仪器测试） |
+| `DatabaseMigrationTest` | 迁移 1→10、线性消息转消息树、摘要表创建、会话生成参数字段（仪器测试） |
 | `PaperComposerTest` | 发送、停止、离线禁用、工具能力、附件菜单、搜索开关（Compose UI） |
 | `MessageItemTest` | 来源、AI 标识、文档附件、分支序号与禁用状态（Compose UI） |
-| `MarkdownViewTest` | 任务列表、表格、裸链接、内联 HTML、行内图片、流式后台解析、代码复制（Compose UI） |
+| `MarkdownViewTest` | 既有 Markdown 回归、行内 / 块级公式、源码复制、失败回退、横向滚动、深色与 200% 字号、TalkBack 语义、50 条公式混合长回答（Compose UI） |
 | `SearchProvidersPageTest` | 提供商开关、保存回退（Compose UI） |
 | `AddProviderPageTest` | 新增供应商表单（Compose UI） |
 

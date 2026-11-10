@@ -158,6 +158,141 @@ class MarkdownParserTest {
     }
 
     @Test
+    fun parsesFourMathDelimitersAndMultipleFormulas() {
+        val blocks = MarkdownParser.parse(
+            """
+            行内 ${'$'}a_b^2 + \frac{1}{2}${'$'} 与 \(x_i + y_i\)。
+
+            ${'$'}${'$'}
+            \int_0^\infty e^{-x^2}\,dx = \frac{\sqrt{\pi}}{2}
+            ${'$'}${'$'}
+
+            \[
+            \begin{matrix} a & b \\ c & d \end{matrix}
+            \]
+            """.trimIndent(),
+        )
+
+        val inline = (blocks[0] as MdBlock.Paragraph).inlines.filterIsInstance<MdInline.Math>()
+        assertThat(inline.map { it.latex }).containsExactly(
+            "a_b^2 + \\frac{1}{2}",
+            "x_i + y_i",
+        ).inOrder()
+        assertThat(blocks[1]).isEqualTo(
+            MdBlock.MathBlock("\\int_0^\\infty e^{-x^2}\\,dx = \\frac{\\sqrt{\\pi}}{2}"),
+        )
+        assertThat(blocks[2]).isEqualTo(
+            MdBlock.MathBlock("\\begin{matrix} a & b \\\\ c & d \\end{matrix}"),
+        )
+    }
+
+    @Test
+    fun mathDoesNotChangeMarkdownInsideFormula() {
+        val inlines = (MarkdownParser.parse("公式 ${'$'}a_b * c_i${'$'} **粗体**")
+            .single() as MdBlock.Paragraph).inlines
+
+        assertThat(inlines.filterIsInstance<MdInline.Math>().single().latex)
+            .isEqualTo("a_b * c_i")
+        assertThat(inlines.filterIsInstance<MdInline.Styled>().single().bold).isTrue()
+    }
+
+    @Test
+    fun escapedDollarsCurrencyAndOrdinaryDollarsStayText() {
+        val content = "美元 \\${'$'}5、价格 ${'$'}5 与 ${'$'}6，普通 ${'$'} 符号，公式 ${'$'}x + 1${'$'}"
+        val inlines = (MarkdownParser.parse(content).single() as MdBlock.Paragraph).inlines
+
+        assertThat(inlines.filterIsInstance<MdInline.Math>().single().latex).isEqualTo("x + 1")
+        assertThat(inlines.filterIsInstance<MdInline.Text>().joinToString("") { it.text })
+            .contains("价格 ${'$'}5 与 ${'$'}6")
+    }
+
+    @Test
+    fun codeLinksAndImageDestinationsExcludeMath() {
+        val content = """
+            行内代码 `${'$'}x${'$'}` 与 [链接](https://example.com/${'$'}a_b${'$'}?x=${'$'}y${'$'})。
+
+            ![图片](https://example.com/${'$'}formula${'$'}.png)
+
+            ```latex
+            ${'$'}${'$'}a_b${'$'}${'$'}
+            ${'$'}x_i${'$'}
+            ```
+        """.trimIndent()
+        val blocks = MarkdownParser.parse(content)
+        val inlines = (blocks[0] as MdBlock.Paragraph).inlines
+
+        assertThat(inlines.filterIsInstance<MdInline.Code>().single().text).isEqualTo("${'$'}x${'$'}")
+        assertThat(inlines.filterIsInstance<MdInline.Link>().single().url)
+            .isEqualTo("https://example.com/${'$'}a_b${'$'}?x=${'$'}y${'$'}")
+        assertThat((blocks[1] as MdBlock.Image).url).isEqualTo("https://example.com/${'$'}formula${'$'}.png")
+        assertThat((blocks[2] as MdBlock.Code).code).contains("${'$'}${'$'}a_b${'$'}${'$'}")
+        assertThat(blocks.filterIsInstance<MdBlock.MathBlock>()).isEmpty()
+        assertThat(inlines.filterIsInstance<MdInline.Math>()).isEmpty()
+    }
+
+    @Test
+    fun indentedCodeAndAutolinksKeepDollarSigns() {
+        val blocks = MarkdownParser.parse(
+            """
+                ${'$'}x_i${'$'}
+
+            https://example.com/${'$'}a_b${'$'} 与 <https://example.com/${'$'}c_d${'$'}>
+            """.trimIndent(),
+        )
+
+        assertThat((blocks[0] as MdBlock.Code).code).contains("${'$'}x_i${'$'}")
+        val inlines = (blocks[1] as MdBlock.Paragraph).inlines
+        assertThat(inlines.filterIsInstance<MdInline.Link>().map { it.url })
+            .containsExactly(
+                "https://example.com/${'$'}a_b${'$'}",
+                "https://example.com/${'$'}c_d${'$'}",
+            )
+        assertThat(inlines.filterIsInstance<MdInline.Math>()).isEmpty()
+    }
+
+    @Test
+    fun unclosedStreamingMathRemainsSourceText() {
+        listOf("前文 ${'$'}x_i +", "${'$'}${'$'}\\frac{1}{2", "\\(x_i", "\\[\\frac{1}{2}").forEach { content ->
+            val blocks = MarkdownParser.parse(content)
+            assertThat(blocks.filterIsInstance<MdBlock.MathBlock>()).isEmpty()
+            assertThat(
+                blocks.filterIsInstance<MdBlock.Paragraph>()
+                    .flatMap { it.inlines }
+                    .filterIsInstance<MdInline.Math>(),
+            ).isEmpty()
+        }
+    }
+
+    @Test
+    fun adjacentAndStandaloneMathBecomeSeparateBlocks() {
+        val blocks = MarkdownParser.parse("${'$'}${'$'}x${'$'}${'$'}\n\n${'$'}${'$'}y${'$'}${'$'}\n\n正文 ${'$'}z${'$'}")
+
+        assertThat(blocks[0]).isEqualTo(MdBlock.MathBlock("x"))
+        assertThat(blocks[1]).isEqualTo(MdBlock.MathBlock("y"))
+        assertThat(
+            (blocks[2] as MdBlock.Paragraph).inlines.filterIsInstance<MdInline.Math>().single().latex,
+        ).isEqualTo("z")
+    }
+
+    @Test
+    fun parsesFiftyInlineFormulasAndOneBlockFormula() {
+        val content = buildString {
+            repeat(50) { index ->
+                append("第 $index 项 ${'$'}x_{$index} = \\frac{$index}{2}${'$'}。\n\n")
+            }
+            append("${'$'}${'$'}\\begin{cases} x + 1, & x \\geq 0 \\\\ 0, & x < 0 \\end{cases}${'$'}${'$'}")
+        }
+
+        val blocks = MarkdownParser.parse(content)
+        assertThat(blocks.filterIsInstance<MdBlock.MathBlock>()).hasSize(1)
+        assertThat(
+            blocks.filterIsInstance<MdBlock.Paragraph>().sumOf { paragraph ->
+                paragraph.inlines.count { it is MdInline.Math }
+            },
+        ).isEqualTo(50)
+    }
+
+    @Test
     fun onlyHttpAndHttpsUrlsAreAllowed() {
         assertThat(isSafeWebUrl("https://example.com")).isTrue()
         assertThat(isSafeWebUrl("HTTP://example.com")).isTrue()

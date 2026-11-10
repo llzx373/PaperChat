@@ -1,11 +1,18 @@
 package com.paperchat.ui.markdown
 
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.paperchat.ui.theme.PaperChatTheme
 import org.junit.Rule
@@ -100,6 +107,183 @@ class MarkdownViewTest {
 
         compose.onNodeWithText("已经出现的文字", substring = true).assertExists()
         compose.onNodeWithText("加上新到达的文字", substring = true).assertExists()
+    }
+
+    @Test
+    fun rendersBlockMathWithCopyAndAccessibilitySource() {
+        show("${'$'}${'$'}\\frac{-b \\pm \\sqrt{b^2-4ac}}{2a}${'$'}${'$'}")
+
+        compose.waitUntil(timeoutMillis = 10_000) {
+            compose.onAllNodesWithContentDescription("数学公式：", substring = true)
+                .fetchSemanticsNodes().isNotEmpty() &&
+                compose.onAllNodesWithText("公式渲染中…").fetchSemanticsNodes().isEmpty()
+        }
+        compose.onNodeWithContentDescription(
+            "数学公式：\\frac{-b \\pm \\sqrt{b^2-4ac}}{2a}",
+        ).assertExists()
+        compose.onNodeWithContentDescription("复制公式源码").assertExists()
+        compose.onAllNodesWithText("公式渲染中…").assertCountEquals(0)
+        compose.onAllNodesWithText("\\frac{-b \\pm \\sqrt{b^2-4ac}}{2a}")
+            .assertCountEquals(0)
+    }
+
+    @Test
+    fun nativeRendererProducesNonTransparentFormulaBitmap() {
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        listOf(
+            "\\int_0^\\infty e^{-x^2}\\,dx = \\frac{\\sqrt{\\pi}}{2}",
+            "\\begin{matrix} a & b \\\\ c & d \\end{matrix}",
+            "x_i^2 + y_i^2",
+            "\\frac{-b \\pm \\sqrt{b^2-4ac}}{2a}",
+            "\\begin{cases} x + 1, & x \\geq 0 \\\\ 0, & x < 0 \\end{cases}",
+        ).forEach { latex ->
+            val rendered = kotlinx.coroutines.runBlocking {
+                renderMath(context, latex, 48f, android.graphics.Color.BLACK, true)
+            }
+            val pixels = IntArray(rendered.bitmap.width * rendered.bitmap.height)
+            rendered.bitmap.getPixels(pixels, 0, rendered.bitmap.width, 0, 0, rendered.bitmap.width, rendered.bitmap.height)
+
+            com.google.common.truth.Truth.assertThat(rendered.bitmap.width).isGreaterThan(0)
+            com.google.common.truth.Truth.assertThat(pixels.any { it ushr 24 != 0 }).isTrue()
+        }
+    }
+
+    @Test
+    fun nativeRendererSupportsAllPaperTones() {
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        com.paperchat.data.settings.PaperTone.all.forEach { tone ->
+            val rendered = kotlinx.coroutines.runBlocking {
+                renderMath(
+                    context,
+                    "x_i^2 + \\frac{1}{2}",
+                    48f,
+                    com.paperchat.ui.theme.paperColorsFor(tone, false).ink.toArgb(),
+                    true,
+                )
+            }
+            val pixels = IntArray(rendered.bitmap.width * rendered.bitmap.height)
+            rendered.bitmap.getPixels(pixels, 0, rendered.bitmap.width, 0, 0, rendered.bitmap.width, rendered.bitmap.height)
+            com.google.common.truth.Truth.assertThat(pixels.any { it ushr 24 != 0 }).isTrue()
+        }
+    }
+
+    @Test
+    fun copiesBlockMathLatexSource() {
+        var clipboard: android.content.ClipboardManager? = null
+        compose.setContent {
+            clipboard = androidx.compose.ui.platform.LocalContext.current
+                .getSystemService(android.content.ClipboardManager::class.java)
+            PaperChatTheme(motionScale = 0f) {
+                MarkdownView("${'$'}${'$'}\\frac{1}{2}${'$'}${'$'}")
+            }
+        }
+
+        compose.runOnIdle {
+            clipboard?.setPrimaryClip(android.content.ClipData.newPlainText("probe", "clipboard_probe"))
+            com.google.common.truth.Truth.assertThat(
+                clipboard?.primaryClip?.getItemAt(0)?.text?.toString(),
+            ).isEqualTo("clipboard_probe")
+        }
+
+        compose.onNodeWithContentDescription("复制公式源码")
+            .performClick()
+
+        compose.onNodeWithText("已复制").assertExists()
+        compose.runOnIdle {
+            com.google.common.truth.Truth.assertThat(
+                clipboard?.primaryClip?.getItemAt(0)?.text?.toString(),
+            ).isEqualTo("\\frac{1}{2}")
+        }
+    }
+
+    @Test
+    fun rendersInlineMathWithSurroundingTextAndTalkBackSource() {
+        show("圆的面积 ${'$'}S = \\pi r^2${'$'}，其中 ${'$'}r${'$'} 是半径。")
+
+        compose.waitUntil(timeoutMillis = 10_000) {
+            compose.onAllNodesWithContentDescription("数学公式：S = \\pi r^2", substring = true)
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithContentDescription("数学公式：r", substring = true).assertExists()
+        compose.onNodeWithContentDescription("圆的面积", substring = true).assertExists()
+    }
+
+    @Test
+    fun invalidMathFallsBackToLatexSource() {
+        show("${'$'}${'$'}\\definitelynotacommand{x}${'$'}${'$'}")
+
+        compose.waitUntil(timeoutMillis = 10_000) {
+            compose.onAllNodesWithText("\\definitelynotacommand{x}")
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithContentDescription("复制公式源码").assertExists()
+    }
+
+    @Test
+    fun wideMathCanScrollAndSupportsLargeTextAndDarkTheme() {
+        compose.setContent {
+            PaperChatTheme(darkTheme = true, paperTone = "morning", fontScale = 2f, motionScale = 0f) {
+                MarkdownView("${'$'}${'$'}\\sum_{i=1}^{100} \\frac{a_i + b_i + c_i + d_i}{\\sqrt{x_i^2 + y_i^2}}${'$'}${'$'}")
+            }
+        }
+
+        compose.waitUntil(timeoutMillis = 10_000) {
+            compose.onAllNodesWithContentDescription("数学公式：", substring = true)
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithContentDescription("数学公式：", substring = true)
+            .assert(SemanticsMatcher.keyIsDefined(SemanticsActions.ScrollBy))
+    }
+
+    @Test
+    fun streamingMathAppearsOnlyAfterClosingDelimiter() {
+        val content = androidx.compose.runtime.mutableStateOf("计算 ${'$'}${'$'}\\frac{1}{2")
+        compose.setContent {
+            PaperChatTheme(motionScale = 0f) {
+                MarkdownView(content = content.value, streaming = true)
+            }
+        }
+        compose.onNodeWithContentDescription("数学公式：", substring = true).assertDoesNotExist()
+
+        compose.runOnIdle { content.value = "计算 ${'$'}${'$'}\\frac{1}{2}${'$'}${'$'}" }
+
+        compose.waitUntil(timeoutMillis = 10_000) {
+            compose.onAllNodesWithContentDescription("数学公式：\\frac{1}{2}", substring = true)
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+    }
+
+    @Test
+    fun mixedLongAnswerRendersFiftyOfflineFormulas() {
+        val content = buildString {
+            append("| 项目 | 值 |\n| --- | --- |\n| 数列 | 50 |\n\n")
+            append("```text\noffline math\n```\n\n")
+            repeat(50) { index ->
+                append("第 $index 项 ${'$'}x_{$index} = \\frac{$index}{2}${'$'}。\n\n")
+            }
+            append("${'$'}${'$'}\\begin{cases} x + 1, & x \\geq 0 \\\\ 0, & x < 0 \\end{cases}${'$'}${'$'}")
+        }
+        compose.setContent {
+            PaperChatTheme(motionScale = 0f) {
+                androidx.compose.foundation.layout.Column(
+                    modifier = androidx.compose.ui.Modifier.verticalScroll(
+                        androidx.compose.foundation.rememberScrollState(),
+                    ),
+                ) {
+                    MarkdownView(content)
+                }
+            }
+        }
+
+        compose.waitForIdle()
+        com.google.common.truth.Truth.assertThat(
+            compose.onAllNodesWithContentDescription("数学公式：", substring = true)
+                .fetchSemanticsNodes().size,
+        ).isAtLeast(51)
+        compose.onNodeWithText("offline math", substring = true).assertExists()
+        compose.onNodeWithContentDescription("复制公式源码")
+            .performScrollTo()
+            .assertExists()
     }
 
     @Test

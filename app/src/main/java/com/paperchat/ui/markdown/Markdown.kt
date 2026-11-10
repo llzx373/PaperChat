@@ -135,6 +135,7 @@ sealed interface MdBlock {
     data class OrderedList(val start: Int, val items: List<MdListItem>) : MdBlock
     data class Quote(val children: List<MdBlock>) : MdBlock
     data class Code(val language: String?, val code: String) : MdBlock
+    data class MathBlock(val latex: String) : MdBlock
     data class Image(val url: String, val alt: String) : MdBlock
     data class Table(
         val header: List<List<MdInline>>,
@@ -156,6 +157,7 @@ sealed interface MdInline {
         val subscript: Boolean = false,
     ) : MdInline
     data class Code(val text: String) : MdInline
+    data class Math(val latex: String) : MdInline
     data class Link(val url: String, val children: List<MdInline>) : MdInline
     data class Break(val hard: Boolean) : MdInline
     data class ImageRef(val url: String, val alt: String) : MdInline
@@ -179,11 +181,21 @@ object MarkdownParser {
         )
         .build()
 
+    private val protectedMath = ThreadLocal<Map<String, ProtectedMath>>()
+
     fun parse(markdown: String): List<MdBlock> {
         if (markdown.isBlank()) return emptyList()
-        val document = parser.parse(markdown) as Document
-        return toBlocks(document)
+        val protectedMarkdown = protectMath(markdown)
+        protectedMath.set(protectedMarkdown.formulas)
+        return try {
+            val document = parser.parse(protectedMarkdown.markdown) as Document
+            toBlocks(document)
+        } finally {
+            protectedMath.remove()
+        }
     }
+
+    private fun math(id: String): ProtectedMath? = protectedMath.get()?.get(id)
 
     private fun toBlocks(parent: Node): List<MdBlock> = blocksFrom(parent.firstChild)
 
@@ -219,6 +231,11 @@ object MarkdownParser {
 
     private fun paragraphBlock(node: Paragraph): MdBlock? {
         val meaningful = children(node).filterNot { it is SoftLineBreak || it is HardLineBreak }
+        val onlyMath = (meaningful.singleOrNull() as? CmText)?.literal
+            ?.let { mathTokenPattern.matchEntire(it) }
+            ?.let { math(it.groupValues[1]) }
+            ?.takeIf { it.block }
+        if (onlyMath != null) return MdBlock.MathBlock(onlyMath.latex)
         val onlyImage = meaningful.singleOrNull() as? Image
         if (onlyImage != null) {
             return MdBlock.Image(
@@ -288,6 +305,23 @@ object MarkdownParser {
     }
 
     private fun textInlines(text: String): List<MdInline> {
+        if (text.isEmpty()) return emptyList()
+        val parts = mutableListOf<MdInline>()
+        var cursor = 0
+        mathTokenPattern.findAll(text).forEach { match ->
+            if (match.range.first > cursor) {
+                parts += citationInlines(text.substring(cursor, match.range.first))
+            }
+            val formula = math(match.groupValues[1])
+            if (formula != null) parts += MdInline.Math(formula.latex)
+            else parts += MdInline.Text(match.value)
+            cursor = match.range.last + 1
+        }
+        if (cursor < text.length) parts += citationInlines(text.substring(cursor))
+        return parts
+    }
+
+    private fun citationInlines(text: String): List<MdInline> {
         if (text.isEmpty()) return emptyList()
         val parts = mutableListOf<MdInline>()
         var cursor = 0
@@ -527,12 +561,22 @@ private fun MarkdownBlockView(
                 5 -> MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold)
                 else -> MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold)
             }
-            Text(
-                text = inlinesToAnnotatedString(block.inlines, onCitationClick),
-                color = colors.ink,
-                style = style,
-                modifier = decorated.fillMaxWidth(),
-            )
+            if (hasMath(block.inlines)) {
+                MathParagraphView(
+                    inlines = block.inlines,
+                    onCitationClick = onCitationClick,
+                    color = colors.ink,
+                    style = style,
+                    modifier = decorated.fillMaxWidth(),
+                )
+            } else {
+                Text(
+                    text = inlinesToAnnotatedString(block.inlines, onCitationClick),
+                    color = colors.ink,
+                    style = style,
+                    modifier = decorated.fillMaxWidth(),
+                )
+            }
         }
 
         is MdBlock.BulletList -> Column(
@@ -601,6 +645,8 @@ private fun MarkdownBlockView(
         }
 
         is MdBlock.Code -> CodeBlockView(block, decorated)
+
+        is MdBlock.MathBlock -> MathBlockView(block, decorated)
 
         is MdBlock.Image -> MarkdownImageView(block, decorated)
 
@@ -968,6 +1014,10 @@ private fun MarkdownParagraphText(
     streaming: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
+    if (hasMath(inlines)) {
+        MathParagraphView(inlines, onCitationClick, color, style, modifier)
+        return
+    }
     val colors = PaperTheme.colors
     val opener = LocalMarkdownImageOpener.current
     val rendered = remember(inlines, colors.accent, onCitationClick) {
@@ -1105,6 +1155,10 @@ private fun AnnotatedString.Builder.appendInlines(
             )
 
             is HtmlTagInline -> Unit
+
+            is MdInline.Math -> withStyle(style.merge(SpanStyle(fontFamily = FontFamily.Monospace))) {
+                append("$${inline.latex}$")
+            }
 
             is MdInline.Code -> withStyle(
                 style.merge(
