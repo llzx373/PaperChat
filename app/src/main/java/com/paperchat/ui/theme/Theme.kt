@@ -9,6 +9,7 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -34,12 +35,7 @@ fun PaperChatTheme(
     pageTransitionStyle: PageTransitionStyle = PageTransitionStyle.FADE,
     content: @Composable () -> Unit,
 ) {
-    val paper = when {
-        darkTheme -> DarkPaperColors
-        paperTone == PaperTone.RICE -> RicePaperColors
-        paperTone == PaperTone.COOL -> CoolPaperColors
-        else -> LightPaperColors
-    }
+    val paper = paperColorsFor(paperTone, darkTheme)
     val baseDensity = LocalDensity.current
     val scaledDensity = Density(
         density = baseDensity.density,
@@ -77,6 +73,7 @@ fun PaperChatTheme(
 
     CompositionLocalProvider(
         LocalPaperColors provides paper,
+        LocalPaperTone provides PaperTone.normalize(paperTone),
         LocalMotionScale provides motionScale.coerceIn(0f, 1f),
         LocalPageTransitionStyle provides pageTransitionStyle,
         LocalDensity provides scaledDensity,
@@ -90,9 +87,28 @@ fun PaperChatTheme(
     }
 }
 
+fun paperColorsFor(paperTone: String, darkTheme: Boolean): PaperColors = when {
+    darkTheme -> DarkPaperColors
+    paperTone == PaperTone.RICE -> RicePaperColors
+    paperTone == PaperTone.COOL -> CoolPaperColors
+    paperTone == PaperTone.GRAPH || paperTone == PaperTone.DOT_GRID -> CoolPaperColors
+    paperTone == PaperTone.KRAFT -> KraftPaperColors
+    paperTone == PaperTone.PARCHMENT -> ParchmentPaperColors
+    paperTone == PaperTone.STICKY_YELLOW -> StickyYellowPaperColors
+    paperTone == PaperTone.STICKY_GREEN -> StickyGreenPaperColors
+    else -> LightPaperColors
+}
+
+private val LocalPaperTone = staticCompositionLocalOf { PaperTone.MORNING }
+
 object PaperTheme {
     val colors: PaperColors
         @Composable
         @ReadOnlyComposable
         get() = LocalPaperColors.current
+
+    val paperTone: String
+        @Composable
+        @ReadOnlyComposable
+        get() = LocalPaperTone.current
 }

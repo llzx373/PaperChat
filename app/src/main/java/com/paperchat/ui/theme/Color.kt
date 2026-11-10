@@ -79,6 +79,82 @@ val CoolPaperColors = PaperColors(
     success = Color(0xFF4F6B4A),
 )
 
+val KraftPaperColors = PaperColors(
+    isDark = false,
+    desk = Color(0xFF17130E),
+    paper = Color(0xFFCDAF82),
+    paperTop = Color(0xFFD8BE93),
+    paperBottom = Color(0xFFBE9C6C),
+    paperElevated = Color(0xFFE2CBA4),
+    ink = Color(0xFF30261B),
+    inkSecondary = Color(0xFF66533D),
+    inkTertiary = Color(0xFF8A7355),
+    rule = Color(0xFFB4966C),
+    wash = Color(0xFFC4A476),
+    accent = Color(0xFF4A5D54),
+    accentWarm = Color(0xFF915438),
+    danger = Color(0xFFA43E2D),
+    gold = Color(0xFF9C7738),
+    success = Color(0xFF4F6542),
+)
+
+val ParchmentPaperColors = PaperColors(
+    isDark = false,
+    desk = Color(0xFF17140F),
+    paper = Color(0xFFEFE0BC),
+    paperTop = Color(0xFFF5E9CC),
+    paperBottom = Color(0xFFE4D1A8),
+    paperElevated = Color(0xFFFAF0D8),
+    ink = Color(0xFF33291D),
+    inkSecondary = Color(0xFF706049),
+    inkTertiary = Color(0xFF9A886C),
+    rule = Color(0xFFD7C398),
+    wash = Color(0xFFE7D5AE),
+    accent = Color(0xFF5C644D),
+    accentWarm = Color(0xFF985D3D),
+    danger = Color(0xFFAA4634),
+    gold = Color(0xFFAE8845),
+    success = Color(0xFF5C704B),
+)
+
+val StickyYellowPaperColors = PaperColors(
+    isDark = false,
+    desk = Color(0xFF19170D),
+    paper = Color(0xFFF4E688),
+    paperTop = Color(0xFFFAEF9C),
+    paperBottom = Color(0xFFEBD872),
+    paperElevated = Color(0xFFFFF4AA),
+    ink = Color(0xFF37321C),
+    inkSecondary = Color(0xFF6D663B),
+    inkTertiary = Color(0xFF979058),
+    rule = Color(0xFFD8C866),
+    wash = Color(0xFFEDE07B),
+    accent = Color(0xFF58623E),
+    accentWarm = Color(0xFF9B6138),
+    danger = Color(0xFFA74331),
+    gold = Color(0xFFA18135),
+    success = Color(0xFF5E7041),
+)
+
+val StickyGreenPaperColors = PaperColors(
+    isDark = false,
+    desk = Color(0xFF121710),
+    paper = Color(0xFFDCE8C7),
+    paperTop = Color(0xFFE8F0D5),
+    paperBottom = Color(0xFFCDDBB4),
+    paperElevated = Color(0xFFF0F6E2),
+    ink = Color(0xFF273023),
+    inkSecondary = Color(0xFF5D6953),
+    inkTertiary = Color(0xFF87957A),
+    rule = Color(0xFFBDCDA6),
+    wash = Color(0xFFD2DFBA),
+    accent = Color(0xFF496758),
+    accentWarm = Color(0xFF966044),
+    danger = Color(0xFFA74636),
+    gold = Color(0xFFA38A4B),
+    success = Color(0xFF507047),
+)
+
 val DarkPaperColors = PaperColors(
     isDark = true,
     desk = Color(0xFF0B0A09),

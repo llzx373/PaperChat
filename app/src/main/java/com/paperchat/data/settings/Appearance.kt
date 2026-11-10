@@ -4,11 +4,28 @@ object PaperTone {
     const val MORNING = "morning"
     const val RICE = "rice"
     const val COOL = "cool"
+    const val RULED = "ruled"
+    const val GRAPH = "graph"
+    const val DOT_GRID = "dot_grid"
+    const val KRAFT = "kraft"
+    const val PARCHMENT = "parchment"
+    const val STICKY_YELLOW = "sticky_yellow"
+    const val STICKY_GREEN = "sticky_green"
 
-    fun normalize(value: String): String = when (value) {
-        RICE, COOL -> value
-        else -> MORNING
-    }
+    val all = listOf(
+        MORNING,
+        RICE,
+        COOL,
+        RULED,
+        GRAPH,
+        DOT_GRID,
+        KRAFT,
+        PARCHMENT,
+        STICKY_YELLOW,
+        STICKY_GREEN,
+    )
+
+    fun normalize(value: String): String = if (value in all) value else MORNING
 }
 
 object DarkMode {

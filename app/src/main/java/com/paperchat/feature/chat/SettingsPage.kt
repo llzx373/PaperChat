@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
@@ -30,6 +31,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -57,6 +59,7 @@ import com.paperchat.ui.component.PaperChoiceChip
 import com.paperchat.ui.component.PaperFieldLabel
 import com.paperchat.ui.component.PaperSectionTitle
 import com.paperchat.ui.component.PaperSwitch
+import com.paperchat.ui.paper.PaperStockPreview
 import com.paperchat.ui.theme.PaperTheme
 import java.util.Locale
 
@@ -273,27 +276,33 @@ fun SettingsPage(
             Spacer(Modifier.height(38.dp))
             PaperSectionTitle("外观")
 
-            PaperFieldLabel("纸色")
+            PaperFieldLabel("纸张背景")
             Spacer(Modifier.height(9.dp))
-            Row(
-                modifier = Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                PaperChoiceChip(
-                    label = "晨纸",
-                    selected = draft.paperTone == PaperTone.MORNING,
-                    onClick = { draft = draft.copy(paperTone = PaperTone.MORNING) },
-                )
-                PaperChoiceChip(
-                    label = "米纸",
-                    selected = draft.paperTone == PaperTone.RICE,
-                    onClick = { draft = draft.copy(paperTone = PaperTone.RICE) },
-                )
-                PaperChoiceChip(
-                    label = "冷纸",
-                    selected = draft.paperTone == PaperTone.COOL,
-                    onClick = { draft = draft.copy(paperTone = PaperTone.COOL) },
-                )
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                listOf(
+                    "晨纸" to PaperTone.MORNING,
+                    "米纸" to PaperTone.RICE,
+                    "冷纸" to PaperTone.COOL,
+                    "横线纸" to PaperTone.RULED,
+                    "方格纸" to PaperTone.GRAPH,
+                    "点阵纸" to PaperTone.DOT_GRID,
+                    "牛皮纸" to PaperTone.KRAFT,
+                    "羊皮纸" to PaperTone.PARCHMENT,
+                    "柠檬便签" to PaperTone.STICKY_YELLOW,
+                    "薄荷便签" to PaperTone.STICKY_GREEN,
+                ).chunked(2).forEach { row ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        row.forEach { (label, tone) ->
+                            PaperBackgroundOption(
+                                label = label,
+                                paperTone = tone,
+                                selected = draft.paperTone == tone,
+                                onClick = { draft = draft.copy(paperTone = tone) },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
+                }
             }
 
             Spacer(Modifier.height(22.dp))
@@ -337,42 +346,6 @@ fun SettingsPage(
                         label = label,
                         selected = draft.fontScale == scale,
                         onClick = { draft = draft.copy(fontScale = scale) },
-                    )
-                }
-            }
-
-            Spacer(Modifier.height(22.dp))
-            PaperFieldLabel("动效强度")
-            Spacer(Modifier.height(9.dp))
-            Row(
-                modifier = Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                listOf(
-                    "精简" to MotionScale.REDUCED,
-                ).forEach { (label, scale) ->
-                    PaperChoiceChip(
-                        label = label,
-                        selected = draft.motionScale == scale,
-                        onClick = { draft = draft.copy(motionScale = scale) },
-                    )
-                }
-            }
-
-            Spacer(Modifier.height(22.dp))
-            PaperFieldLabel("页面转场")
-            Spacer(Modifier.height(9.dp))
-            Row(
-                modifier = Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                listOf(
-                    "简洁" to PageTransitionStyle.FADE,
-                ).forEach { (label, style) ->
-                    PaperChoiceChip(
-                        label = label,
-                        selected = draft.pageTransitionStyle == style,
-                        onClick = { draft = draft.copy(pageTransitionStyle = style) },
                     )
                 }
             }
@@ -579,6 +552,57 @@ private fun SettingsInfoDialog(
             )
         },
     )
+}
+
+@Composable
+private fun PaperBackgroundOption(
+    label: String,
+    paperTone: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = PaperTheme.colors
+    Row(
+        modifier = modifier
+            .height(66.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(colors.wash.copy(alpha = if (selected) 0.8f else 0.35f))
+            .border(
+                width = 1.dp,
+                color = if (selected) colors.accent else colors.rule.copy(alpha = 0.7f),
+                shape = RoundedCornerShape(12.dp),
+            )
+            .selectable(
+                selected = selected,
+                role = Role.RadioButton,
+                onClick = onClick,
+            )
+            .padding(horizontal = 9.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        PaperStockPreview(
+            paperTone = paperTone,
+            modifier = Modifier
+                .size(width = 42.dp, height = 48.dp)
+                .clip(RoundedCornerShape(5.dp)),
+        )
+        Spacer(Modifier.width(10.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodyMedium,
+            color = if (selected) colors.accent else colors.inkSecondary,
+            modifier = Modifier.weight(1f),
+        )
+        if (selected) {
+            Icon(
+                imageVector = Icons.Rounded.Check,
+                contentDescription = null,
+                tint = colors.accent,
+                modifier = Modifier.size(16.dp),
+            )
+        }
+    }
 }
 
 @Composable
