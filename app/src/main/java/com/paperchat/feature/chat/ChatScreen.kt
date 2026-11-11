@@ -907,7 +907,7 @@ private fun ChatPage(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Text(
-                                    text = "正在编辑这条消息，发送后将重新生成后续回答",
+                                    text = "正在编辑这条消息，发送后创建新分支，原对话保留",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = colors.inkTertiary,
                                     modifier = Modifier.weight(1f),

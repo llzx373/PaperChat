@@ -45,6 +45,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -304,12 +305,6 @@ fun SettingsPage(
                 color = colors.inkTertiary,
             )
 
-            Spacer(Modifier.height(18.dp))
-            Text(
-                text = "Debug 构建会从仓库根目录 .env 读取 DEEPSEEK_API_KEY、BOCHA_API_KEY 与 SILICONFLOW_API_KEY；其他服务商需要在供应商页面手动填写。",
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.inkTertiary,
-            )
 
             Spacer(Modifier.height(38.dp))
             PaperSectionTitle("外观")
@@ -719,12 +714,19 @@ fun SettingsPage(
             onDismiss = { dialog = null },
         )
 
-        SettingsDialog.Feedback -> SettingsInfoDialog(
-            title = "反馈",
-            body = "当前版本尚未接入在线反馈渠道。\n\n" +
-                "如需反馈问题，可以在项目仓库提交 Issue，或附上复现步骤与设备信息。",
-            onDismiss = { dialog = null },
-        )
+        SettingsDialog.Feedback -> {
+            val uriHandler = LocalUriHandler.current
+            SettingsInfoDialog(
+                title = "反馈",
+                body = "在项目仓库提交 Issue 时，请附上问题描述、复现步骤、应用版本与设备信息。",
+                onDismiss = { dialog = null },
+                actionLabel = "打开 Issue",
+                onAction = {
+                    uriHandler.openUri("https://example.invalid/paperchat/issues")
+                    dialog = null
+                },
+            )
+        }
 
         null -> Unit
     }
@@ -777,6 +779,8 @@ private fun SettingsInfoDialog(
     title: String,
     body: String,
     onDismiss: () -> Unit,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null,
 ) {
     val colors = PaperTheme.colors
     AlertDialog(
@@ -788,10 +792,21 @@ private fun SettingsInfoDialog(
         text = { Text(body, style = MaterialTheme.typography.bodyMedium) },
         confirmButton = {
             PaperTextButton(
-                text = "知道了",
-                onClick = onDismiss,
+                text = actionLabel ?: "知道了",
+                onClick = onAction ?: onDismiss,
                 color = colors.accent,
             )
+        },
+        dismissButton = if (actionLabel != null) {
+            {
+                PaperTextButton(
+                    text = "知道了",
+                    onClick = onDismiss,
+                    color = colors.inkTertiary,
+                )
+            }
+        } else {
+            null
         },
     )
 }

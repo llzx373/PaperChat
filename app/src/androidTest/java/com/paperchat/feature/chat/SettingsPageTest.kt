@@ -114,5 +114,8 @@ class SettingsPageTest {
         assertEquals(false, saved?.autoCompactEnabled)
         assertEquals(8, saved?.compactRecentMessages)
         assertEquals("", saved?.compactModelId)
+
+        compose.onNodeWithText("反馈").performScrollTo().performClick()
+        compose.onNodeWithText("打开 Issue").assertExists()
     }
 }
