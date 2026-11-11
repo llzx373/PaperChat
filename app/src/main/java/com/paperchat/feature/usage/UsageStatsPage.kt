@@ -102,7 +102,8 @@ fun UsageStatsPage(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .navigationBarsPadding(),
+                .navigationBarsPadding()
+                .testTag("usage-stats-list"),
             contentPadding = androidx.compose.foundation.layout.PaddingValues(
                 start = 24.dp,
                 end = 24.dp,
@@ -327,6 +328,7 @@ private fun UsageYearHeatmap(
     val scroll = rememberScrollState()
     val colors = PaperTheme.colors
     val maxValue = stats.maxOfOrNull { it.metricValue(metric) }?.coerceAtLeast(1L) ?: 1L
+    val cellSize = 48.dp
 
     LaunchedEffect(heatmap.weeks.size, scroll.maxValue) {
         scroll.scrollTo(scroll.maxValue)
@@ -336,7 +338,7 @@ private fun UsageYearHeatmap(
         Column(Modifier.width(28.dp)) {
             Spacer(Modifier.height(22.dp))
             (0..6).forEach { day ->
-                Box(Modifier.height(15.dp), contentAlignment = Alignment.CenterStart) {
+                Box(Modifier.height(cellSize), contentAlignment = Alignment.CenterStart) {
                     if (day in listOf(0, 2, 4)) {
                         Text(
                             text = listOf("一", "三", "五")[day / 2],
@@ -354,7 +356,7 @@ private fun UsageYearHeatmap(
         ) {
             Box(
                 Modifier
-                    .width((heatmap.weeks.size * 15).dp)
+                    .width(cellSize * heatmap.weeks.size)
                     .height(22.dp),
             ) {
                 heatmap.monthMarkers.forEach { marker ->
@@ -362,7 +364,7 @@ private fun UsageYearHeatmap(
                         text = marker.label,
                         style = MaterialTheme.typography.labelSmall,
                         color = colors.inkTertiary,
-                        modifier = Modifier.offset(x = (marker.weekIndex * 15).dp),
+                        modifier = Modifier.offset(x = cellSize * marker.weekIndex),
                     )
                 }
             }
@@ -370,7 +372,7 @@ private fun UsageYearHeatmap(
                 heatmap.weeks.forEach { week ->
                     Column {
                         week.forEach { cell ->
-                            Box(Modifier.size(15.dp), contentAlignment = Alignment.Center) {
+                            Box(Modifier.size(cellSize), contentAlignment = Alignment.Center) {
                                 val date = cell.date
                                 if (date != null) {
                                     val value = cell.stat?.metricValue(metric) ?: 0L
@@ -391,21 +393,27 @@ private fun UsageYearHeatmap(
                                     val description = dayDescription(date, cell.stat, metric)
                                     Box(
                                         Modifier
-                                            .size(12.dp)
+                                            .size(cellSize)
                                             .testTag("usage-day-$date")
-                                            .clip(RoundedCornerShape(2.dp))
-                                            .background(cellColor)
-                                            .border(
-                                                width = if (date == selectedDate) 2.dp else 1.dp,
-                                                color = borderColor,
-                                                shape = RoundedCornerShape(2.dp),
-                                            )
                                             .clickable { onSelectDate(date) }
                                             .semantics {
                                                 contentDescription = description
                                                 role = Role.Button
                                             },
-                                    )
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Box(
+                                            Modifier
+                                                .size(18.dp)
+                                                .clip(RoundedCornerShape(3.dp))
+                                                .background(cellColor)
+                                                .border(
+                                                    width = if (date == selectedDate) 2.dp else 1.dp,
+                                                    color = borderColor,
+                                                    shape = RoundedCornerShape(3.dp),
+                                                ),
+                                        )
+                                    }
                                 }
                             }
                         }
