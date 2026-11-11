@@ -1,8 +1,11 @@
 package com.paperchat.feature.chat
 
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -113,6 +116,13 @@ class MessageItemTest {
         }
 
         compose.onNodeWithText("论文.pdf").assertExists()
+        val rootBounds = compose.onRoot().getUnclippedBoundsInRoot()
+        val messageBounds = compose.onNodeWithTag("user-message-user").getUnclippedBoundsInRoot()
+        assertThat(messageBounds.right.value).isEqualTo(rootBounds.right.value)
+        assertThat(
+            (messageBounds.right - messageBounds.left).value /
+                (rootBounds.right - rootBounds.left).value,
+        ).isAtMost(0.79f)
         compose.onNodeWithText("论文.pdf").performClick()
 
         assertThat(opened).isEqualTo(attachment)

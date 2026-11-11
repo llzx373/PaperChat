@@ -10,6 +10,7 @@ import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -50,6 +52,7 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
@@ -176,17 +179,22 @@ private fun UserMessage(
     val haptics = LocalHapticFeedback.current
     var menuOpen by remember(message.id) { mutableStateOf(false) }
 
-    Box {
+    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
         Column(
-            modifier = modifier
-                .fillMaxWidth()
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .widthIn(max = maxWidth * 0.78f)
+                .clip(RoundedCornerShape(14.dp))
+                .background(colors.wash.copy(alpha = 0.72f))
                 .combinedClickable(
                     onClick = { menuOpen = true },
                     onLongClick = {
                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                         menuOpen = true
                     },
-                ),
+                )
+                .testTag("user-message-${message.id}")
+                .padding(horizontal = 14.dp, vertical = 10.dp),
         ) {
             if (message.content.isNotBlank()) {
                 Text(
