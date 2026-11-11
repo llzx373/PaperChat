@@ -142,6 +142,13 @@ fun SettingsPage(
                     onClick = onDismiss,
                 )
             },
+            center = {
+                Text(
+                    text = "设置",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = colors.ink,
+                )
+            },
             end = {
                 Text(
                     text = "自动保存",

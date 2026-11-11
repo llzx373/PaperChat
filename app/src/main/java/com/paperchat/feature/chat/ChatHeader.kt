@@ -501,11 +501,11 @@ fun SearchAction(
                     if (searchOn) Modifier.background(colors.wash) else Modifier,
                 )
                 .semantics {
-                    contentDescription = if (searchOn) "搜索已开启" else "搜索已关闭"
+                    contentDescription = if (searchOn) "搜索设置，当前已开启" else "搜索设置，当前已关闭"
                 }
                 .combinedClickable(
                     role = Role.Button,
-                    onClick = onToggleSearch,
+                    onClick = { menuOpen = true },
                     onLongClick = { menuOpen = true },
                 ),
             contentAlignment = Alignment.Center,
@@ -524,6 +524,28 @@ fun SearchAction(
             containerColor = colors.paperElevated,
             shape = RoundedCornerShape(16.dp),
         ) {
+            DropdownMenuItem(
+                text = {
+                    Text(
+                        text = if (searchOn) "关闭搜索" else "开启搜索",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (searchOn) colors.ink else colors.accent,
+                    )
+                },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Rounded.Search,
+                        contentDescription = null,
+                        tint = if (searchOn) colors.inkSecondary else colors.accent,
+                        modifier = Modifier.size(17.dp),
+                    )
+                },
+                onClick = {
+                    onToggleSearch()
+                    menuOpen = false
+                },
+            )
+            HorizontalDivider(color = colors.rule.copy(alpha = 0.7f))
             MenuLabel("搜索服务")
             SearchKind.entries.forEach { kind ->
                 val enabled = when (kind) {

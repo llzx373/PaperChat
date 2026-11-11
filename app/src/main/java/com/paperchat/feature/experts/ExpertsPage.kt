@@ -55,6 +55,13 @@ fun ExpertsPage(
                     onClick = onBack,
                 )
             },
+            center = {
+                Text(
+                    text = "专家",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = colors.ink,
+                )
+            },
             end = {
                 PaperIcon(
                     icon = Icons.Rounded.Add,

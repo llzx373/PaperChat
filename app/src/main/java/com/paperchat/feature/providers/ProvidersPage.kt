@@ -55,6 +55,13 @@ fun ProvidersPage(
                     onClick = onBack,
                 )
             },
+            center = {
+                Text(
+                    text = "服务商",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = colors.ink,
+                )
+            },
             end = {
                 PaperIcon(
                     icon = Icons.Rounded.Add,

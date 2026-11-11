@@ -140,7 +140,7 @@ class ChatHeaderTest {
     }
 
     @Test
-    fun searchIconTogglesSearch() {
+    fun searchIconOpensSettingsAndTogglesSearch() {
         var toggled = false
         compose.setContent {
             PaperChatTheme(motionScale = 0f) {
@@ -158,7 +158,10 @@ class ChatHeaderTest {
             }
         }
 
-        compose.onNodeWithContentDescription("搜索已关闭").performClick()
+        compose.onNodeWithContentDescription("搜索设置，当前已关闭").performClick()
+        compose.onNodeWithText("搜索服务").assertIsDisplayed()
+        compose.onNodeWithText("返回条目").assertIsDisplayed()
+        compose.onNodeWithText("开启搜索").performClick()
 
         assertThat(toggled).isTrue()
     }

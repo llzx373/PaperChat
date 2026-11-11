@@ -120,6 +120,13 @@ fun ConversationsPage(
                     onClick = onDismiss,
                 )
             },
+            center = {
+                Text(
+                    text = "会话",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = colors.ink,
+                )
+            },
             end = {
                 PaperIcon(
                     icon = Icons.Rounded.Add,
