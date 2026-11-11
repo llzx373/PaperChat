@@ -379,7 +379,7 @@ private fun AssistantMessage(
                     Text(
                         text = "内容由 AI 生成，请自行核实",
                         style = MaterialTheme.typography.labelMedium.copy(fontSize = 10.5.sp),
-                        color = colors.inkTertiary.copy(alpha = 0.7f),
+                        color = colors.inkTertiary,
                         modifier = Modifier.padding(top = 7.dp),
                     )
                 }
@@ -536,7 +536,7 @@ private fun SourceRow(
                 Text(
                     text = citation.snippet.orEmpty(),
                     style = MaterialTheme.typography.bodySmall,
-                    color = colors.inkSecondary.copy(alpha = 0.85f),
+                    color = colors.inkSecondary,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(top = 2.dp),
@@ -606,14 +606,14 @@ private fun FooterAction(
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = colors.inkTertiary.copy(alpha = 0.8f),
+            tint = colors.inkTertiary,
             modifier = Modifier.size(12.dp),
         )
         Spacer(Modifier.width(4.dp))
         Text(
             text = label,
             style = MaterialTheme.typography.labelMedium.copy(fontSize = 11.sp),
-            color = colors.inkTertiary.copy(alpha = 0.8f),
+            color = colors.inkTertiary,
         )
     }
 }

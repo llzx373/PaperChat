@@ -62,7 +62,7 @@ fun PaperIcon(
     icon: ImageVector,
     contentDescription: String,
     onClick: () -> Unit,
-    tint: Color = PaperTheme.colors.inkSecondary.copy(alpha = 0.75f),
+    tint: Color = PaperTheme.colors.inkSecondary,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
