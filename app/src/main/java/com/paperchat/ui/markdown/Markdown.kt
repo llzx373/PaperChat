@@ -350,16 +350,59 @@ object MarkdownParser {
         var cursor = 0
         mathTokenPattern.findAll(text).forEach { match ->
             if (match.range.first > cursor) {
-                parts += citationInlines(text.substring(cursor, match.range.first))
+                parts += cjkStrongInlines(text.substring(cursor, match.range.first))
             }
             val formula = math(match.groupValues[1])
             if (formula != null) parts += MdInline.Math(formula.latex)
             else parts += MdInline.Text(match.value)
             cursor = match.range.last + 1
         }
+        if (cursor < text.length) parts += cjkStrongInlines(text.substring(cursor))
+        return parts
+    }
+
+    private fun cjkStrongInlines(text: String): List<MdInline> {
+        val parts = mutableListOf<MdInline>()
+        var cursor = 0
+        cjkStrongPattern.findAll(text).forEach { match ->
+            val content = match.groupValues[1]
+            val following = match.groupValues[2].single()
+            if (!isCjkStrongBoundary(content, following)) return@forEach
+            if (match.range.first > cursor) {
+                parts += citationInlines(text.substring(cursor, match.range.first))
+            }
+            parts += MdInline.Styled(citationInlines(content), bold = true)
+            cursor = match.range.last + 1
+        }
         if (cursor < text.length) parts += citationInlines(text.substring(cursor))
         return parts
     }
+
+    private fun isCjkStrongBoundary(content: String, following: Char): Boolean {
+        if (content.isEmpty() || content.first().isWhitespace() || content.last().isWhitespace()) {
+            return false
+        }
+        val punctuation = when (Character.getType(content.last()).toByte()) {
+            Character.CONNECTOR_PUNCTUATION,
+            Character.DASH_PUNCTUATION,
+            Character.START_PUNCTUATION,
+            Character.END_PUNCTUATION,
+            Character.INITIAL_QUOTE_PUNCTUATION,
+            Character.FINAL_QUOTE_PUNCTUATION,
+            Character.OTHER_PUNCTUATION,
+            -> true
+            else -> false
+        }
+        val script = Character.UnicodeScript.of(following.code)
+        return punctuation && script in setOf(
+            Character.UnicodeScript.HAN,
+            Character.UnicodeScript.HIRAGANA,
+            Character.UnicodeScript.KATAKANA,
+            Character.UnicodeScript.HANGUL,
+        )
+    }
+
+    private val cjkStrongPattern = Regex("\\*\\*(?=\\S)([^*\\n]*?\\S)\\*\\*(?=(.))")
 
     private fun citationInlines(text: String): List<MdInline> {
         if (text.isEmpty()) return emptyList()

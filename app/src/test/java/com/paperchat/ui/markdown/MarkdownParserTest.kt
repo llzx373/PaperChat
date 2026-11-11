@@ -158,6 +158,29 @@ class MarkdownParserTest {
     }
 
     @Test
+    fun parsesStrongBeforeCjkTextAfterFullWidthPunctuation() {
+        val inlines = (MarkdownParser.parse("**检索增强生成（RAG）**把资料放入上下文")
+            .single() as MdBlock.Paragraph).inlines
+        val strong = inlines.filterIsInstance<MdInline.Styled>().single { it.bold }
+
+        assertThat(strong.children).containsExactly(MdInline.Text("检索增强生成（RAG）"))
+        assertThat(inlines.filterIsInstance<MdInline.Text>().joinToString("") { it.text })
+            .isEqualTo("把资料放入上下文")
+    }
+
+    @Test
+    fun cjkStrongFallbackKeepsCitationsCodeAndLiteralAsterisks() {
+        val inlines = (MarkdownParser.parse("**结论[1]**继续 `**代码**` 2 ** 3 ** 4")
+            .single() as MdBlock.Paragraph).inlines
+        val strong = inlines.filterIsInstance<MdInline.Styled>().single { it.bold }
+
+        assertThat(strong.children.filterIsInstance<MdInline.Citation>().single().index).isEqualTo(1)
+        assertThat(inlines.filterIsInstance<MdInline.Code>().single().text).isEqualTo("**代码**")
+        assertThat(inlines.filterIsInstance<MdInline.Text>().joinToString("") { it.text })
+            .contains("2 ** 3 ** 4")
+    }
+
+    @Test
     fun parsesFourMathDelimitersAndMultipleFormulas() {
         val blocks = MarkdownParser.parse(
             """
