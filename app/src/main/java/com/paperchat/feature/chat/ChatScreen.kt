@@ -70,6 +70,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -711,6 +712,16 @@ private fun ChatPage(
     var topBarHeight by remember { mutableStateOf(statusTop + 52.dp) }
     val topInset = topBarHeight + 8.dp
     var listHeight by remember { mutableIntStateOf(0) }
+    var emptyHeaderHeight by remember { mutableIntStateOf(0) }
+    var composerHeight by remember { mutableIntStateOf(0) }
+    val composerSpacerHeight = with(density) {
+        emptyComposerSpacing(
+            availableHeight = listHeight.toDp(),
+            topInset = topInset,
+            headerHeight = emptyHeaderHeight.toDp(),
+            composerHeight = composerHeight.toDp(),
+        )
+    }
 
     Box(
         modifier = Modifier
@@ -744,14 +755,17 @@ private fun ChatPage(
             ) {
                 if (messages.isEmpty()) {
                     item(key = "empty") {
-                        EmptyChatHeader(
-                            animateEntrance = animateEmptyEntrance,
-                            onSuggestion = { suggestion ->
-                                viewModel.updateInput(suggestion)
-                                focusRequester.requestFocus()
-                                keyboard?.show()
-                            },
-                        )
+                        Box(Modifier.onSizeChanged { emptyHeaderHeight = it.height }) {
+                            EmptyChatHeader(
+                                animateEntrance = animateEmptyEntrance,
+                                onSuggestion = { suggestion ->
+                                    viewModel.updateInput(suggestion)
+                                    focusRequester.requestFocus()
+                                    keyboard?.show()
+                                },
+                            )
+                        }
+                        Spacer(Modifier.height(composerSpacerHeight))
                     }
                 }
 
@@ -843,7 +857,7 @@ private fun ChatPage(
                 }
 
                 item(key = "composer") {
-                    Column {
+                    Column(Modifier.onSizeChanged { composerHeight = it.height }) {
                         AnimatedVisibility(
                             visible = !state.activeServiceReady,
                             enter = fadeIn(tween(200, easing = PaperEase)),
@@ -1121,6 +1135,17 @@ private fun ChatPage(
             onDismiss = { viewerAttachment = null },
         )
     }
+}
+
+internal fun emptyComposerSpacing(
+    availableHeight: Dp,
+    topInset: Dp,
+    headerHeight: Dp,
+    composerHeight: Dp,
+): Dp {
+    if (availableHeight <= 0.dp || headerHeight <= 0.dp || composerHeight <= 0.dp) return 0.dp
+    return (availableHeight - topInset - headerHeight - composerHeight - 18.dp)
+        .coerceAtLeast(0.dp)
 }
 
 @Composable
