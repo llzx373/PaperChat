@@ -3,6 +3,7 @@ package com.paperchat.feature.chat
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -134,6 +135,8 @@ class ChatHeaderTest {
         compose.onNodeWithText("论文阅读").assertIsDisplayed()
         compose.onNodeWithText("专家").assertIsDisplayed()
         compose.onNodeWithText("deepseek-flash").assertIsDisplayed()
+        val modelBounds = compose.onNodeWithText("deepseek-flash").getUnclippedBoundsInRoot()
+        assertThat((modelBounds.right - modelBounds.left).value).isGreaterThan(140f)
     }
 
     @Test

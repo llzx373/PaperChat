@@ -189,7 +189,9 @@ private fun ExpertLabel(
                 color = if (activeExpert == null) colors.inkTertiary else colors.inkSecondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.widthIn(max = 88.dp),
+                modifier = Modifier.widthIn(
+                    max = if (LocalDensity.current.fontScale >= STACKED_FONT_SCALE) 104.dp else 88.dp,
+                ),
             )
             Spacer(Modifier.width(3.dp))
             Text(
@@ -304,7 +306,9 @@ private fun ModelLabel(
                 color = colors.inkSecondary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.widthIn(max = 108.dp),
+                modifier = Modifier.widthIn(
+                    max = if (LocalDensity.current.fontScale >= STACKED_FONT_SCALE) 168.dp else 108.dp,
+                ),
             )
             Spacer(Modifier.width(3.dp))
             Text(

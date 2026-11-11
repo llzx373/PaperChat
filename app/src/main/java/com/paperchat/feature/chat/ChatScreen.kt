@@ -63,6 +63,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
@@ -988,6 +989,13 @@ private fun ChatPage(
         PaperTopBar(
             modifier = Modifier
                 .align(Alignment.TopCenter)
+                .background(
+                    Brush.verticalGradient(
+                        0f to colors.paperTop,
+                        0.82f to colors.paperTop,
+                        1f to colors.paperTop.copy(alpha = 0f),
+                    ),
+                )
                 .onSizeChanged { topBarHeight = with(density) { it.height.toDp() } },
             start = {
                 PaperIcon(
