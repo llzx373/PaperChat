@@ -105,6 +105,7 @@ class AnthropicClient(
                     val toolBlocks = linkedMapOf<Int, PendingToolUse>()
                     val thinkingBlocks = linkedMapOf<Int, PendingThinking>()
                     var stopReason: String? = null
+                    var usage: TokenUsage? = null
                     var finished = false
 
                     if (!streaming) {
@@ -142,6 +143,11 @@ class AnthropicClient(
                                 )
                             }
                         }
+                        usage = root.readUsage(
+                            inputKey = "input_tokens",
+                            outputKey = "output_tokens",
+                            totalKey = "total_tokens",
+                        )
                         stopReason = root["stop_reason"]?.jsonPrimitive?.contentOrNull
                         finished = !stopReason.isNullOrBlank()
                     } else {
@@ -157,6 +163,14 @@ class AnthropicClient(
                             }.getOrNull() ?: continue
 
                             when (event["type"]?.jsonPrimitive?.contentOrNull) {
+                                "message_start" -> {
+                                    usage = event["message"]?.jsonObject?.readUsage(
+                                            inputKey = "input_tokens",
+                                            outputKey = "output_tokens",
+                                            totalKey = "total_tokens",
+                                        )
+                                }
+
                                 "content_block_start" -> {
                                     val index = event["index"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: 0
                                     val block = event["content_block"]?.jsonObject
@@ -205,17 +219,37 @@ class AnthropicClient(
                                     thinkingBlocks.remove(index)?.let { thinking -> emitThinking(thinking) }
                                 }
 
-                                "message_delta" -> event["delta"]?.jsonObject
-                                    ?.get("stop_reason")
-                                    ?.jsonPrimitive
-                                    ?.contentOrNull
-                                    ?.let { stopReason = it }
+                                "message_delta" -> {
+                                    val deltaUsage = event.readUsage(
+                                        inputKey = "input_tokens",
+                                        outputKey = "output_tokens",
+                                        totalKey = "total_tokens",
+                                    )
+                                    if (deltaUsage != null) {
+                                        val input = deltaUsage.inputTokens ?: usage?.inputTokens
+                                        val output = deltaUsage.outputTokens ?: usage?.outputTokens
+                                        usage = TokenUsage(
+                                            inputTokens = input,
+                                            outputTokens = output,
+                                            totalTokens = if (input != null && output != null) {
+                                                input + output
+                                            } else {
+                                                usage?.totalTokens
+                                            },
+                                        )
+                                    }
+                                    event["delta"]?.jsonObject
+                                        ?.get("stop_reason")
+                                        ?.jsonPrimitive
+                                        ?.contentOrNull
+                                        ?.let { stopReason = it }
+                                }
 
                                 "message_stop" -> {
                                     thinkingBlocks.values.forEach { emitThinking(it) }
                                     thinkingBlocks.clear()
                                     emitToolCalls(toolBlocks)
-                                    trySend(ChatStreamEvent.Completed(stopReason))
+                                    trySend(ChatStreamEvent.Completed(stopReason, usage))
                                     finished = true
                                     close()
                                     return@launch
@@ -235,7 +269,7 @@ class AnthropicClient(
 
                     if (finished) {
                         emitToolCalls(toolBlocks)
-                        trySend(ChatStreamEvent.Completed(stopReason))
+                        trySend(ChatStreamEvent.Completed(stopReason, usage))
                     } else if (isActive) {
                         trySend(ChatStreamEvent.Failed("连接中断，已保留收到的内容"))
                     }

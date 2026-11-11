@@ -41,8 +41,8 @@ android {
         applicationId = "com.paperchat"
         minSdk = 35
         targetSdk = 36
-        versionCode = 19
-        versionName = "0.4.0-15"
+        versionCode = 20
+        versionName = "0.4.0-16"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         manifestPlaceholders["markdownBenchmarkExported"] = "false"
     }

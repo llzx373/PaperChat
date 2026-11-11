@@ -12,6 +12,8 @@ import com.paperchat.data.attachments.AttachmentProcessor
 import com.paperchat.data.attachments.AttachmentStore
 import com.paperchat.data.settings.SecretStore
 import com.paperchat.data.settings.SettingsStore
+import com.paperchat.data.usage.UsageRecorder
+import com.paperchat.data.usage.UsageRepository
 import com.paperchat.network.AndroidNetworkStatus
 import com.paperchat.network.ConnectionTester
 import com.paperchat.network.LlmClientFactory
@@ -53,9 +55,11 @@ class AppContainer(context: Context) {
         secrets = secretStore,
         settingsStore = settingsStore,
     )
+    val usageRepository: UsageRepository = UsageRepository(database.usageDao())
+    val usageRecorder: UsageRecorder = UsageRecorder(database.usageDao())
     val llmClientFactory: LlmClientFactory = LlmClientFactory()
     val networkStatus: NetworkStatus = AndroidNetworkStatus(appContext)
-    val connectionTester: ConnectionTester = ConnectionTester(llmClientFactory)
+    val connectionTester: ConnectionTester = ConnectionTester(llmClientFactory, usageRecorder)
     val modelListClient: ModelListClient = ModelListClient()
     val searchService: SearchService = SearchService()
     val storageManager: StorageManager = StorageManager(appContext)

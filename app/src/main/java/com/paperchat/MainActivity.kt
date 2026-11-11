@@ -33,6 +33,11 @@ class MainActivity : ComponentActivity() {
             (application as PaperChatApp).container,
         )
     }
+    private val usageStatsViewModel: com.paperchat.feature.usage.UsageStatsViewModel by viewModels {
+        com.paperchat.feature.usage.UsageStatsViewModel.factory(
+            (application as PaperChatApp).container,
+        )
+    }
 
     private val animatorsEnabled = mutableStateOf(true)
     private val lowRamDevice = mutableStateOf(false)
@@ -112,7 +117,7 @@ class MainActivity : ComponentActivity() {
                 motionScale = effectiveMotion,
                 pageTransitionStyle = pageTransitionStyle,
             ) {
-                ChatScreen(chatViewModel, providersViewModel, backupViewModel)
+                ChatScreen(chatViewModel, providersViewModel, backupViewModel, usageStatsViewModel)
             }
         }
     }

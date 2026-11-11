@@ -1,0 +1,144 @@
+package com.paperchat.feature.usage
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import com.paperchat.AppContainer
+import com.paperchat.data.usage.UsageDayStat
+import com.paperchat.data.usage.UsageKind
+import com.paperchat.data.usage.UsageModelStat
+import com.paperchat.data.usage.UsageRepository
+import com.paperchat.data.usage.UsageSummary
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import java.time.LocalDate
+import java.time.ZoneId
+
+enum class UsagePeriod(val label: String) {
+    TODAY("今天"),
+    SEVEN_DAYS("近 7 天"),
+    THIRTY_DAYS("近 30 天"),
+    YEAR("近一年"),
+}
+
+enum class UsageMetric(val label: String) {
+    TOKENS("Token"),
+    REQUESTS("请求次数"),
+}
+
+data class UsageStatsUiState(
+    val ready: Boolean = false,
+    val period: UsagePeriod = UsagePeriod.YEAR,
+    val kind: String? = null,
+    val metric: UsageMetric = UsageMetric.TOKENS,
+    val summary: UsageSummary = UsageSummary(),
+    val days: List<UsageDayStat> = emptyList(),
+    val models: List<UsageModelStat> = emptyList(),
+    val selectedDate: LocalDate = LocalDate.now(),
+    val notice: String? = null,
+)
+
+private data class UsageContent(
+    val summary: UsageSummary,
+    val days: List<UsageDayStat>,
+    val models: List<UsageModelStat>,
+)
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class UsageStatsViewModel(
+    private val repository: UsageRepository,
+) : ViewModel() {
+    private val _state = MutableStateFlow(UsageStatsUiState())
+    val state = _state.asStateFlow()
+    private val query = MutableStateFlow(UsagePeriod.YEAR to null as String?)
+
+    init {
+        viewModelScope.launch {
+            query.flatMapLatest { (period, kind) ->
+                val zone = ZoneId.systemDefault()
+                val today = LocalDate.now(zone)
+                val end = today.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+                val yearStart = today.minusDays(364).atStartOfDay(zone).toInstant().toEpochMilli()
+                val periodStart = when (period) {
+                    UsagePeriod.TODAY -> today
+                    UsagePeriod.SEVEN_DAYS -> today.minusDays(6)
+                    UsagePeriod.THIRTY_DAYS -> today.minusDays(29)
+                    UsagePeriod.YEAR -> today.minusDays(364)
+                }
+                val periodStartMs = periodStart.atStartOfDay(zone).toInstant().toEpochMilli()
+                combine(
+                    repository.observeDays(yearStart, end, kind),
+                    repository.observeModels(periodStartMs, end, kind),
+                ) { days, models ->
+                    UsageContent(
+                        summary = UsageSummary.from(
+                            days.filter { LocalDate.parse(it.day) >= periodStart },
+                        ),
+                        days = days,
+                        models = models,
+                    )
+                }
+            }.catch { error ->
+                _state.update {
+                    it.copy(ready = true, notice = error.message ?: "使用统计读取失败")
+                }
+            }.collect { content ->
+                _state.update {
+                    it.copy(
+                        ready = true,
+                        summary = content.summary,
+                        days = content.days,
+                        models = content.models,
+                        notice = null,
+                    )
+                }
+            }
+        }
+    }
+
+    fun selectPeriod(period: UsagePeriod) {
+        _state.update { it.copy(period = period) }
+        query.value = period to query.value.second
+    }
+
+    fun selectKind(kind: String?) {
+        _state.update { it.copy(kind = kind) }
+        query.value = query.value.first to kind
+    }
+
+    fun selectMetric(metric: UsageMetric) = _state.update { it.copy(metric = metric) }
+
+    fun selectDate(date: LocalDate) = _state.update { it.copy(selectedDate = date) }
+
+    fun clearStats() {
+        viewModelScope.launch {
+            runCatching { repository.clearAll() }
+                .onFailure { error ->
+                    _state.update { it.copy(notice = error.message ?: "统计数据清除失败") }
+                }
+        }
+    }
+
+    fun clearNotice() = _state.update { it.copy(notice = null) }
+
+    companion object {
+        fun kindLabel(kind: String?): String = when (kind) {
+            UsageKind.CHAT -> "对话"
+            UsageKind.COMPACT -> "上下文压缩"
+            UsageKind.CONNECTION_TEST -> "连接测试"
+            else -> "全部用途"
+        }
+
+        fun factory(container: AppContainer): ViewModelProvider.Factory = viewModelFactory {
+            initializer { UsageStatsViewModel(container.usageRepository) }
+        }
+    }
+}

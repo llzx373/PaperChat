@@ -47,7 +47,7 @@ sealed interface ChatStreamEvent {
     data class Reasoning(val text: String) : ChatStreamEvent
     data class ReasoningItem(val item: JsonObject) : ChatStreamEvent
     data class ToolCallsReady(val calls: List<ToolCall>) : ChatStreamEvent
-    data class Completed(val finishReason: String?) : ChatStreamEvent
+    data class Completed(val finishReason: String?, val usage: TokenUsage? = null) : ChatStreamEvent
     data class Failed(val message: String) : ChatStreamEvent
 }
 

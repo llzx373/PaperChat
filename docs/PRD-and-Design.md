@@ -8,7 +8,7 @@
 | 平台 | Android |
 | 应用名 | PaperChat |
 | 包名 | `com.paperchat`（暂定） |
-| 当前版本 | `0.4.0-15`（仅 Debug） |
+| 当前版本 | `0.4.0-16`（仅 Debug） |
 | 目标版本 | `1.0.0` |
 | 最低版本 | Android 15（API 35） |
 
@@ -531,17 +531,25 @@ v1.0 只内置两家，不允许新增或删除：
 | 外观 | 纸张背景（晨纸 / 米纸 / 冷纸 / 横线纸 / 方格纸 / 点阵纸 / 牛皮纸 / 羊皮纸 / 柠檬便签 / 薄荷便签）、深色模式（跟随系统 / 浅色 / 深色）、字号 | `[x]` |
 | 生成参数 | Temperature、Top P、Top K、最大输出、惩罚、推理等级 / 思考预算、会话覆盖与恢复默认 | `[x]` |
 | 对话 | 上下文预算、自动 Compact、最近原文条数、压缩模型与提示词、自动生成标题、发送后保持键盘、流式渲染开关 | `[x]` |
-| 数据 | 本地备份与恢复、存储占用、清理缓存、删除全部会话 | `[x]` |
+| 数据 | 本地备份与恢复、使用统计与年度热力图、存储占用、清理缓存、删除全部会话 | `[x]` |
 | 关于 | 版本、隐私政策、开源许可、反馈 | `[x]` |
 
 服务商编辑页额外包含「网络」分组：允许 HTTP、跳过 HTTPS 证书校验、超时（见 FR-LLM-05）。
 
+#### FR-USAGE-01 本地使用统计 `[x]`
+
+- 按真实模型 API 调用记录请求时间、用途、状态、供应商与模型快照及服务商返回的输入 / 输出 / 总 Token；多轮工具调用与超限重试分别记录，继续生成归入对话。
+- 普通对话、上下文压缩和连接测试分类汇总；缺失用量保持为空并显示「未回报」，不按 0 处理，不使用字符估算回填旧消息。
+- 设置 → 数据 → 使用统计提供今天、近 7 天、近 30 天与近一年汇总，以及供应商 / 模型分布。
+- 近一年热力图按周与星期排列，每格代表一天，按总 Token 或请求次数显示墨阶；支持横滑、选日明细、今天描边和未回报标记。
+- 统计仅保存在本机，不额外保存对话正文；删除会话保留历史，独立清除需二次确认，并随 `.paperchat` 备份恢复。
+
 #### FR-BACKUP-01 本地备份与恢复 `[x]`
 
 - 通过 SAF 导出版本化 `.paperchat` ZIP，包含 `manifest.json`、`data.json` 与附件条目；清单记录应用 / 数据库 / 格式版本、数量、附件大小和 SHA-256。
-- 数据包含会话、消息、引用、附件、供应商、模型、专家、上下文摘要胶囊、全局及会话级生成参数和其他非敏感设置；不保存原设备绝对路径，不包含 API Key、搜索 Key 或 Keystore 密文。
+- 数据包含会话、消息、引用、附件、供应商、模型、专家、上下文摘要胶囊、使用统计、全局及会话级生成参数和其他非敏感设置；不保存原设备绝对路径，不包含 API Key、搜索 Key 或 Keystore 密文。
 - 导入先校验格式版本、JSON 结构、实体引用、ZIP 路径、重复条目、附件数量与校验值，异常文件不得修改现有数据。
-- 合并恢复为会话、消息和附件生成新 ID，并复用已有供应商、模型与专家；重复合并不重复创建配置。
+- 合并恢复为会话、消息和附件生成新 ID，并复用已有供应商、模型与专家；统计记录按原请求 ID 去重，重复合并不重复累计用量。
 - 替换恢复需二次确认，使用暂存附件与 Room 事务；数据库成功后才清理旧附件与旧密钥，失败时清理新文件并保留原数据。
 - 恢复后校正默认供应商 / 模型、刷新设置和存储占用；密钥为空时沿用现有配置引导。
 
@@ -850,7 +858,7 @@ InkPageTransition(
 | UI | Jetpack Compose + Material 3 |
 | 架构 | 单 Activity + ViewModel + 单向数据流；手动 `AppContainer` 依赖注入 |
 | 导航 | 自定义 `PaperPage` sealed interface + `InkPageTransition`，不使用 Navigation Compose |
-| 本地库 | Room 2.8（当前 version 5） |
+| 本地库 | Room 2.8（当前 version 11） |
 | 偏好 | SharedPreferences（`SettingsStore`） |
 | 密钥 | Android Keystore + AES-GCM（`SecretStore`） |
 | 网络 | OkHttp 5 + kotlinx.serialization；手写 SSE 解析 |
@@ -910,7 +918,7 @@ InkPageTransition(
 
 ### 5.3 数据模型
 
-#### 当前 Room 表（version 10）
+#### 当前 Room 表（version 11）
 
 ```sql
 conversations(
@@ -1033,7 +1041,30 @@ attachments(
   sortOrder INTEGER NOT NULL,
   createdAt INTEGER NOT NULL
 )
+
+usage_records(
+  id TEXT PRIMARY KEY,
+  createdAt INTEGER NOT NULL,
+  completedAt INTEGER,
+  conversationId TEXT,
+  messageId TEXT,
+  providerId TEXT,
+  providerName TEXT NOT NULL,
+  modelId TEXT,
+  modelApiName TEXT NOT NULL,
+  modelDisplayName TEXT NOT NULL,
+  protocol TEXT NOT NULL,
+  requestKind TEXT NOT NULL,         -- CHAT / CONTINUE / COMPACT / CONNECTION_TEST
+  status TEXT NOT NULL,              -- RUNNING / COMPLETED / FAILED / STOPPED / INTERRUPTED
+  inputTokens INTEGER,
+  outputTokens INTEGER,
+  totalTokens INTEGER,
+  finishReason TEXT,
+  errorKind TEXT
+)
 ```
+
+`usage_records` 不设置会话、消息、供应商或模型的级联外键；名称使用请求时快照，删除业务数据后仍保留统计，独立清除或替换恢复时才删除。
 
 已实现的迁移：
 
@@ -1046,11 +1077,12 @@ attachments(
 - `MIGRATION_7_8`：messages 增加 `parentId`，conversations 增加 `activeLeafMessageId`；按原消息顺序建立线性父子链并设置活动叶。
 - `MIGRATION_8_9`：新建 `context_capsules`，保存摘要、起止消息、源消息数、模型和提示词版本。
 - `MIGRATION_9_10`：conversations 增加 `generationOverridesJson`，保存会话级生成参数覆盖。
+- `MIGRATION_10_11`：新建 `usage_records` 及时间、模型和消息索引。
 
 #### 规划中的表与字段
 
 - 搜索提供商配置不新建表：固定两项，端点 / 条目数 / 超时 / freshness 存在 `SettingsStore`，Key 存在 `SecretStore`。若后续需要启用状态与测试历史，再评估 `search_providers` 表。
-- `messages` 可选增加 `usageJson`、`toolCallsJson`（统计与调试，非阻塞）。
+- `messages` 可选增加 `toolCallsJson`（调试，非阻塞）；真实用量统一存入 `usage_records`。
 - `messages_fts`：Room FTS4/FTS5，作为全文搜索的后续索引优化；当前使用 SQL LIKE。
 
 迁移原则：
@@ -1098,7 +1130,7 @@ sealed interface ChatStreamEvent {
     data class ReasoningItem(val item: JsonObject)
     data class ToolCallsReady(val calls: List<ToolCall>)
     data class Failed(val message: String)
-    data object Completed
+    data class Completed(val finishReason: String?, val usage: TokenUsage?)
 }
 
 sealed interface ChatApiMessage {
@@ -1380,6 +1412,9 @@ OkHttpClient.Builder()
 | `ChatCompletionsClientTest` | SSE 文本、EOF 中断、非流式响应、输出上限、工具调用、图片 payload、错误映射、取消 |
 | `DeepSeekResponsesClientTest` | SSE 文本 / reasoning、EOF 中断、非流式响应、输出上限、工具调用、图片 payload、错误映射 |
 | `AnthropicClientTest` | SSE 文本 / thinking、EOF 中断、非流式响应、输出上限、工具调用、图片 payload、错误映射 |
+| `TokenUsageParsingTest` | 三协议流式 / 非流式真实用量、空 choices 分片、累计输出与 OpenAI 兼容降级 |
+| `UsageHeatmapTest` | 年度网格对齐、未来日期隐藏、日期用量关联与汇总 |
+| `UsageBackupCodecTest` | 统计记录备份往返与数据库版本 |
 | `DeepSeekSearchClientTest` | 搜索 / Fetch 请求与响应、排序、HTTPS 限制、错误映射 |
 | `BochaSearchClientTest` | 搜索请求、`datePublished`、HTTPS 限制、未配置 Key |
 | `SearchServiceTest` | 超时、单条失败、全部失败、Fetch 跳过 |
@@ -1389,7 +1424,9 @@ OkHttpClient.Builder()
 | `GenerationParamsEditorTest` | 数值参数与推理等级保存、恢复默认（Compose UI） |
 | `ProviderRepositoryTest` | 名称校验、不可用模型、锁定协议、密钥存取（仪器测试） |
 | `ChatDaoTest` | DAO、字面量搜索、同时间戳顺序、级联删除、附件排序（仪器测试） |
-| `DatabaseMigrationTest` | 迁移 1→10、线性消息转消息树、摘要表创建、会话生成参数字段（仪器测试） |
+| `UsageRepositoryTest` | 真实 / 未回报用量聚合、用途筛选、继续生成归类、清除与中断恢复（仪器测试） |
+| `UsageStatsPageTest` | 热力图选日、指标切换与清除确认（Compose UI） |
+| `DatabaseMigrationTest` | 迁移 1→11、线性消息转消息树、摘要表、会话生成参数与统计表创建（仪器测试） |
 | `PaperComposerTest` | 发送、停止、离线禁用、工具能力、附件菜单、搜索开关（Compose UI） |
 | `MessageItemTest` | 来源、AI 标识、文档附件、分支序号与禁用状态（Compose UI） |
 | `MarkdownViewTest` | 既有 Markdown 回归、行内 / 块级公式、源码复制、失败回退、横向滚动、深色与 200% 字号、TalkBack 语义、50 条公式混合长回答（Compose UI） |
@@ -1452,11 +1489,16 @@ app/src/main/java/com/paperchat/
 │   ├── model/
 │   │   ├── ModelDefaults.kt
 │   │   └── ModelFallback.kt
-│   └── settings/
-│       ├── GenerationOverrides.kt
-│       ├── MotionPolicy.kt
-│       ├── SecretStore.kt
-│       └── SettingsStore.kt
+│   ├── settings/
+│   │   ├── GenerationOverrides.kt
+│   │   ├── MotionPolicy.kt
+│   │   ├── SecretStore.kt
+│   │   └── SettingsStore.kt
+│   └── usage/
+│       ├── UsageRecordEntity.kt
+│       ├── UsageDao.kt
+│       ├── UsageRepository.kt
+│       └── UsageRecorder.kt
 ├── feature/
 │   ├── backup/
 │   │   ├── BackupViewModel.kt
@@ -1474,11 +1516,15 @@ app/src/main/java/com/paperchat/
 │   │   ├── PaperTopBar.kt
 │   │   ├── SearchProvidersPage.kt
 │   │   └── SettingsPage.kt
-│   └── providers/
-│       ├── ProvidersPage.kt
-│       ├── ProviderDetailPage.kt
-│       ├── AddProviderPage.kt
-│       └── ProvidersViewModel.kt
+│   ├── providers/
+│   │   ├── ProvidersPage.kt
+│   │   ├── ProviderDetailPage.kt
+│   │   ├── AddProviderPage.kt
+│   │   └── ProvidersViewModel.kt
+│   └── usage/
+│       ├── UsageStatsPage.kt
+│       ├── UsageStatsViewModel.kt
+│       └── UsageHeatmap.kt
 ├── network/
 │   ├── LlmClient.kt
 │   ├── LlmClientFactory.kt
@@ -1710,7 +1756,7 @@ docs/RELEASE.md
 - `[x]` Room DAO、级联删除、默认模型回退（`ChatDaoTest` / `ModelFallbackTest`）
 - `[x]` 备份 ZIP 往返、恶意路径、重复条目、未知版本、附件校验与无密钥导出（`BackupCodecTest`）
 - `[x]` 合并 / 重复 / 替换恢复、附件与密钥处理、全部分支及活动叶、摘要胶囊、全局及会话生成参数、失败回滚及恢复对话框（`BackupServiceTest` / `BackupRestoreDialogTest`）
-- `[x]` 数据库迁移 1→9，旧线性消息自动补齐父子链并创建摘要表，加入会话生成参数字段（`DatabaseMigrationTest`）
+- `[x]` 数据库迁移 1→11，旧线性消息自动补齐父子链并创建摘要表、会话生成参数字段与使用统计表（`DatabaseMigrationTest`）
 - `[~]` Compose UI：发送、停止、搜索开关、来源、供应商表单、搜索提供商开关已覆盖；危险开关随 7.4 暂缓
 
 ### 7.8 Release 工程

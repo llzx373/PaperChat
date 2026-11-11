@@ -103,6 +103,7 @@ class DeepSeekResponsesClient(
 
                     val calls = linkedMapOf<String, ToolCall>()
                     var finishReason: String? = null
+                    var usage: TokenUsage? = null
                     var completed = false
 
                     fun collectOutputItem(item: JsonObject) {
@@ -142,6 +143,11 @@ class DeepSeekResponsesClient(
                             close()
                             return@launch
                         }
+                        usage = result.readUsage(
+                            inputKey = "input_tokens",
+                            outputKey = "output_tokens",
+                            totalKey = "total_tokens",
+                        )
                         val status = result["status"]?.jsonPrimitive?.contentOrNull
                         if (status == "failed" || status == "incomplete") {
                             val message = result["error"]?.jsonObject
@@ -201,13 +207,18 @@ class DeepSeekResponsesClient(
                                                 ?.let(::collectOutputItem)
                                         }
                                     }
+                                    usage = result?.readUsage(
+                                        inputKey = "input_tokens",
+                                        outputKey = "output_tokens",
+                                        totalKey = "total_tokens",
+                                    )
                                     finishReason = result?.get("status")?.jsonPrimitive?.contentOrNull
                                     completed = finishReason == "completed"
                                     if (completed) {
                                         if (calls.isNotEmpty()) {
                                             trySend(ChatStreamEvent.ToolCallsReady(calls.values.toList()))
                                         }
-                                        trySend(ChatStreamEvent.Completed(finishReason))
+                                        trySend(ChatStreamEvent.Completed(finishReason, usage))
                                     } else {
                                         trySend(ChatStreamEvent.Failed("响应未完成"))
                                     }
@@ -249,7 +260,7 @@ class DeepSeekResponsesClient(
                             if (calls.isNotEmpty()) {
                                 trySend(ChatStreamEvent.ToolCallsReady(calls.values.toList()))
                             }
-                            trySend(ChatStreamEvent.Completed(finishReason))
+                            trySend(ChatStreamEvent.Completed(finishReason, usage))
                         } else {
                             trySend(ChatStreamEvent.Failed("连接中断，已保留收到的内容"))
                         }

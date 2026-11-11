@@ -16,25 +16,25 @@ class DatabaseMigrationTest {
     private val context = ApplicationProvider.getApplicationContext<Context>()
 
     @Test
-    fun migratesFromVersion1To10() = verifyMigration(startVersion = 1)
+    fun migratesFromVersion1To11() = verifyMigration(startVersion = 1)
 
     @Test
-    fun migratesFromVersion2To10() = verifyMigration(startVersion = 2)
+    fun migratesFromVersion2To11() = verifyMigration(startVersion = 2)
 
     @Test
-    fun migratesFromVersion3To10() = verifyMigration(startVersion = 3)
+    fun migratesFromVersion3To11() = verifyMigration(startVersion = 3)
 
     @Test
-    fun migratesFromVersion4To10() = verifyMigration(startVersion = 4)
+    fun migratesFromVersion4To11() = verifyMigration(startVersion = 4)
 
     @Test
-    fun migratesFromVersion5To10() = verifyMigration(startVersion = 5)
+    fun migratesFromVersion5To11() = verifyMigration(startVersion = 5)
 
     @Test
-    fun migratesFromVersion6To10() = verifyMigration(startVersion = 6)
+    fun migratesFromVersion6To11() = verifyMigration(startVersion = 6)
 
     @Test
-    fun migratesFromVersion7To10() = verifyMigration(startVersion = 7)
+    fun migratesFromVersion7To11() = verifyMigration(startVersion = 7)
 
     private fun verifyMigration(startVersion: Int) = runBlocking {
         val name = "migration-$startVersion.db"
@@ -135,7 +135,19 @@ class DatabaseMigrationTest {
             dao.updateGenerationOverrides(CONVERSATION_ID, "{\"temperature\":0.2}")
             assertThat(dao.getConversation(CONVERSATION_ID)?.generationOverridesJson)
                 .isEqualTo("{\"temperature\":0.2}")
-            assertThat(room.openHelper.writableDatabase.version).isEqualTo(10)
+            room.usageDao().upsert(
+                com.paperchat.data.usage.UsageRecordEntity(
+                    id = "migration-usage",
+                    createdAt = 10,
+                    providerName = "迁移供应商",
+                    modelApiName = "model",
+                    modelDisplayName = "模型",
+                    protocol = "openai",
+                    requestKind = com.paperchat.data.usage.UsageKind.CHAT,
+                ),
+            )
+            assertThat(room.usageDao().getAll().single().providerName).isEqualTo("迁移供应商")
+            assertThat(room.openHelper.writableDatabase.version).isEqualTo(11)
         } finally {
             room.close()
             context.deleteDatabase(name)

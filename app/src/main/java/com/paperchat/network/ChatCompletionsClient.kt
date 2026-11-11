@@ -51,6 +51,28 @@ class ChatCompletionsClient(
         maxOutputTokens: Int,
         streaming: Boolean,
         generation: GenerationParams?,
+    ): Flow<ChatStreamEvent> = streamChatInternal(
+        apiKey = apiKey,
+        baseUrl = baseUrl,
+        model = model,
+        messages = messages,
+        tools = tools,
+        maxOutputTokens = maxOutputTokens,
+        streaming = streaming,
+        generation = generation,
+        includeStreamUsage = true,
+    )
+
+    private fun streamChatInternal(
+        apiKey: String,
+        baseUrl: String,
+        model: String,
+        messages: List<ChatApiMessage>,
+        tools: List<ToolDefinition>,
+        maxOutputTokens: Int,
+        streaming: Boolean,
+        generation: GenerationParams?,
+        includeStreamUsage: Boolean,
     ): Flow<ChatStreamEvent> = callbackFlow {
         val endpoint = baseUrl.trimEnd('/') + "/chat/completions"
         val params = generation ?: GenerationParams(maxOutputTokens = maxOutputTokens)
@@ -58,6 +80,11 @@ class ChatCompletionsClient(
         val payload = buildJsonObject {
             put("model", model)
             put("stream", streaming)
+            if (streaming && includeStreamUsage) {
+                putJsonObject("stream_options") {
+                    put("include_usage", true)
+                }
+            }
             put("temperature", params.temperature)
             put("max_tokens", params.maxOutputTokens)
             params.topP?.let { put("top_p", it) }
@@ -100,18 +127,41 @@ class ChatCompletionsClient(
                 call.execute().use { response ->
                     if (!response.isSuccessful) {
                         val detail = response.body.string()
-                        trySend(ChatStreamEvent.Failed(readableError(response.code, detail)))
+                        val unsupportedUsage = response.code == 400 &&
+                            (detail.contains("stream_options", ignoreCase = true) ||
+                                detail.contains("include_usage", ignoreCase = true))
+                        if (streaming && includeStreamUsage && unsupportedUsage) {
+                            streamChatInternal(
+                                apiKey = apiKey,
+                                baseUrl = baseUrl,
+                                model = model,
+                                messages = messages,
+                                tools = tools,
+                                maxOutputTokens = maxOutputTokens,
+                                streaming = true,
+                                generation = generation,
+                                includeStreamUsage = false,
+                            ).collect { trySend(it) }
+                        } else {
+                            trySend(ChatStreamEvent.Failed(readableError(response.code, detail)))
+                        }
                         close()
                         return@launch
                     }
 
                     val pendingCalls = sortedMapOf<Int, PendingToolCall>()
                     var finishReason: String? = null
+                    var usage: TokenUsage? = null
 
                     if (!streaming) {
                         val root = runCatching {
                             json.parseToJsonElement(response.body.string()).jsonObject
                         }.getOrNull()
+                        usage = root?.readUsage(
+                            inputKey = "prompt_tokens",
+                            outputKey = "completion_tokens",
+                            totalKey = "total_tokens",
+                        )
                         val choice = root?.get("choices")?.jsonArray?.firstOrNull()?.jsonObject
                         val message = choice?.get("message")?.jsonObject
                         if (choice == null || message == null) {
@@ -153,13 +203,16 @@ class ChatCompletionsClient(
                             }
                             if (data.isEmpty()) continue
 
-                            val choice = runCatching {
-                                json.parseToJsonElement(data)
-                                    .jsonObject["choices"]
-                                    ?.jsonArray
-                                    ?.firstOrNull()
-                                    ?.jsonObject
+                            val root = runCatching {
+                                json.parseToJsonElement(data).jsonObject
                             }.getOrNull() ?: continue
+                            root.readUsage(
+                                inputKey = "prompt_tokens",
+                                outputKey = "completion_tokens",
+                                totalKey = "total_tokens",
+                            )?.let { usage = it }
+                            val choice = root["choices"]?.jsonArray?.firstOrNull()?.jsonObject
+                                ?: continue
 
                             val delta = choice["delta"]?.jsonObject
                             val content = delta?.get("content")?.jsonPrimitive?.contentOrNull
@@ -212,7 +265,7 @@ class ChatCompletionsClient(
                         if (calls.isNotEmpty()) {
                             trySend(ChatStreamEvent.ToolCallsReady(calls))
                         }
-                        trySend(ChatStreamEvent.Completed(completedReason))
+                        trySend(ChatStreamEvent.Completed(completedReason, usage))
                     }
                     close()
                 }

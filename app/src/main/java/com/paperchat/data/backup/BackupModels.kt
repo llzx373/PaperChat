@@ -78,6 +78,7 @@ data class BackupData(
     val models: List<ModelEntity> = emptyList(),
     val experts: List<ExpertEntity> = emptyList(),
     val contextCapsules: List<ContextCapsuleEntity> = emptyList(),
+    val usageRecords: List<com.paperchat.data.usage.UsageRecordEntity> = emptyList(),
     val settings: BackupSettings = BackupSettings(),
 )
 

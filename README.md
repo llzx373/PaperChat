@@ -2,9 +2,9 @@
 
 把 AI 对话放回纸上的 Android 助手。
 
-当前是 **v0.4.0-15 专家系统提示词版（Debug）**：打开应用是一页纸，内容从纸面浮现；DeepSeek 默认使用 Responses API，支持流式对话、网页搜索与引用来源。供应商和模型动态管理；新增专家：每个专家是一段独立的系统提示词，可启用排版 / 事实 / 附件 / 搜索规则，会话级记忆并支持默认专家；新增 Ollama / LM Studio 预设与按供应商开放 HTTP、跳过 HTTPS 校验；会话支持搜索、置顶、重命名、导出与清空；输入栏支持图片（相册 / 相机）与 PDF、Word、文本文件，图片可全屏缩放并保存到相册。搜索提供商支持独立启用 / 禁用；系统字号 200%、系统「移除动画」与可选动效已处理；补全单元 / 网络 / Room / Compose 测试，并加入 R8、Baseline Profile、Macrobenchmark 与 GitHub Release 工作流。
+当前是 **v0.4.0-16 本地使用统计版（Debug）**：打开应用是一页纸，内容从纸面浮现；DeepSeek 默认使用 Responses API，支持流式对话、网页搜索与引用来源。供应商、模型与专家动态管理；新增本地使用统计，按真实请求汇总 Token，提供 GitHub 风格年度热力图、选日明细和模型分布，并随本地备份恢复。会话支持搜索、置顶、重命名、导出与清空；输入栏支持图片与 PDF、Word、文本文件。补全单元 / 网络 / Room / Compose 测试，并加入 R8、Baseline Profile、Macrobenchmark 与 GitHub Release 工作流。
 
-版本与发布：当前只发布 Debug 构建，版本号采用 `n.n.n-x`（如 `0.4.0-15`）。除非明确要求，否则只递增 `x`；功能完整并确认后再评估 Release。
+版本与发布：当前只发布 Debug 构建，版本号采用 `n.n.n-x`（如 `0.4.0-16`）。除非明确要求，否则只递增 `x`；功能完整并确认后再评估 Release。
 
 ## 已实现
 
@@ -38,8 +38,9 @@
 - 继续生成：停止或中断后从已有内容续写；引用到输入框；用户消息长按可编辑并重发
 - 非破坏性消息分支：编辑旧问题或重写回答会创建同级分支，保留原消息与后续路径；分支序号与前后切换、全分支搜索、活动分支 Markdown 导出
 - 会话管理：列表搜索（标题 / 预览 / 消息内容）、置顶、重命名、删除、清空全部、导出 Markdown
-- 设置页：外观（10 种纸张背景：晨纸 / 米纸 / 冷纸 / 横线 / 方格 / 点阵 / 牛皮纸 / 羊皮纸 / 双色便签，深色跟随 / 浅色 / 深色、字号）、对话偏好（上下文预算 / 自动标题 / 保持键盘 / 流式渲染）、本地备份与恢复、存储占用与缓存清理、隐私说明与开源许可
-- 备份恢复：通过系统文件选择器导出版本化 `.paperchat` ZIP，包含会话、消息、引用、附件、供应商、模型、专家与非敏感设置；支持预览、合并与替换恢复、附件校验和失败回滚；不包含任何 API Key，替换恢复后需重新填写
+- 设置页：外观（10 种纸张背景：晨纸 / 米纸 / 冷纸 / 横线 / 方格 / 点阵 / 牛皮纸 / 羊皮纸 / 双色便签，深色跟随 / 浅色 / 深色、字号）、对话偏好（上下文预算 / 自动标题 / 保持键盘 / 流式渲染）、本地备份与恢复、使用统计、存储占用与缓存清理、隐私说明与开源许可
+- 使用统计：本地记录真实模型请求与服务商返回的输入 / 输出 Token；按用途与时间汇总，提供 GitHub 风格年度用量热力图、选日明细和模型分布；支持独立清除并随备份恢复，不上传统计数据
+- 备份恢复：通过系统文件选择器导出版本化 `.paperchat` ZIP，包含会话、消息、引用、附件、供应商、模型、专家、使用统计与非敏感设置；支持预览、合并与替换恢复、附件校验和失败回滚；不包含任何 API Key，替换恢复后需重新填写
 - 首次启动说明页：AI 可能出错、数据仅存本机、搜索会发往第三方；无可用模型时输入栏提示去配置
 - 首次开启搜索展示隐私提示；助手回答底部标注「内容由 AI 生成，请自行核实」
 - 图片输入：Photo Picker 多选、相机拍摄，单条最多 4 张；长边 1568 / JPEG 85 / ≤ 3MB 压缩，保留原图
@@ -52,7 +53,7 @@
 - 附件随消息持久化；删除会话 / 清空全部时级联删除文件，启动时清理孤儿文件
 - 搜索提供商启用 / 禁用：默认提供商自动回退，禁用后不出现在快捷菜单与搜索结果路径
 - 无障碍：系统字号 200% 布局、TalkBack 语义、48dp 触控区域、系统「移除动画」与固定精简动效
-- 测试：SSE / 非流式响应 / 搜索客户端 / 网络选项 / 引用 / Markdown 解析 / 代码高亮 / 表格列宽 / 附件预算 / 备份格式 / ContextComposer / 生成参数与三协议参数映射单元测试，ChatViewModel 状态机与活动分支请求隔离、自动与手动 Compact、Room DAO、消息树与摘要胶囊、备份合并与替换恢复、恢复对话框、迁移 1→10 与 Markdown / LaTeX 渲染等 Compose UI 仪器测试
+- 测试：SSE / 非流式响应 / 三协议 Token 用量 / 搜索客户端 / 网络选项 / 引用 / Markdown 解析 / 代码高亮 / 表格列宽 / 附件预算 / 备份格式 / ContextComposer / 生成参数与三协议参数映射单元测试，ChatViewModel 状态机与活动分支请求隔离、自动与手动 Compact、Room DAO、使用统计聚合与热力图、消息树与摘要胶囊、备份合并与替换恢复、恢复对话框、迁移 1→11 与 Markdown / LaTeX 渲染等 Compose UI 仪器测试
 - 发布工程：签名配置模板、R8 + resource shrink、Baseline Profile、Macrobenchmark（启动、滚动、流式 Markdown）、GitHub Releases 工作流
 - 本地会话持久化（Room），会话列表、新建、删除、自动标题与最后消息预览
 - 密钥使用 Android Keystore 加密存储
@@ -89,10 +90,10 @@ $env:JAVA_HOME='F:\SDK\jdk-21'
 .\gradlew.bat :app:assembleDebug
 
 # 3. 安装
-adb install -r app\build\outputs\apk\debug\PaperChat-0.4.0-15-debug.apk
+adb install -r app\build\outputs\apk\debug\PaperChat-0.4.0-16-debug.apk
 ```
 
-APK 路径：`app/build/outputs/apk/debug/PaperChat-0.4.0-15-debug.apk`
+APK 路径：`app/build/outputs/apk/debug/PaperChat-0.4.0-16-debug.apk`
 
 测试与发布：单元测试、仪器测试、Baseline Profile、Macrobenchmark、Release 签名与 GitHub Releases 见 `docs/RELEASE.md`。
 

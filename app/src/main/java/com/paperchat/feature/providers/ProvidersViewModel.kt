@@ -10,6 +10,8 @@ import com.paperchat.data.ModelEntity
 import com.paperchat.data.ProviderEntity
 import com.paperchat.data.ProviderRepository
 import com.paperchat.data.model.ModelDefaults2026
+import com.paperchat.data.usage.UsageKind
+import com.paperchat.data.usage.UsageRequest
 import com.paperchat.network.ConnectionTester
 import com.paperchat.network.ConnectionTestResult
 import com.paperchat.network.ProviderProtocol
@@ -388,6 +390,15 @@ class ProvidersViewModel(
                     allowCleartext = provider.allowCleartext,
                     allowInsecureTls = provider.allowInsecureTls,
                     streaming = model.supportsStreaming,
+                    usageRequest = UsageRequest(
+                        providerId = provider.id,
+                        providerName = provider.name,
+                        modelId = model.id,
+                        modelApiName = model.apiName,
+                        modelDisplayName = model.displayName,
+                        protocol = provider.protocol,
+                        requestKind = UsageKind.CONNECTION_TEST,
+                    ),
                 )
                 withContext(Dispatchers.IO) {
                     providerRepository.updateProviderTest(provider.id, result.ok, result.message)

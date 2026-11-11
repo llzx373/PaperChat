@@ -63,6 +63,15 @@ interface BackupDao {
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertContextCapsules(items: List<ContextCapsuleEntity>)
 
+    @Query("SELECT * FROM usage_records")
+    suspend fun getUsageRecords(): List<com.paperchat.data.usage.UsageRecordEntity>
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertUsageRecords(items: List<com.paperchat.data.usage.UsageRecordEntity>)
+
+    @Query("DELETE FROM usage_records")
+    suspend fun deleteAllUsageRecords()
+
     @Query("DELETE FROM conversations")
     suspend fun deleteAllConversations()
 

@@ -3,6 +3,8 @@ package com.paperchat.data
 import androidx.room.Database
 import androidx.room.RoomDatabase
 import com.paperchat.data.backup.BackupDao
+import com.paperchat.data.usage.UsageDao
+import com.paperchat.data.usage.UsageRecordEntity
 
 @Database(
     entities = [
@@ -14,8 +16,9 @@ import com.paperchat.data.backup.BackupDao
         AttachmentEntity::class,
         ExpertEntity::class,
         ContextCapsuleEntity::class,
+        UsageRecordEntity::class,
     ],
-    version = 10,
+    version = 11,
     exportSchema = true,
 )
 abstract class PaperChatDatabase : RoomDatabase() {
@@ -24,4 +27,5 @@ abstract class PaperChatDatabase : RoomDatabase() {
     abstract fun expertDao(): ExpertDao
     abstract fun backupDao(): BackupDao
     abstract fun contextCapsuleDao(): ContextCapsuleDao
+    abstract fun usageDao(): UsageDao
 }

@@ -91,6 +91,7 @@ fun SettingsPage(
     onOpenProviders: () -> Unit,
     onOpenExperts: () -> Unit,
     onOpenSearchProviders: () -> Unit,
+    onOpenUsage: () -> Unit = {},
     onDismiss: () -> Unit,
     onSave: (ChatSettings) -> Unit,
     onRefreshStorage: () -> Unit,
@@ -485,6 +486,14 @@ fun SettingsPage(
             Spacer(Modifier.height(38.dp))
             PaperSectionTitle("数据")
 
+            NavigationRow(
+                title = "使用统计",
+                subtitle = "请求、Token 与年度用量热力图 · 仅保存在本机",
+                onClick = onOpenUsage,
+            )
+            Spacer(Modifier.height(14.dp))
+            HorizontalDivider(color = colors.rule.copy(alpha = 0.7f))
+            Spacer(Modifier.height(14.dp))
             ActionRow(
                 title = "备份数据",
                 subtitle = "会话、设置与附件打包为 .paperchat；不包含 API Key",
@@ -674,9 +683,9 @@ fun SettingsPage(
 
         SettingsDialog.Privacy -> SettingsInfoDialog(
             title = "隐私说明",
-            body = "会话、设置与附件只保存在这台设备上。\n\n" +
+            body = "会话、设置、附件与使用统计只保存在这台设备上。统计仅包含请求元数据和 Token 数量，不会上传到分析服务。\n\n" +
                 "API Key 使用 Android Keystore 加密存储，不写入日志，也不会包含在 Markdown 或 .paperchat 备份中。\n\n" +
-                "备份会包含会话、设置与附件，导出后由你选择的存储位置负责保护；替换恢复会清除现有密钥。\n\n" +
+                "备份会包含会话、设置、附件与使用统计，导出后由你选择的存储位置负责保护；替换恢复会清除现有密钥。\n\n" +
                 "开启搜索时，你的问题会发送给所选的搜索服务商（DeepSeek / Bocha）；对话内容会发送给所选模型服务商。\n\n" +
                 "AI 生成的内容可能不准确，请自行核实。",
             onDismiss = { dialog = null },

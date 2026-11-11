@@ -99,6 +99,7 @@ private sealed interface PaperPage {
     data object Chat : PaperPage
     data object Conversations : PaperPage
     data object Settings : PaperPage
+    data object UsageStats : PaperPage
     data object SearchProviders : PaperPage
     data object Providers : PaperPage
     data class ProviderDetail(val providerId: String) : PaperPage
@@ -112,10 +113,12 @@ fun ChatScreen(
     viewModel: ChatViewModel,
     providersViewModel: ProvidersViewModel,
     backupViewModel: com.paperchat.feature.backup.BackupViewModel,
+    usageStatsViewModel: com.paperchat.feature.usage.UsageStatsViewModel,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val providersState by providersViewModel.state.collectAsStateWithLifecycle()
     val backupState by backupViewModel.state.collectAsStateWithLifecycle()
+    val usageStatsState by usageStatsViewModel.state.collectAsStateWithLifecycle()
     val colors = PaperTheme.colors
     val listState = rememberLazyListState()
     val emergedMessageIds = remember { mutableStateMapOf<String, Unit>() }
@@ -173,7 +176,7 @@ fun ChatScreen(
                 PageTransitionMotion.EXIT_TO_RIGHT,
             )
 
-            PaperPage.SearchProviders -> navigateTo(
+            PaperPage.SearchProviders, PaperPage.UsageStats -> navigateTo(
                 PaperPage.Settings,
                 PageTransitionMotion.EXIT_TO_RIGHT,
             )
@@ -314,6 +317,9 @@ fun ChatScreen(
                         onOpenSearchProviders = {
                             navigateTo(PaperPage.SearchProviders, PageTransitionMotion.COVER_FROM_RIGHT)
                         },
+                        onOpenUsage = {
+                            navigateTo(PaperPage.UsageStats, PageTransitionMotion.COVER_FROM_RIGHT)
+                        },
                         onDismiss = {
                             navigateTo(PaperPage.Chat, PageTransitionMotion.EXIT_TO_RIGHT)
                         },
@@ -333,6 +339,18 @@ fun ChatScreen(
                         },
                         onDismissBackupPreview = backupViewModel::dismissPreview,
                         onClearBackupNotice = backupViewModel::clearNotice,
+                    )
+
+                    PaperPage.UsageStats -> com.paperchat.feature.usage.UsageStatsPage(
+                        state = usageStatsState,
+                        onBack = {
+                            navigateTo(PaperPage.Settings, PageTransitionMotion.EXIT_TO_RIGHT)
+                        },
+                        onSelectPeriod = usageStatsViewModel::selectPeriod,
+                        onSelectKind = usageStatsViewModel::selectKind,
+                        onSelectMetric = usageStatsViewModel::selectMetric,
+                        onSelectDate = usageStatsViewModel::selectDate,
+                        onClear = usageStatsViewModel::clearStats,
                     )
 
                     PaperPage.SearchProviders -> SearchProvidersPage(

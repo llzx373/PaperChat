@@ -186,6 +186,7 @@ internal object BackupCodec {
         data.models.uniqueIds("模型")
         data.experts.uniqueIds("专家")
         data.contextCapsules.uniqueIds("摘要")
+        data.usageRecords.uniqueIds("统计记录")
         if (data.providers.count { it.isLocked } > 1) {
             throw BackupException("备份包含多个锁定供应商")
         }
@@ -294,6 +295,7 @@ internal object BackupCodec {
                 is com.paperchat.data.ModelEntity -> item.id
                 is com.paperchat.data.ExpertEntity -> item.id
                 is com.paperchat.data.ContextCapsuleEntity -> item.id
+                is com.paperchat.data.usage.UsageRecordEntity -> item.id
                 else -> error("Unsupported backup entity")
             }
             if (id.isBlank()) throw BackupException("$label ID 为空")

@@ -1,5 +1,7 @@
 package com.paperchat.network
 
+import com.paperchat.data.usage.UsageRecorder
+import com.paperchat.data.usage.UsageRequest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.collect
@@ -14,6 +16,7 @@ data class ConnectionTestResult(
 
 class ConnectionTester(
     private val factory: LlmClientFactory,
+    private val usageRecorder: UsageRecorder? = null,
 ) {
     suspend fun test(
         protocol: ProviderProtocol,
@@ -23,6 +26,7 @@ class ConnectionTester(
         allowCleartext: Boolean = false,
         allowInsecureTls: Boolean = false,
         streaming: Boolean = true,
+        usageRequest: UsageRequest? = null,
     ): ConnectionTestResult = withContext(Dispatchers.IO) {
         if (model.isBlank()) {
             return@withContext ConnectionTestResult(false, 0, "请先添加并启用一个模型")
@@ -37,8 +41,10 @@ class ConnectionTester(
         val start = System.currentTimeMillis()
         var firstOutputAt: Long? = null
         var completed = false
+        var completion: ChatStreamEvent.Completed? = null
         var failure: String? = null
         val reply = StringBuilder()
+        val usageSession = usageRequest?.let { usageRecorder?.start(it) }
 
         try {
             withTimeout(20_000) {
@@ -61,6 +67,7 @@ class ConnectionTester(
 
                         is ChatStreamEvent.Completed -> {
                             completed = true
+                            completion = event
                         }
 
                         is ChatStreamEvent.Failed -> {
@@ -74,6 +81,7 @@ class ConnectionTester(
         } catch (timeout: TimeoutCancellationException) {
             failure = "连接超时"
         } catch (cancel: kotlinx.coroutines.CancellationException) {
+            usageRecorder?.stop(usageSession)
             throw cancel
         } catch (error: Exception) {
             failure = NetworkErrors.readable(error)
@@ -82,16 +90,25 @@ class ConnectionTester(
         val latency = (firstOutputAt ?: System.currentTimeMillis()) - start
         val error = failure
         when {
-            error != null -> ConnectionTestResult(false, latency, error)
-            !completed -> ConnectionTestResult(false, latency, "连接未完成")
-            else -> ConnectionTestResult(
-                ok = true,
-                latencyMs = latency,
-                message = "连接成功 · ${latency}ms" +
-                    reply.toString().trim().takeIf { it.isNotBlank() }
-                        ?.let { " · ${it.take(40)}" }
-                        .orEmpty(),
-            )
+            error != null -> {
+                usageRecorder?.fail(usageSession, "CONNECTION_TEST_FAILED")
+                ConnectionTestResult(false, latency, error)
+            }
+            !completed -> {
+                usageRecorder?.fail(usageSession, "CONNECTION_INCOMPLETE")
+                ConnectionTestResult(false, latency, "连接未完成")
+            }
+            else -> {
+                usageRecorder?.complete(usageSession, completion?.usage, completion?.finishReason)
+                ConnectionTestResult(
+                    ok = true,
+                    latencyMs = latency,
+                    message = "连接成功 · ${latency}ms" +
+                        reply.toString().trim().takeIf { it.isNotBlank() }
+                            ?.let { " · ${it.take(40)}" }
+                            .orEmpty(),
+                )
+            }
         }
     }
 }

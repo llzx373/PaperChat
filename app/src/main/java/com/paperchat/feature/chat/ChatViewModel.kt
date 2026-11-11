@@ -47,6 +47,10 @@ import com.paperchat.data.settings.GenerationParams
 import com.paperchat.data.settings.MotionScale
 import com.paperchat.data.settings.PaperTone
 import com.paperchat.data.settings.SettingsStore
+import com.paperchat.data.usage.UsageKind
+import com.paperchat.data.usage.UsageRecorder
+import com.paperchat.data.usage.UsageRequest
+import com.paperchat.data.usage.UsageSession
 import com.paperchat.network.ApiImage
 import com.paperchat.network.ChatApiMessage
 import com.paperchat.network.ChatStreamEvent
@@ -98,6 +102,7 @@ class ChatViewModel(
     private val storageManager: StorageManager,
     private val attachmentProcessor: AttachmentProcessor,
     private val networkStatus: NetworkStatus,
+    private val usageRecorder: UsageRecorder? = null,
     private val recoverLocalData: () -> Unit = {},
 ) : ViewModel() {
 
@@ -132,6 +137,7 @@ class ChatViewModel(
                     )
                     expertRepository.seedBuiltIns()
                     repository.stopStaleStreams()
+                    usageRecorder?.markInterrupted()
                     attachmentProcessor.cleanupOrphans(repository.allAttachmentPaths())
                     val deepSeekKeyConfigured = providerRepository.deepSeekSearchCredentials()
                         .apiKey.isNotBlank()
@@ -1192,29 +1198,56 @@ class ChatViewModel(
         val source = ContextComposer.compactSource(candidates, attachments, previousSummary)
         val summary = StringBuilder()
         var failure: String? = null
-        clientFactory.clientFor(
-            ProviderProtocol.fromId(compactActive.provider.protocol),
-            compactActive.provider.allowInsecureTls,
-        ).streamChat(
-            apiKey = compactActive.apiKey,
-            baseUrl = compactActive.provider.baseUrl,
-            model = compactActive.model.apiName,
-            messages = listOf(
-                ChatApiMessage.Text("system", settings.compactPrompt),
-                ChatApiMessage.Text("user", source),
+        var completion: ChatStreamEvent.Completed? = null
+        val usageSession = usageRecorder?.start(
+            UsageRequest(
+                conversationId = conversationId,
+                providerId = compactActive.provider.id,
+                providerName = compactActive.provider.name,
+                modelId = compactActive.model.id,
+                modelApiName = compactActive.model.apiName,
+                modelDisplayName = compactActive.model.displayName,
+                protocol = compactActive.provider.protocol,
+                requestKind = UsageKind.COMPACT,
             ),
-            tools = emptyList(),
-            maxOutputTokens = compactActive.model.maxOutputTokens,
-            streaming = compactActive.model.supportsStreaming,
-            generation = generation,
-        ).collect { event ->
-            when (event) {
-                is ChatStreamEvent.Delta -> summary.append(event.text)
-                is ChatStreamEvent.Failed -> failure = event.message
-                else -> Unit
+        )
+        try {
+            clientFactory.clientFor(
+                ProviderProtocol.fromId(compactActive.provider.protocol),
+                compactActive.provider.allowInsecureTls,
+            ).streamChat(
+                apiKey = compactActive.apiKey,
+                baseUrl = compactActive.provider.baseUrl,
+                model = compactActive.model.apiName,
+                messages = listOf(
+                    ChatApiMessage.Text("system", settings.compactPrompt),
+                    ChatApiMessage.Text("user", source),
+                ),
+                tools = emptyList(),
+                maxOutputTokens = compactActive.model.maxOutputTokens,
+                streaming = compactActive.model.supportsStreaming,
+                generation = generation,
+            ).collect { event ->
+                when (event) {
+                    is ChatStreamEvent.Delta -> summary.append(event.text)
+                    is ChatStreamEvent.Failed -> failure = event.message
+                    is ChatStreamEvent.Completed -> completion = event
+                    else -> Unit
+                }
             }
+            val error = failure
+            if (error != null) {
+                usageRecorder?.fail(usageSession, "REQUEST_FAILED")
+                throw CompactException(error)
+            }
+            usageRecorder?.complete(usageSession, completion?.usage, completion?.finishReason)
+        } catch (cancel: CancellationException) {
+            usageRecorder?.stop(usageSession)
+            throw cancel
+        } catch (error: Exception) {
+            if (failure == null) usageRecorder?.fail(usageSession, "REQUEST_EXCEPTION")
+            throw error
         }
-        if (failure != null) throw CompactException(failure!!)
         val text = summary.toString().trim()
         if (text.isBlank()) throw CompactException("压缩模型没有返回摘要")
         val capsule = ContextCapsuleEntity(
@@ -1262,6 +1295,7 @@ class ChatViewModel(
             var addedChars = 0
             var lastUiUpdateAt = 0L
             var persistenceJob: Job? = null
+            var runningUsage: UsageSession? = null
 
             fun isVisibleStream(): Boolean =
                 currentConversationId == conversationId &&
@@ -1381,6 +1415,20 @@ class ChatViewModel(
                     val roundReasoningItems = mutableListOf<JsonObject>()
                     var calls: List<ToolCall> = emptyList()
                     var roundFailure: String? = null
+                    var completion: ChatStreamEvent.Completed? = null
+                    runningUsage = usageRecorder?.start(
+                        UsageRequest(
+                            conversationId = conversationId,
+                            messageId = assistantId,
+                            providerId = provider.id,
+                            providerName = provider.name,
+                            modelId = active.model.id,
+                            modelApiName = active.model.apiName,
+                            modelDisplayName = active.model.displayName,
+                            protocol = provider.protocol,
+                            requestKind = if (continuation) UsageKind.CONTINUE else UsageKind.CHAT,
+                        ),
+                    )
 
                     client.streamChat(
                         apiKey = active.apiKey,
@@ -1412,9 +1460,15 @@ class ChatViewModel(
                             is ChatStreamEvent.ReasoningItem -> roundReasoningItems += event.item
                             is ChatStreamEvent.ToolCallsReady -> calls = event.calls
                             is ChatStreamEvent.Failed -> roundFailure = event.message
-                            is ChatStreamEvent.Completed -> Unit
+                            is ChatStreamEvent.Completed -> completion = event
                         }
                     }
+                    if (roundFailure == null) {
+                        usageRecorder?.complete(runningUsage, completion?.usage, completion?.finishReason)
+                    } else {
+                        usageRecorder?.fail(runningUsage, "REQUEST_FAILED")
+                    }
+                    runningUsage = null
 
                     if (roundFailure != null) {
                         val canRetry = !overflowRetried &&
@@ -1513,6 +1567,8 @@ class ChatViewModel(
                 }
             } catch (cancel: CancellationException) {
                 withContext(NonCancellable) {
+                    usageRecorder?.stop(runningUsage)
+                    runningUsage = null
                     if (!preserveCitations) {
                         repository.replaceCitations(
                             assistantId,
@@ -1529,6 +1585,8 @@ class ChatViewModel(
                 throw cancel
             } catch (error: Exception) {
                 withContext(NonCancellable) {
+                    usageRecorder?.fail(runningUsage, "REQUEST_EXCEPTION")
+                    runningUsage = null
                     if (!preserveCitations) {
                         repository.replaceCitations(
                             assistantId,
@@ -2430,6 +2488,7 @@ class ChatViewModel(
                     storageManager = container.storageManager,
                     attachmentProcessor = container.attachmentProcessor,
                     networkStatus = container.networkStatus,
+                    usageRecorder = container.usageRecorder,
                     recoverLocalData = container::recoverLocalData,
                 )
             }

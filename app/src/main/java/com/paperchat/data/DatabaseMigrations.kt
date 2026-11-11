@@ -260,6 +260,48 @@ object DatabaseMigrations {
         }
     }
 
+    val MIGRATION_10_11 = object : Migration(10, 11) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `usage_records` (
+                    `id` TEXT NOT NULL,
+                    `createdAt` INTEGER NOT NULL,
+                    `completedAt` INTEGER,
+                    `conversationId` TEXT,
+                    `messageId` TEXT,
+                    `providerId` TEXT,
+                    `providerName` TEXT NOT NULL,
+                    `modelId` TEXT,
+                    `modelApiName` TEXT NOT NULL,
+                    `modelDisplayName` TEXT NOT NULL,
+                    `protocol` TEXT NOT NULL,
+                    `requestKind` TEXT NOT NULL,
+                    `status` TEXT NOT NULL,
+                    `inputTokens` INTEGER,
+                    `outputTokens` INTEGER,
+                    `totalTokens` INTEGER,
+                    `finishReason` TEXT,
+                    `errorKind` TEXT,
+                    PRIMARY KEY(`id`)
+                )
+                """.trimIndent(),
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_usage_records_createdAt` " +
+                    "ON `usage_records` (`createdAt`)",
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_usage_records_providerId_modelId` " +
+                    "ON `usage_records` (`providerId`, `modelId`)",
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_usage_records_messageId` " +
+                    "ON `usage_records` (`messageId`)",
+            )
+        }
+    }
+
     val ALL = arrayOf(
         MIGRATION_1_2,
         MIGRATION_2_3,
@@ -270,5 +312,6 @@ object DatabaseMigrations {
         MIGRATION_7_8,
         MIGRATION_8_9,
         MIGRATION_9_10,
+        MIGRATION_10_11,
     )
 }

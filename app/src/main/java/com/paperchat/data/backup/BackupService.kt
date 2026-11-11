@@ -42,6 +42,7 @@ class BackupService(
                 models = dao.getModels(),
                 experts = dao.getExperts(),
                 contextCapsules = dao.getContextCapsules(),
+                usageRecords = dao.getUsageRecords(),
             )
         }
         val files = mutableMapOf<String, File>()
@@ -79,6 +80,7 @@ class BackupService(
             models = entities.models,
             experts = entities.experts,
             contextCapsules = entities.contextCapsules,
+            usageRecords = entities.usageRecords,
             settings = settingsStore.exportBackup(),
         )
         BackupCodec.write(
@@ -86,7 +88,7 @@ class BackupService(
             data = data,
             files = files,
             appVersion = appVersion,
-            databaseVersion = 10,
+            databaseVersion = 11,
             exportedAt = System.currentTimeMillis(),
         )
     }
@@ -109,6 +111,7 @@ class BackupService(
                 plan = restorePlan
                 database.withTransaction {
                     if (mode == BackupRestoreMode.REPLACE) {
+                        dao.deleteAllUsageRecords()
                         dao.deleteAllConversations()
                         dao.deleteAllProviders()
                         dao.deleteAllExperts()
@@ -121,6 +124,7 @@ class BackupService(
                     dao.insertContextCapsules(restorePlan.contextCapsules)
                     dao.insertCitations(restorePlan.citations)
                     dao.insertAttachments(restorePlan.attachments)
+                    dao.insertUsageRecords(restorePlan.usageRecords)
                     normalizeDefaults()
                 }
                 restorePlan.committed = true
@@ -296,6 +300,14 @@ class BackupService(
                 throw BackupException("恢复附件失败：${imported.fileName}", error)
             }
         }
+        val usageRecords = data.usageRecords.map { imported ->
+            imported.copy(
+                conversationId = imported.conversationId?.let { conversationIds[it] ?: it },
+                messageId = imported.messageId?.let { messageIds[it] ?: it },
+                providerId = imported.providerId?.let { providerIds[it] ?: it },
+                modelId = imported.modelId?.let { modelIds[it] ?: it },
+            )
+        }
         val defaultExpertId = data.settings.expertDefaultId
             .let { expertIds[it] }
             .orEmpty()
@@ -308,6 +320,7 @@ class BackupService(
             contextCapsules = contextCapsules,
             citations = citations,
             attachments = attachments,
+            usageRecords = usageRecords,
             settings = data.settings.copy(expertDefaultId = defaultExpertId),
             newFiles = newFiles,
             result = BackupRestoreResult(
@@ -365,6 +378,7 @@ class BackupService(
         val models: List<ModelEntity>,
         val experts: List<ExpertEntity>,
         val contextCapsules: List<com.paperchat.data.ContextCapsuleEntity>,
+        val usageRecords: List<com.paperchat.data.usage.UsageRecordEntity>,
     )
 
     private class RestorePlan(
@@ -376,6 +390,7 @@ class BackupService(
         val contextCapsules: List<com.paperchat.data.ContextCapsuleEntity>,
         val citations: List<CitationEntity>,
         val attachments: List<AttachmentEntity>,
+        val usageRecords: List<com.paperchat.data.usage.UsageRecordEntity>,
         val settings: BackupSettings,
         private val newFiles: List<File>,
         val result: BackupRestoreResult,
