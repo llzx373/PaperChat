@@ -90,6 +90,7 @@ import com.paperchat.ui.motion.InkPageTransition
 import com.paperchat.ui.motion.LocalMotionScale
 import com.paperchat.ui.motion.PageTransitionMotion
 import com.paperchat.ui.motion.PaperEase
+import com.paperchat.ui.component.PaperAdaptivePage
 import com.paperchat.ui.motion.paperEmerge
 import com.paperchat.ui.paper.PaperSurface
 import com.paperchat.ui.paper.edgeDissolve
@@ -230,6 +231,7 @@ fun ChatScreen(
                     transition = pageTransition,
                     modifier = Modifier.fillMaxSize(),
                 ) { current ->
+                PaperAdaptivePage {
                 when (current) {
                     PaperPage.Onboarding -> OnboardingPage(
                         hasModel = state.activeServiceReady,
@@ -576,6 +578,7 @@ fun ChatScreen(
                             }
                         },
                     )
+                }
                 }
                 }
             }
