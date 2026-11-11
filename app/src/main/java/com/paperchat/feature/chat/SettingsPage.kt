@@ -70,6 +70,7 @@ import com.paperchat.ui.component.PaperSwitch
 import com.paperchat.ui.component.PaperTextField
 import com.paperchat.ui.paper.PaperStockPreview
 import com.paperchat.ui.theme.PaperTheme
+import kotlinx.coroutines.delay
 import java.util.Locale
 
 private enum class SettingsDialog {
@@ -123,6 +124,10 @@ fun SettingsPage(
     ) { uri -> uri?.let(onInspectBackup) }
 
     LaunchedEffect(Unit) { onRefreshStorage() }
+    LaunchedEffect(draft) {
+        delay(350)
+        onSave(draft)
+    }
 
     Column(
         modifier = Modifier
@@ -138,10 +143,11 @@ fun SettingsPage(
                 )
             },
             end = {
-                PaperTextButton(
-                    text = "保存",
-                    onClick = { onSave(draft) },
-                    color = colors.accent,
+                Text(
+                    text = "自动保存",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = colors.inkTertiary,
+                    modifier = Modifier.padding(end = 16.dp),
                 )
             },
         )

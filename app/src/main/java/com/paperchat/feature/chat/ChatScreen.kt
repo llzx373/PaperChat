@@ -331,10 +331,7 @@ fun ChatScreen(
                         onDismiss = {
                             navigateTo(PaperPage.Chat, PageTransitionMotion.EXIT_TO_RIGHT)
                         },
-                        onSave = { settings ->
-                            viewModel.saveSettings(settings)
-                            navigateTo(PaperPage.Chat, PageTransitionMotion.EXIT_TO_RIGHT)
-                        },
+                        onSave = viewModel::saveSettings,
                         onRefreshStorage = viewModel::refreshStorageUsage,
                         onClearCache = viewModel::clearCache,
                         onDeleteAllConversations = viewModel::clearAllConversations,

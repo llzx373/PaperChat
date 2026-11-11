@@ -67,7 +67,7 @@ class SettingsPageTest {
         listOf("晨纸", "米纸", "冷纸", "横线纸", "方格纸", "点阵纸", "牛皮纸", "羊皮纸", "柠檬便签", "薄荷便签")
             .forEach { label -> compose.onNodeWithText(label).assertExists() }
         compose.onNodeWithText("点阵纸").performScrollTo().performClick().assertIsSelected()
-        compose.onNodeWithText("保存").performClick()
+        compose.waitUntil(timeoutMillis = 2_000) { saved?.paperTone == PaperTone.DOT_GRID }
 
         assertEquals(PaperTone.DOT_GRID, saved?.paperTone)
         assertEquals(MotionScale.REDUCED, saved?.motionScale)
@@ -109,7 +109,7 @@ class SettingsPageTest {
         compose.onNodeWithText("压缩模型").performScrollTo().performClick()
         compose.onAllNodesWithText("跟随当前会话模型").assertCountEquals(2)
         compose.onNodeWithText("取消").performClick()
-        compose.onNodeWithText("保存").performClick()
+        compose.waitUntil(timeoutMillis = 2_000) { saved?.autoCompactEnabled == false }
 
         assertEquals(false, saved?.autoCompactEnabled)
         assertEquals(8, saved?.compactRecentMessages)
