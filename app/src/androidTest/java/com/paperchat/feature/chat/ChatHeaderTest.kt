@@ -26,7 +26,8 @@ class ChatHeaderTest {
     val compose = createComposeRule()
 
     @Test
-    fun headingShowsTitleAndModel() {
+    fun headingShowsTitleAndModelAndOpensConversationSettings() {
+        var opened = false
         compose.setContent {
             PaperChatTheme(motionScale = 0f) {
                 ChatHeading(
@@ -35,12 +36,42 @@ class ChatHeaderTest {
                     activeModelId = "model",
                     modelOptions = emptyList(),
                     onSelectModel = { _, _ -> },
+                    onOpenConversationSettings = { opened = true },
                 )
             }
         }
 
         compose.onNodeWithText("论文阅读").assertIsDisplayed()
         compose.onNodeWithText("deepseek-flash").assertIsDisplayed()
+        compose.onNodeWithContentDescription("对话设置").performClick()
+
+        assertThat(opened).isTrue()
+    }
+
+    @Test
+    fun modelMenuSelectsReasoningEffort() {
+        var selected: String? = "unset"
+        compose.setContent {
+            PaperChatTheme(motionScale = 0f) {
+                ChatHeading(
+                    title = "论文阅读",
+                    activeModelName = "deepseek-reasoner",
+                    activeModelId = "model",
+                    modelOptions = emptyList(),
+                    onSelectModel = { _, _ -> },
+                    reasoningEffort = "medium",
+                    supportsReasoningEffort = true,
+                    onSelectReasoningEffort = { selected = it },
+                )
+            }
+        }
+
+        compose.onNodeWithText("deepseek-reasoner").performClick()
+        compose.onNodeWithText("中").assertIsDisplayed()
+        compose.onNodeWithText("思考级别").performClick()
+        compose.onNodeWithText("高").performClick()
+
+        assertThat(selected).isEqualTo("high")
     }
 
     @Test

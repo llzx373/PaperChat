@@ -42,7 +42,6 @@ import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -76,6 +75,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.paperchat.data.AttachmentEntity
 import com.paperchat.data.AttachmentKind
 import com.paperchat.data.ExpertResult
+import com.paperchat.data.settings.GenerationCapabilities
+import com.paperchat.data.settings.GenerationOverrides
 import com.paperchat.feature.experts.ExpertDetailPage
 import com.paperchat.feature.experts.ExpertsPage
 import com.paperchat.feature.providers.AddProviderPage
@@ -619,7 +620,7 @@ private fun ChatPage(
     var unreadCount by remember { mutableStateOf(0) }
     var lastMessageCount by remember { mutableStateOf(messages.size) }
     var viewerAttachment by remember { mutableStateOf<AttachmentEntity?>(null) }
-    var generationParamsOpen by remember { mutableStateOf(false) }
+    var conversationSettingsOpen by remember { mutableStateOf(false) }
     var cameraUri by remember { mutableStateOf<Uri?>(null) }
     var cameraFile by remember { mutableStateOf<File?>(null) }
     val context = LocalContext.current
@@ -1002,10 +1003,19 @@ private fun ChatPage(
                     activeModelId = state.activeModel?.id,
                     modelOptions = state.enabledModels,
                     onSelectModel = viewModel::selectModel,
+                    reasoningEffort = state.generationOverrides?.reasoningEffort
+                        ?: state.settings.generation.reasoningEffort,
+                    supportsReasoningEffort = state.activeModel?.supportsReasoning == true &&
+                        state.activeProvider?.protocol?.let(GenerationCapabilities::supportsReasoningEffort) == true,
+                    onSelectReasoningEffort = { effort ->
+                        val current = state.generationOverrides ?: GenerationOverrides()
+                        viewModel.saveConversationGeneration(current.copy(reasoningEffort = effort))
+                    },
                     activeExpert = state.activeExpert,
                     experts = state.experts,
                     onSelectExpert = viewModel::selectExpert,
                     onManageExperts = onOpenExperts,
+                    onOpenConversationSettings = { conversationSettingsOpen = true },
                 )
             },
             end = {
@@ -1034,11 +1044,6 @@ private fun ChatPage(
                     },
                 )
                 PaperIcon(
-                    icon = Icons.Rounded.Tune,
-                    contentDescription = "会话生成参数",
-                    onClick = { generationParamsOpen = true },
-                )
-                PaperIcon(
                     icon = Icons.Rounded.Settings,
                     contentDescription = "设置",
                     onClick = onOpenSettings,
@@ -1047,15 +1052,17 @@ private fun ChatPage(
         )
     }
 
-    if (generationParamsOpen) {
-        GenerationParamsDialog(
+    if (conversationSettingsOpen) {
+        ConversationSettingsDialog(
+            initialTitle = state.title,
             initial = state.generationOverrides,
             protocol = state.activeProvider?.protocol,
             modelSupportsReasoning = state.activeModel?.supportsReasoning == true,
-            onDismiss = { generationParamsOpen = false },
-            onSave = { overrides ->
+            onDismiss = { conversationSettingsOpen = false },
+            onSave = { title, overrides ->
+                state.conversationId?.let { viewModel.renameConversation(it, title) }
                 viewModel.saveConversationGeneration(overrides)
-                generationParamsOpen = false
+                conversationSettingsOpen = false
             },
         )
     }

@@ -21,12 +21,12 @@ class GenerationParamsEditorTest {
     val compose = createComposeRule()
 
     @Test
-    fun savesNumericParametersAndReasoningEffort() {
+    fun savesNumericParametersAndPreservesReasoningEffort() {
         var saved: GenerationOverrides? = null
         compose.setContent {
             PaperChatTheme(motionScale = 0f) {
                 GenerationParamsEditor(
-                    initial = GenerationOverrides(),
+                    initial = GenerationOverrides(reasoningEffort = "high"),
                     protocol = ProviderProtocol.OPENAI.id,
                     modelSupportsReasoning = true,
                     onSave = { saved = it },
@@ -37,7 +37,6 @@ class GenerationParamsEditorTest {
         compose.onAllNodes(hasSetTextAction()).get(0).performTextInput("1.1")
         compose.onAllNodes(hasSetTextAction()).get(1).performTextInput("0.4")
         compose.onAllNodes(hasSetTextAction()).get(3).performTextInput("5000")
-        compose.onNodeWithText("High").performClick()
         compose.onNodeWithText("保存参数").performClick()
 
         assertThat(saved?.temperature).isEqualTo(1.1f)
@@ -63,5 +62,33 @@ class GenerationParamsEditorTest {
         compose.onNodeWithText("恢复默认").performClick()
 
         assertThat(saved?.isEmpty()).isTrue()
+    }
+
+    @Test
+    fun conversationSettingsSavesTitleAndParametersTogether() {
+        var savedTitle: String? = null
+        var saved: GenerationOverrides? = null
+        compose.setContent {
+            PaperChatTheme(motionScale = 0f) {
+                ConversationSettingsDialog(
+                    initialTitle = "论文阅读",
+                    initial = GenerationOverrides(),
+                    protocol = ProviderProtocol.OPENAI.id,
+                    modelSupportsReasoning = false,
+                    onDismiss = {},
+                    onSave = { title, overrides ->
+                        savedTitle = title
+                        saved = overrides
+                    },
+                )
+            }
+        }
+
+        compose.onNodeWithText("论文阅读").performTextInput("精读")
+        compose.onAllNodes(hasSetTextAction()).get(1).performTextInput("1.1")
+        compose.onNodeWithText("保存").performClick()
+
+        assertThat(savedTitle).isEqualTo("精读论文阅读")
+        assertThat(saved?.temperature).isEqualTo(1.1f)
     }
 }

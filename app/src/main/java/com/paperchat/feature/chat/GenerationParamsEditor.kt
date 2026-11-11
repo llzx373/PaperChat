@@ -1,6 +1,5 @@
 package com.paperchat.feature.chat
 
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -21,7 +20,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.paperchat.data.settings.GenerationCapabilities
 import com.paperchat.data.settings.GenerationOverrides
-import com.paperchat.ui.component.PaperChoiceChip
 import com.paperchat.ui.component.PaperFieldLabel
 import com.paperchat.ui.component.PaperTextField
 import com.paperchat.ui.theme.PaperTheme
@@ -33,6 +31,7 @@ fun GenerationParamsEditor(
     modelSupportsReasoning: Boolean,
     onSave: (GenerationOverrides) -> Unit,
     modifier: Modifier = Modifier,
+    saveLabel: String = "保存参数",
 ) {
     val colors = PaperTheme.colors
     var temperature by remember(initial) { mutableStateOf(initial.temperature?.toString().orEmpty()) }
@@ -68,29 +67,6 @@ fun GenerationParamsEditor(
             GenerationTextField("Frequency Penalty（-2–2）", frequencyPenalty, { frequencyPenalty = it })
             GenerationTextField("Presence Penalty（-2–2）", presencePenalty, { presencePenalty = it })
         }
-        if (modelSupportsReasoning && protocol != null && GenerationCapabilities.supportsReasoningEffort(protocol)) {
-            PaperFieldLabel("推理等级")
-            Row(
-                modifier = Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                listOf(
-                    "" to "默认",
-                    "minimal" to "Minimal",
-                    "low" to "Low",
-                    "medium" to "Medium",
-                    "high" to "High",
-                    "xhigh" to "xHigh",
-                    "max" to "Max",
-                ).forEach { (id, label) ->
-                    PaperChoiceChip(
-                        label = label,
-                        selected = reasoningEffort == id,
-                        onClick = { reasoningEffort = id },
-                    )
-                }
-            }
-        }
         if (modelSupportsReasoning && protocol != null && GenerationCapabilities.supportsThinkingBudget(protocol)) {
             GenerationTextField("思考预算 tokens", thinkingBudget, { thinkingBudget = it })
         }
@@ -123,7 +99,7 @@ fun GenerationParamsEditor(
             )
             Spacer(Modifier.weight(1f))
             PaperTextButton(
-                text = "保存参数",
+                text = saveLabel,
                 onClick = {
                     val parsedTemperature = parseGenerationFloat(temperature)
                     val parsedTopP = parseGenerationFloat(topP)
@@ -181,28 +157,40 @@ private fun GenerationTextField(
 }
 
 @Composable
-fun GenerationParamsDialog(
+fun ConversationSettingsDialog(
+    initialTitle: String,
     initial: GenerationOverrides?,
     protocol: String?,
     modelSupportsReasoning: Boolean,
     onDismiss: () -> Unit,
-    onSave: (GenerationOverrides) -> Unit,
+    onSave: (String, GenerationOverrides) -> Unit,
 ) {
     val colors = PaperTheme.colors
+    var title by remember(initialTitle) { mutableStateOf(initialTitle) }
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = colors.paperElevated,
         titleContentColor = colors.ink,
         textContentColor = colors.inkSecondary,
-        title = { Text("会话生成参数", style = MaterialTheme.typography.titleMedium) },
+        title = { Text("对话设置", style = MaterialTheme.typography.titleMedium) },
         text = {
-            GenerationParamsEditor(
-                initial = initial ?: GenerationOverrides(),
-                protocol = protocol,
-                modelSupportsReasoning = modelSupportsReasoning,
-                onSave = onSave,
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-            )
+            Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                PaperFieldLabel("对话标题")
+                Spacer(Modifier.height(5.dp))
+                PaperTextField(
+                    value = title,
+                    onValueChange = { title = it },
+                    placeholder = "新纸",
+                )
+                Spacer(Modifier.height(20.dp))
+                GenerationParamsEditor(
+                    initial = initial ?: GenerationOverrides(),
+                    protocol = protocol,
+                    modelSupportsReasoning = modelSupportsReasoning,
+                    onSave = { overrides -> onSave(title, overrides) },
+                    saveLabel = "保存",
+                )
+            }
         },
         confirmButton = {
             PaperTextButton(
