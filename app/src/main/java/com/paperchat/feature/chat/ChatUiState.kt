@@ -87,6 +87,11 @@ sealed interface SearchTestState {
     ) : SearchTestState
 }
 
+data class ChatAppearanceState(
+    val ready: Boolean = false,
+    val settings: ChatSettings = ChatSettings(),
+)
+
 data class ChatUiState(
     val ready: Boolean = false,
     val showOnboarding: Boolean = false,
@@ -126,6 +131,7 @@ data class ChatUiState(
     val streamingMessageId: String? = null,
     val streamingContent: String = "",
     val omittedMessages: Int = 0,
+    val historyOmittedMessages: Int = 0,
     val compactedMessages: Int = 0,
     val isCompacting: Boolean = false,
     val compactNotice: String? = null,

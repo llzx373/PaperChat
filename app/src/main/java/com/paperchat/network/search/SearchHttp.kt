@@ -1,5 +1,6 @@
 package com.paperchat.network.search
 
+import com.paperchat.network.NetworkSecurity
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
@@ -7,7 +8,7 @@ import kotlinx.serialization.json.doubleOrNull
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 
-internal fun searchClient(): OkHttpClient = OkHttpClient.Builder()
+internal fun searchClient(): OkHttpClient = NetworkSecurity.sharedClient.newBuilder()
     .connectTimeout(8, TimeUnit.SECONDS)
     .writeTimeout(8, TimeUnit.SECONDS)
     .readTimeout(20, TimeUnit.SECONDS)

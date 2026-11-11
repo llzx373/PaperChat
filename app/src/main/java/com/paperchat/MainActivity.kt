@@ -82,8 +82,8 @@ class MainActivity : ComponentActivity() {
         )
 
         setContent {
-            val state by chatViewModel.state.collectAsStateWithLifecycle()
-            val settings = if (state.ready) state.settings else null
+            val appearance by chatViewModel.appearanceState.collectAsStateWithLifecycle(initialValue = null)
+            val settings = if (appearance?.ready == true) appearance?.settings else null
             val dark = when (settings?.darkMode ?: savedDarkMode) {
                 DarkMode.LIGHT -> false
                 DarkMode.DARK -> true

@@ -70,7 +70,11 @@ internal data class RenderedMath(
     val baselinePx: Float,
 )
 
-private val renderedMathCache = LruCache<String, RenderedMath>(80)
+private const val MAX_MATH_CACHE_BYTES = 16 * 1024 * 1024
+
+private val renderedMathCache = object : LruCache<String, RenderedMath>(MAX_MATH_CACHE_BYTES) {
+    override fun sizeOf(key: String, value: RenderedMath): Int = value.bitmap.byteCount
+}
 
 internal suspend fun renderMath(
     context: Context,
@@ -78,9 +82,9 @@ internal suspend fun renderMath(
     fontSizePx: Float,
     color: Int,
     displayMode: Boolean,
-): RenderedMath = withContext(Dispatchers.IO) {
+): RenderedMath = withContext(Dispatchers.Default) {
     val key = "$latex\u0000$fontSizePx\u0000$color\u0000$displayMode"
-    renderedMathCache.get(key)?.let { return@withContext it }
+    synchronized(renderedMathCache) { renderedMathCache.get(key) }?.let { return@withContext it }
     RaTeXFontLoader.ensureLoaded(context.applicationContext)
     val displayList = RaTeXEngine.parse(latex, displayMode, color)
     val renderer = RaTeXRenderer(displayList, fontSizePx) { RaTeXFontLoader.getTypeface(it) }
@@ -90,7 +94,9 @@ internal suspend fun renderMath(
         Bitmap.Config.ARGB_8888,
     )
     renderer.draw(Canvas(bitmap))
-    RenderedMath(bitmap, renderer.heightPx).also { renderedMathCache.put(key, it) }
+    RenderedMath(bitmap, renderer.heightPx).also { rendered ->
+        synchronized(renderedMathCache) { renderedMathCache.put(key, rendered) }
+    }
 }
 
 private class CachedMathSpan(private val math: RenderedMath) : ReplacementSpan() {
@@ -229,6 +235,9 @@ internal fun MathParagraphView(
     }
     val fontSizeDp = textSizePx / density.density
     val plain = remember(inlines) { mathAwarePlainText(inlines) }
+    val fallback = remember(inlines, color, onCitationClick) {
+        mathFallbackSpanned(inlines, color.toArgb(), onCitationClick)
+    }
     var rendered by remember(inlines, textSizePx, color) { mutableStateOf<Spanned?>(null) }
 
     LaunchedEffect(inlines, textSizePx, color) {
@@ -259,7 +268,7 @@ internal fun MathParagraphView(
             textView.setTextColor(color.toArgb())
             textView.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, textSizePx)
             textView.contentDescription = plain
-            textView.text = rendered ?: mathFallbackSpanned(inlines, color.toArgb(), onCitationClick)
+            textView.text = rendered ?: fallback
         },
         modifier = modifier
             .fillMaxWidth()

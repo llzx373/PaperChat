@@ -301,4 +301,57 @@ class MarkdownParserTest {
         assertThat(isSafeWebUrl("content://provider/a")).isFalse()
         assertThat(isSafeWebUrl("/relative")).isFalse()
     }
+
+    @Test
+    fun streamingIncrementalParseMatchesFullParseAtEveryChunk() {
+        val document = """
+            # 标题
+
+            第一段含 ${'$'}x_i + 1${'$'} 与 **粗体**。
+
+            ```kotlin
+            fun demo() {
+                println("空行")
+
+                println("结束")
+            }
+            ```
+
+            - 第一项
+            - 第二项
+
+              列表延续段落
+
+            | 左 | 右 |
+            | --- | ---: |
+            | 1 | 2 |
+
+            ${'$'}${'$'}\frac{1}{2} + \sqrt{x}${'$'}${'$'}
+
+            结尾[1]。
+        """.trimIndent()
+        var parsed: ParsedMarkdown? = null
+        var end = 0
+        val chunkSizes = listOf(1, 2, 5, 3, 11, 7, 17)
+        var chunkIndex = 0
+        while (end < document.length) {
+            end = (end + chunkSizes[chunkIndex % chunkSizes.size]).coerceAtMost(document.length)
+            val content = document.substring(0, end)
+            parsed = MarkdownParser.parseStreaming(parsed, content)
+            assertThat(parsed.blocks).isEqualTo(MarkdownParser.parse(content))
+            chunkIndex++
+        }
+    }
+
+    @Test
+    fun streamingIncrementalParseReusesCompletedBlockInstances() {
+        val initial = "# 标题\n\n第一段。\n\n第二段。"
+        val first = MarkdownParser.parseStreaming(null, initial)
+        val title = first.blocks.first()
+
+        val appended = MarkdownParser.parseStreaming(first, "$initial\n\n第二段。")
+
+        assertThat(appended.blocks.first()).isSameInstanceAs(title)
+        assertThat(appended.blocks).isEqualTo(MarkdownParser.parse("$initial\n\n第二段。"))
+    }
 }

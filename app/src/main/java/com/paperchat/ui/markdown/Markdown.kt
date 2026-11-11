@@ -169,6 +169,12 @@ private data class HtmlTagInline(
     val closing: Boolean,
 ) : MdInline
 
+internal data class ParsedMarkdown(
+    val source: String,
+    val blocks: List<MdBlock>,
+    val blockEnds: List<Int>,
+)
+
 object MarkdownParser {
     private val parser = Parser.builder()
         .extensions(
@@ -179,20 +185,54 @@ object MarkdownParser {
                 TaskListItemsExtension.create(),
             ),
         )
+        .includeSourceSpans(org.commonmark.parser.IncludeSourceSpans.BLOCKS)
         .build()
 
     private val protectedMath = ThreadLocal<Map<String, ProtectedMath>>()
 
-    fun parse(markdown: String): List<MdBlock> {
-        if (markdown.isBlank()) return emptyList()
+    fun parse(markdown: String): List<MdBlock> = parseStreaming(null, markdown).blocks
+
+    internal fun parseStreaming(previous: ParsedMarkdown?, markdown: String): ParsedMarkdown {
+        if (markdown.isBlank()) return ParsedMarkdown("", emptyList(), emptyList())
         val protectedMarkdown = protectMath(markdown)
+        val source = protectedMarkdown.markdown
         protectedMath.set(protectedMarkdown.formulas)
         return try {
-            val document = parser.parse(protectedMarkdown.markdown) as Document
-            toBlocks(document)
+            val reusableCount = reusableBlockCount(previous, source)
+            val tailStart = previous?.blockEnds?.getOrNull(reusableCount - 1) ?: 0
+            val document = parser.parse(source.substring(tailStart)) as Document
+            val tail = readBlocks(document, tailStart)
+            ParsedMarkdown(
+                source = source,
+                blocks = previous?.blocks?.take(reusableCount).orEmpty() + tail.blocks,
+                blockEnds = previous?.blockEnds?.take(reusableCount).orEmpty() + tail.blockEnds,
+            )
         } finally {
             protectedMath.remove()
         }
+    }
+
+    private fun reusableBlockCount(previous: ParsedMarkdown?, source: String): Int {
+        previous ?: return 0
+        val count = (previous.blocks.size - 2).coerceAtLeast(0)
+        if (count == 0 || previous.blockEnds.size != previous.blocks.size) return 0
+        val tailStart = previous.blockEnds[count - 1]
+        if (tailStart <= 0 || tailStart > source.length || tailStart > previous.source.length) return 0
+        return if (source.startsWith(previous.source.substring(0, tailStart))) count else 0
+    }
+
+    private fun readBlocks(document: Document, sourceOffset: Int): ParsedMarkdown {
+        val blocks = mutableListOf<MdBlock>()
+        val ends = mutableListOf<Int>()
+        var child = document.firstChild
+        while (child != null) {
+            toBlock(child)?.let { block ->
+                blocks += block
+                ends += sourceOffset + child.sourceSpans.maxOf { it.inputIndex + it.length }
+            }
+            child = child.next
+        }
+        return ParsedMarkdown("", blocks, ends)
     }
 
     private fun math(id: String): ProtectedMath? = protectedMath.get()?.get(id)
@@ -508,18 +548,25 @@ fun MarkdownView(
     }
 }
 
+private const val SYNC_PARSE_MAX_CHARS = 2_000
+
 @Composable
 private fun rememberParsedBlocks(content: String, streaming: Boolean): List<MdBlock> {
-    if (!streaming) {
+    if (!streaming && content.length <= SYNC_PARSE_MAX_CHARS) {
         return remember(content) { MarkdownParser.parse(content) }
     }
     val latestContent = rememberUpdatedState(content)
     var blocks by remember { mutableStateOf<List<MdBlock>>(emptyList()) }
-    LaunchedEffect(Unit) {
+    LaunchedEffect(streaming) {
+        var parsed: ParsedMarkdown? = null
         snapshotFlow { latestContent.value }
             .conflate()
             .collect { text ->
-                blocks = withContext(Dispatchers.Default) { MarkdownParser.parse(text) }
+                val result = withContext(Dispatchers.Default) {
+                    MarkdownParser.parseStreaming(parsed.takeIf { streaming }, text)
+                }
+                parsed = result
+                blocks = result.blocks
             }
     }
     return blocks

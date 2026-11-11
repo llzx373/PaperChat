@@ -629,6 +629,30 @@ class ChatViewModelTest {
         assertThat(global.maxOutputTokens).isEqualTo(3000)
     }
 
+    @Test
+    fun historyPaginationKeepsFullContextForSending() = runBlocking {
+        val conversationId = viewModel.state.value.conversationId!!
+        repeat(20) { index ->
+            repository.addUserMessage(conversationId, "user-$index")
+            val assistant = repository.addAssistantPlaceholder(conversationId)
+            repository.updateAssistant(assistant.id, "assistant-$index", "", MessageStatus.COMPLETED)
+        }
+        awaitState { it.messages.size == 30 && it.historyOmittedMessages == 10 }
+
+        viewModel.loadEarlierMessages()
+        awaitState { it.messages.size == 40 && it.historyOmittedMessages == 0 }
+
+        fakeClient.respond("answer")
+        viewModel.updateInput("latest")
+        viewModel.send()
+        awaitState { it.messages.lastOrNull()?.content == "answer" && !it.isStreaming }
+
+        val request = fakeClient.requests.single()
+        assertThat(request.messageContents).contains("user-0")
+        assertThat(request.messageContents).contains("assistant-0")
+        assertThat(request.messageContents.last()).isEqualTo("latest")
+    }
+
     private suspend fun awaitState(
         timeoutMs: Long = 5_000,
         predicate: (ChatUiState) -> Boolean,

@@ -50,6 +50,34 @@ interface ChatDao {
             "UNION ALL " +
             "SELECT parent.id, parent.parentId, active_path.depth + 1 FROM messages AS parent " +
             "JOIN active_path ON parent.id = active_path.parentId" +
+            "), recent_path AS (" +
+            "SELECT id, depth FROM active_path ORDER BY depth ASC LIMIT :limit" +
+            ") " +
+            "SELECT messages.* FROM messages JOIN recent_path ON messages.id = recent_path.id " +
+            "ORDER BY recent_path.depth DESC",
+    )
+    fun observeRecentActiveMessages(conversationId: String, limit: Int): Flow<List<MessageEntity>>
+
+    @Query(
+        "WITH RECURSIVE active_path(id, parentId, depth) AS (" +
+            "SELECT id, parentId, 0 FROM messages WHERE id = (" +
+            "SELECT activeLeafMessageId FROM conversations WHERE id = :conversationId" +
+            ") " +
+            "UNION ALL " +
+            "SELECT parent.id, parent.parentId, active_path.depth + 1 FROM messages AS parent " +
+            "JOIN active_path ON parent.id = active_path.parentId" +
+            ") SELECT COUNT(*) FROM active_path",
+    )
+    fun observeActiveMessageCount(conversationId: String): Flow<Int>
+
+    @Query(
+        "WITH RECURSIVE active_path(id, parentId, depth) AS (" +
+            "SELECT id, parentId, 0 FROM messages WHERE id = (" +
+            "SELECT activeLeafMessageId FROM conversations WHERE id = :conversationId" +
+            ") " +
+            "UNION ALL " +
+            "SELECT parent.id, parent.parentId, active_path.depth + 1 FROM messages AS parent " +
+            "JOIN active_path ON parent.id = active_path.parentId" +
             ") " +
             "SELECT messages.* FROM messages JOIN active_path ON messages.id = active_path.id " +
             "ORDER BY active_path.depth DESC",
@@ -97,10 +125,16 @@ interface ChatDao {
     suspend fun insertCitations(citations: List<CitationEntity>)
 
     @Query(
-        "SELECT a.* FROM attachments a INNER JOIN messages m ON a.messageId = m.id " +
+        "SELECT a.id, a.messageId, a.kind, a.fileName, a.mimeType, a.sizeBytes, " +
+            "a.localPath, a.sendPath, a.width, a.height, NULL AS extractedText, " +
+            "a.textTruncated, a.sortOrder, a.createdAt FROM attachments a " +
+            "INNER JOIN messages m ON a.messageId = m.id " +
             "WHERE m.conversationId = :conversationId ORDER BY a.sortOrder ASC",
     )
     fun observeAttachments(conversationId: String): Flow<List<AttachmentEntity>>
+
+    @Query("SELECT * FROM attachments WHERE id = :id LIMIT 1")
+    suspend fun getAttachment(id: String): AttachmentEntity?
 
     @Query(
         "SELECT a.* FROM attachments a INNER JOIN messages m ON a.messageId = m.id " +
@@ -137,6 +171,21 @@ interface ChatDao {
 
     @Update
     suspend fun updateMessage(message: MessageEntity)
+
+    @Query(
+        "UPDATE messages SET content = :content, reasoning = :reasoning, " +
+            "status = :status, error = :error WHERE id = :id",
+    )
+    suspend fun updateAssistantContent(
+        id: String,
+        content: String,
+        reasoning: String,
+        status: String,
+        error: String?,
+    )
+
+    @Query("SELECT conversationId FROM messages WHERE id = :id LIMIT 1")
+    suspend fun getConversationIdForMessage(id: String): String?
 
     @Query("UPDATE conversations SET title = :title, updatedAt = :updatedAt WHERE id = :id")
     suspend fun renameConversation(id: String, title: String, updatedAt: Long)

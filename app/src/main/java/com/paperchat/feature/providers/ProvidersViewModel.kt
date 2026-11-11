@@ -20,8 +20,9 @@ import com.paperchat.network.models.ModelListOutcome
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -58,31 +59,26 @@ class ProvidersViewModel(
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(ProvidersUiState())
-    val state = _state.asStateFlow()
+    private val cards = combine(
+        providerRepository.observeProviders(),
+        providerRepository.observeModelCounts(),
+    ) { providers, counts ->
+        val countMap = counts.associateBy { it.providerId }
+        providers.map { provider ->
+            val count = countMap[provider.id]
+            ProviderCard(
+                provider = provider,
+                totalModels = count?.total ?: 0,
+                enabledModels = count?.enabled ?: 0,
+            )
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val state = combine(_state, cards) { state, cards ->
+        state.copy(cards = cards)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), ProvidersUiState())
 
     private var modelsJob: Job? = null
     private var selectionGeneration = 0L
-
-    init {
-        viewModelScope.launch {
-            combine(
-                providerRepository.observeProviders(),
-                providerRepository.observeModelCounts(),
-            ) { providers, counts ->
-                val countMap = counts.associateBy { it.providerId }
-                providers.map { provider ->
-                    val count = countMap[provider.id]
-                    ProviderCard(
-                        provider = provider,
-                        totalModels = count?.total ?: 0,
-                        enabledModels = count?.enabled ?: 0,
-                    )
-                }
-            }.collect { cards ->
-                _state.update { it.copy(cards = cards) }
-            }
-        }
-    }
 
     fun openProvider(providerId: String) {
         val generation = ++selectionGeneration

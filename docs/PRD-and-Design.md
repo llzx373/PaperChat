@@ -1324,10 +1324,10 @@ URL: https://...
 - 支持标题、段落、列表与任务列表、引用、代码块、表格（对齐与自适应列宽）、图片（块级与段落内行内缩略图）、链接（含裸 URL 自动识别）、删除线、常见内联 HTML（`br`、`b`、`i`、`del`、`u`、`sup`、`sub`）与引用上标；链接仅允许 HTTP/HTTPS。
 - Markdown 文本支持长按选择，代码块保留独立复制按钮。
 - 代码高亮由 `CodeHighlighter` 完成：覆盖 Kotlin、Java、Python、JS/TS、C/C++、C#、Go、Rust、Swift、Shell、SQL、JSON、YAML、TOML、Ruby、PHP、Dart、Lua、R、PowerShell、HTML/XML、CSS 等常见语言；未闭合字符串在换行处截断，避免流式期间污染后续文本。
-- 流式渲染策略：维护完整文本 buffer，UI 更新按 50ms 合并；解析在后台线程执行，新结果完成前保留上一次渲染结果；结束时始终渲染完整内容；CommonMark 支持未闭合代码块。
+- 流式渲染策略：维护完整文本 buffer，UI 更新按 50ms 合并；解析在后台线程执行并复用已完成块，只重解析尾部窗口，新结果完成前保留上一次渲染结果；结束时始终渲染完整内容；CommonMark 支持未闭合代码块。
 - 块级动效参数化，未变化的块跳过重组；流式表格冻结列宽，结束后统一校准。
 - 数学公式支持 `$...$`、`$$...$$`、`\(...\)` 与 `\[...\]`；CommonMark 解析前以保护状态机排除代码、链接 URL 和图片地址，处理转义美元、货币及未闭合流式尾部。
-- 公式使用 RaTeX 原生 Rust + Canvas 在 IO 线程解析与栅格化，结果缓存 80 项；不使用 WebView、CDN 或远程脚本。行内公式使用带缓存的 `ReplacementSpan` 对齐基线；块公式支持居中、横向滚动、复制源码和失败回退；TalkBack 朗读“数学公式 + LaTeX 源码”，颜色跟随纸张深浅色与字号。
+- 公式使用 RaTeX 原生 Rust + Canvas 在 Default 线程解析与栅格化，Bitmap 结果缓存上限 16MB；不使用 WebView、CDN 或远程脚本。行内公式使用带缓存的 `ReplacementSpan` 对齐基线；块公式支持居中、横向滚动、复制源码和失败回退；TalkBack 朗读“数学公式 + LaTeX 源码”，颜色跟随纸张深浅色与字号。
 
 ### 5.9 密钥与安全
 

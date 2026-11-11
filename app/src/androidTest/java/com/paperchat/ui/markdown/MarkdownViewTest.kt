@@ -275,11 +275,10 @@ class MarkdownViewTest {
             }
         }
 
-        compose.waitForIdle()
-        com.google.common.truth.Truth.assertThat(
+        compose.waitUntil(timeoutMillis = 10_000) {
             compose.onAllNodesWithContentDescription("数学公式：", substring = true)
-                .fetchSemanticsNodes().size,
-        ).isAtLeast(51)
+                .fetchSemanticsNodes().size >= 51
+        }
         compose.onNodeWithText("offline math", substring = true).assertExists()
         compose.onNodeWithContentDescription("复制公式源码")
             .performScrollTo()

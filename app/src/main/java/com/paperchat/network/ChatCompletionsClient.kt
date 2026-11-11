@@ -7,6 +7,7 @@ import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
@@ -27,15 +28,9 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
-import java.util.concurrent.TimeUnit
 
 class ChatCompletionsClient(
-    private val client: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(20, TimeUnit.SECONDS)
-        .writeTimeout(30, TimeUnit.SECONDS)
-        .readTimeout(180, TimeUnit.SECONDS)
-        .retryOnConnectionFailure(true)
-        .build(),
+    private val client: OkHttpClient = NetworkSecurity.sharedClient,
 ) : LlmClient {
     private val json = Json {
         ignoreUnknownKeys = true
@@ -141,9 +136,9 @@ class ChatCompletionsClient(
                                 streaming = true,
                                 generation = generation,
                                 includeStreamUsage = false,
-                            ).collect { trySend(it) }
+                            ).collect { send(it) }
                         } else {
-                            trySend(ChatStreamEvent.Failed(readableError(response.code, detail)))
+                            send(ChatStreamEvent.Failed(readableError(response.code, detail)))
                         }
                         close()
                         return@launch
@@ -165,16 +160,16 @@ class ChatCompletionsClient(
                         val choice = root?.get("choices")?.jsonArray?.firstOrNull()?.jsonObject
                         val message = choice?.get("message")?.jsonObject
                         if (choice == null || message == null) {
-                            trySend(ChatStreamEvent.Failed("响应解析失败"))
+                            send(ChatStreamEvent.Failed("响应解析失败"))
                             close()
                             return@launch
                         }
                         message["content"]?.jsonPrimitive?.contentOrNull
                             ?.takeIf { it.isNotEmpty() }
-                            ?.let { trySend(ChatStreamEvent.Delta(it)) }
+                            ?.let { send(ChatStreamEvent.Delta(it)) }
                         message["reasoning_content"]?.jsonPrimitive?.contentOrNull
                             ?.takeIf { it.isNotEmpty() }
-                            ?.let { trySend(ChatStreamEvent.Reasoning(it)) }
+                            ?.let { send(ChatStreamEvent.Reasoning(it)) }
                         message["tool_calls"]?.jsonArray?.forEachIndexed { index, element ->
                             val item = runCatching { element.jsonObject }.getOrNull()
                                 ?: return@forEachIndexed
@@ -217,12 +212,12 @@ class ChatCompletionsClient(
                             val delta = choice["delta"]?.jsonObject
                             val content = delta?.get("content")?.jsonPrimitive?.contentOrNull
                             if (!content.isNullOrEmpty()) {
-                                trySend(ChatStreamEvent.Delta(content))
+                                send(ChatStreamEvent.Delta(content))
                             }
 
                             val reasoning = delta?.get("reasoning_content")?.jsonPrimitive?.contentOrNull
                             if (!reasoning.isNullOrEmpty()) {
-                                trySend(ChatStreamEvent.Reasoning(reasoning))
+                                send(ChatStreamEvent.Reasoning(reasoning))
                             }
 
                             delta?.get("tool_calls")?.jsonArray?.forEach { element ->
@@ -260,23 +255,23 @@ class ChatCompletionsClient(
                         }
                     val completedReason = finishReason
                     if (completedReason == null) {
-                        trySend(ChatStreamEvent.Failed("连接中断，已保留收到的内容"))
+                        send(ChatStreamEvent.Failed("连接中断，已保留收到的内容"))
                     } else {
                         if (calls.isNotEmpty()) {
-                            trySend(ChatStreamEvent.ToolCallsReady(calls))
+                            send(ChatStreamEvent.ToolCallsReady(calls))
                         }
-                        trySend(ChatStreamEvent.Completed(completedReason, usage))
+                        send(ChatStreamEvent.Completed(completedReason, usage))
                     }
                     close()
                 }
             } catch (error: IOException) {
                 if (isActive) {
-                    trySend(ChatStreamEvent.Failed(NetworkErrors.readable(error)))
+                    send(ChatStreamEvent.Failed(NetworkErrors.readable(error)))
                 }
                 close()
             } catch (error: Exception) {
                 if (isActive) {
-                    trySend(ChatStreamEvent.Failed(error.message ?: "请求失败"))
+                    send(ChatStreamEvent.Failed(error.message ?: "请求失败"))
                 }
                 close()
             }
@@ -286,7 +281,7 @@ class ChatCompletionsClient(
             call.cancel()
             reader.cancel()
         }
-    }.buffer(Channel.UNLIMITED)
+    }.buffer(Channel.BUFFERED).flowOn(Dispatchers.IO)
 
     private fun ChatApiMessage.toJson(): JsonObject = when (this) {
         is ChatApiMessage.Text -> buildJsonObject {

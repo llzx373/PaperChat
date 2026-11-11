@@ -1,7 +1,7 @@
 package com.paperchat.ui.paper
 
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
@@ -26,18 +26,21 @@ fun Modifier.edgeDissolve(
 
     return this
         .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-        .drawWithContent {
-            drawContent()
+        .drawWithCache {
             val edge = top.toPx().coerceAtMost(size.height)
-            if (edge <= 0f) return@drawWithContent
-            drawRect(
-                brush = Brush.verticalGradient(
-                    *stops,
-                    startY = 0f,
-                    endY = edge,
-                ),
-                size = Size(size.width, edge),
-                blendMode = BlendMode.DstIn,
-            )
+            val brush = if (edge > 0f) {
+                Brush.verticalGradient(*stops, startY = 0f, endY = edge)
+            } else {
+                null
+            }
+            onDrawWithContent {
+                drawContent()
+                if (brush == null) return@onDrawWithContent
+                drawRect(
+                    brush = brush,
+                    size = Size(size.width, edge),
+                    blendMode = BlendMode.DstIn,
+                )
+            }
         }
 }

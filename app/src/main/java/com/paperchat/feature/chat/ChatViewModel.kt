@@ -79,6 +79,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
@@ -108,10 +110,14 @@ class ChatViewModel(
 
     private val _state = MutableStateFlow(ChatUiState())
     val state = _state.asStateFlow()
+    val appearanceState = state
+        .map { ChatAppearanceState(ready = it.ready, settings = it.settings) }
+        .distinctUntilChanged()
 
     private var currentConversationId: String? = null
     private var currentExpertId: String? = null
     private var messagesJob: Job? = null
+    private var messageLimit = INITIAL_MESSAGE_LIMIT
     private var citationsJob: Job? = null
     private var attachmentsJob: Job? = null
     private var streamJob: Job? = null
@@ -144,7 +150,7 @@ class ChatViewModel(
                     BootState(
                         settings = readSettings(deepSeekKeyConfigured),
                         onboardingDone = settingsStore.onboardingDone,
-                        storageUsage = storageManager.usage(),
+                        storageUsage = StorageUsage(),
                     )
                 }
             } catch (error: Exception) {
@@ -177,6 +183,7 @@ class ChatViewModel(
                 observeProviders()
                 observeExperts()
                 observeConversations()
+                refreshStorageUsage()
             }
         }
     }
@@ -304,6 +311,7 @@ class ChatViewModel(
 
     private fun observeConversations() {
         viewModelScope.launch {
+            var activeSelection: Pair<String?, String?>? = null
             repository.observeConversations().collect { conversations ->
                 _state.update { it.copy(conversations = conversations) }
                 if (clearingConversations) return@collect
@@ -338,7 +346,11 @@ class ChatViewModel(
                             },
                         )
                     }
-                    resolveActiveForCurrentConversation()
+                    val selection = conversation.providerId to conversation.modelId
+                    if (selection != activeSelection) {
+                        activeSelection = selection
+                        resolveActiveForCurrentConversation()
+                    }
                 }
             }
         }
@@ -372,6 +384,7 @@ class ChatViewModel(
         compactJob?.cancel()
         discardDraftFiles()
         currentConversationId = conversationId
+        messageLimit = INITIAL_MESSAGE_LIMIT
 
         messagesJob?.cancel()
         citationsJob?.cancel()
@@ -400,6 +413,7 @@ class ChatViewModel(
                 settingsNotice = null,
                 editingMessageId = null,
                 omittedMessages = 0,
+                historyOmittedMessages = 0,
                 compactedMessages = 0,
                 isCompacting = false,
                 compactNotice = null,
@@ -410,14 +424,7 @@ class ChatViewModel(
             )
         }
 
-        messagesJob = viewModelScope.launch {
-            repository.observeMessages(conversationId).collect { messages ->
-                val branchInfos = withContext(Dispatchers.IO) {
-                    repository.getBranchInfos(conversationId, messages)
-                }
-                _state.update { it.copy(messages = messages, branchInfos = branchInfos) }
-            }
-        }
+        observeMessagesWindow(conversationId)
 
         capsulesJob = viewModelScope.launch {
             repository.observeContextCapsules(conversationId).collect { capsules ->
@@ -440,6 +447,41 @@ class ChatViewModel(
         }
 
         viewModelScope.launch { resolveActiveForCurrentConversation() }
+    }
+
+    private fun observeMessagesWindow(conversationId: String) {
+        messagesJob?.cancel()
+        messagesJob = viewModelScope.launch {
+            var branchStructure: List<Pair<String, String?>>? = null
+            combine(
+                repository.observeMessages(conversationId, messageLimit),
+                repository.observeMessageCount(conversationId),
+            ) { messages, total -> messages to total }.collect { (messages, total) ->
+                val structure = messages.map { it.id to it.parentId }
+                val branchInfos = if (structure == branchStructure) {
+                    _state.value.branchInfos
+                } else {
+                    withContext(Dispatchers.IO) {
+                        repository.getBranchInfos(conversationId, messages)
+                    }
+                }
+                branchStructure = structure
+                _state.update {
+                    it.copy(
+                        messages = messages,
+                        branchInfos = branchInfos,
+                        historyOmittedMessages = (total - messages.size).coerceAtLeast(0),
+                    )
+                }
+            }
+        }
+    }
+
+    fun loadEarlierMessages() {
+        if (_state.value.historyOmittedMessages <= 0) return
+        val conversationId = currentConversationId ?: return
+        messageLimit += MESSAGE_PAGE_SIZE
+        observeMessagesWindow(conversationId)
     }
 
     fun newConversation() {
@@ -486,6 +528,7 @@ class ChatViewModel(
             return
         }
         conversationSearchJob = viewModelScope.launch {
+            delay(CONVERSATION_SEARCH_DEBOUNCE_MS)
             repository.observeSearchConversations(query.trim()).collect { results ->
                 val targets = withContext(Dispatchers.IO) {
                     repository.getBranchTargets(query.trim())
@@ -713,6 +756,13 @@ class ChatViewModel(
 
     fun clearAttachmentNotice() {
         _state.update { it.copy(attachmentNotice = null) }
+    }
+
+    fun loadAttachment(id: String, onLoaded: (AttachmentEntity) -> Unit) {
+        viewModelScope.launch {
+            val attachment = withContext(Dispatchers.IO) { repository.getAttachment(id) }
+            if (attachment != null) onLoaded(attachment)
+        }
     }
 
     private fun discardDraftFiles() {
@@ -2278,7 +2328,7 @@ class ChatViewModel(
         }
     }
 
-    private fun buildApiMessages(
+    private suspend fun buildApiMessages(
         history: List<MessageEntity>,
         mode: String,
         contextWindow: Int,
@@ -2294,7 +2344,7 @@ class ChatViewModel(
         capsules: List<ContextCapsuleEntity> = emptyList(),
         recentToKeep: Int = 8,
         forceCompact: Boolean = false,
-    ): BuiltContext {
+    ): BuiltContext = withContext(Dispatchers.IO) {
         val turns = history.filter {
             (it.role == MessageRole.USER || it.role == MessageRole.ASSISTANT) &&
                 (it.content.isNotBlank() || !attachments[it.id].isNullOrEmpty())
@@ -2324,7 +2374,7 @@ class ChatViewModel(
             },
         )
 
-        return BuiltContext(
+        return@withContext BuiltContext(
             messages = mutableListOf<ChatApiMessage>().apply {
                 add(ChatApiMessage.Text("system", system))
                 plan.capsule?.let { capsule ->
@@ -2468,6 +2518,9 @@ class ChatViewModel(
         private const val MAX_TOOL_ROUNDS = 3
         private const val MAX_QUERIES_PER_ROUND = 2
         private const val MIN_KEEP_MESSAGES = 4
+        private const val INITIAL_MESSAGE_LIMIT = 30
+        private const val MESSAGE_PAGE_SIZE = 30
+        private const val CONVERSATION_SEARCH_DEBOUNCE_MS = 250L
         private const val MESSAGE_OVERHEAD_TOKENS = 4
         private const val TOOL_PROMPT_RESERVE_TOKENS = 800
         private const val UNLIMITED_BUDGET = 1_000_000_000

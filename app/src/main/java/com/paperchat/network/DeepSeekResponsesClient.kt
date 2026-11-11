@@ -7,6 +7,7 @@ import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
@@ -26,15 +27,9 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
-import java.util.concurrent.TimeUnit
 
 class DeepSeekResponsesClient(
-    private val client: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(20, TimeUnit.SECONDS)
-        .writeTimeout(30, TimeUnit.SECONDS)
-        .readTimeout(180, TimeUnit.SECONDS)
-        .retryOnConnectionFailure(true)
-        .build(),
+    private val client: OkHttpClient = NetworkSecurity.sharedClient,
 ) : LlmClient {
     private val json = Json {
         ignoreUnknownKeys = true
@@ -96,7 +91,7 @@ class DeepSeekResponsesClient(
                 call.execute().use { response ->
                     if (!response.isSuccessful) {
                         val detail = response.body.string()
-                        trySend(ChatStreamEvent.Failed(readableError(response.code, detail)))
+                        send(ChatStreamEvent.Failed(readableError(response.code, detail)))
                         close()
                         return@launch
                     }
@@ -106,9 +101,9 @@ class DeepSeekResponsesClient(
                     var usage: TokenUsage? = null
                     var completed = false
 
-                    fun collectOutputItem(item: JsonObject) {
+                    suspend fun collectOutputItem(item: JsonObject) {
                         when (item["type"]?.jsonPrimitive?.contentOrNull) {
-                            "reasoning" -> trySend(ChatStreamEvent.ReasoningItem(item))
+                            "reasoning" -> send(ChatStreamEvent.ReasoningItem(item))
                             "function_call" -> {
                                 val callId = item["call_id"]?.jsonPrimitive?.contentOrNull
                                 val name = item["name"]?.jsonPrimitive?.contentOrNull
@@ -127,7 +122,7 @@ class DeepSeekResponsesClient(
                                     if (content?.get("type")?.jsonPrimitive?.contentOrNull == "output_text") {
                                         content["text"]?.jsonPrimitive?.contentOrNull
                                             ?.takeIf { it.isNotEmpty() }
-                                            ?.let { trySend(ChatStreamEvent.Delta(it)) }
+                                            ?.let { send(ChatStreamEvent.Delta(it)) }
                                     }
                                 }
                             }
@@ -139,7 +134,7 @@ class DeepSeekResponsesClient(
                             json.parseToJsonElement(response.body.string()).jsonObject
                         }.getOrNull()
                         if (result == null) {
-                            trySend(ChatStreamEvent.Failed("响应解析失败"))
+                            send(ChatStreamEvent.Failed("响应解析失败"))
                             close()
                             return@launch
                         }
@@ -153,12 +148,12 @@ class DeepSeekResponsesClient(
                             val message = result["error"]?.jsonObject
                                 ?.get("message")?.jsonPrimitive?.contentOrNull
                                 ?: "响应未完成"
-                            trySend(ChatStreamEvent.Failed(message))
+                            send(ChatStreamEvent.Failed(message))
                             close()
                             return@launch
                         }
                         result["output"]?.jsonArray?.forEach { item ->
-                            runCatching { item.jsonObject }.getOrNull()?.let(::collectOutputItem)
+                            runCatching { item.jsonObject }.getOrNull()?.let { collectOutputItem(it) }
                         }
                         completed = status == "completed"
                         finishReason = status
@@ -179,13 +174,13 @@ class DeepSeekResponsesClient(
                                 "response.output_text.delta" -> {
                                     event["delta"]?.jsonPrimitive?.contentOrNull
                                         ?.takeIf { it.isNotEmpty() }
-                                        ?.let { trySend(ChatStreamEvent.Delta(it)) }
+                                        ?.let { send(ChatStreamEvent.Delta(it)) }
                                 }
 
                                 "response.reasoning_text.delta" -> {
                                     event["delta"]?.jsonPrimitive?.contentOrNull
                                         ?.takeIf { it.isNotEmpty() }
-                                        ?.let { trySend(ChatStreamEvent.Reasoning(it)) }
+                                        ?.let { send(ChatStreamEvent.Reasoning(it)) }
                                 }
 
                                 "response.output_item.done" -> {
@@ -193,7 +188,7 @@ class DeepSeekResponsesClient(
                                         ?.takeIf {
                                             it["type"]?.jsonPrimitive?.contentOrNull != "message"
                                         }
-                                        ?.let(::collectOutputItem)
+                                        ?.let { collectOutputItem(it) }
                                 }
 
                                 "response.completed" -> {
@@ -204,7 +199,7 @@ class DeepSeekResponsesClient(
                                                 ?.takeIf {
                                                     it["type"]?.jsonPrimitive?.contentOrNull == "function_call"
                                                 }
-                                                ?.let(::collectOutputItem)
+                                                ?.let { collectOutputItem(it) }
                                         }
                                     }
                                     usage = result?.readUsage(
@@ -216,11 +211,11 @@ class DeepSeekResponsesClient(
                                     completed = finishReason == "completed"
                                     if (completed) {
                                         if (calls.isNotEmpty()) {
-                                            trySend(ChatStreamEvent.ToolCallsReady(calls.values.toList()))
+                                            send(ChatStreamEvent.ToolCallsReady(calls.values.toList()))
                                         }
-                                        trySend(ChatStreamEvent.Completed(finishReason, usage))
+                                        send(ChatStreamEvent.Completed(finishReason, usage))
                                     } else {
-                                        trySend(ChatStreamEvent.Failed("响应未完成"))
+                                        send(ChatStreamEvent.Failed("响应未完成"))
                                     }
                                     close()
                                     return@launch
@@ -235,7 +230,7 @@ class DeepSeekResponsesClient(
                                         ?.jsonPrimitive
                                         ?.contentOrNull
                                         ?: "响应未完成"
-                                    trySend(ChatStreamEvent.Failed(message))
+                                    send(ChatStreamEvent.Failed(message))
                                     close()
                                     return@launch
                                 }
@@ -247,7 +242,7 @@ class DeepSeekResponsesClient(
                                             ?.jsonPrimitive
                                             ?.contentOrNull
                                         ?: "请求失败"
-                                    trySend(ChatStreamEvent.Failed(message))
+                                    send(ChatStreamEvent.Failed(message))
                                     close()
                                     return@launch
                                 }
@@ -258,23 +253,23 @@ class DeepSeekResponsesClient(
                     if (isActive) {
                         if (completed) {
                             if (calls.isNotEmpty()) {
-                                trySend(ChatStreamEvent.ToolCallsReady(calls.values.toList()))
+                                send(ChatStreamEvent.ToolCallsReady(calls.values.toList()))
                             }
-                            trySend(ChatStreamEvent.Completed(finishReason, usage))
+                            send(ChatStreamEvent.Completed(finishReason, usage))
                         } else {
-                            trySend(ChatStreamEvent.Failed("连接中断，已保留收到的内容"))
+                            send(ChatStreamEvent.Failed("连接中断，已保留收到的内容"))
                         }
                     }
                     close()
                 }
             } catch (error: IOException) {
                 if (isActive) {
-                    trySend(ChatStreamEvent.Failed(NetworkErrors.readable(error)))
+                    send(ChatStreamEvent.Failed(NetworkErrors.readable(error)))
                 }
                 close()
             } catch (error: Exception) {
                 if (isActive) {
-                    trySend(ChatStreamEvent.Failed(error.message ?: "请求失败"))
+                    send(ChatStreamEvent.Failed(error.message ?: "请求失败"))
                 }
                 close()
             }
@@ -284,7 +279,7 @@ class DeepSeekResponsesClient(
             call.cancel()
             reader.cancel()
         }
-    }.buffer(Channel.UNLIMITED)
+    }.buffer(Channel.BUFFERED).flowOn(Dispatchers.IO)
 
     private fun buildInput(messages: List<ChatApiMessage>) = buildJsonArray {
         messages.forEach { message ->

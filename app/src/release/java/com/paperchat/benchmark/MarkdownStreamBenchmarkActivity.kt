@@ -33,7 +33,11 @@ class MarkdownStreamBenchmarkActivity : ComponentActivity() {
                 LifecycleEventEffect(Lifecycle.Event.ON_PAUSE) { resumed = false }
                 LaunchedEffect(resumed) {
                     if (!resumed) return@LaunchedEffect
-                    val document = benchmarkDocument()
+                    val document = if (intent.getBooleanExtra(INCLUDE_MATH, false)) {
+                        benchmarkMathDocument()
+                    } else {
+                        benchmarkDocument()
+                    }
                     var end = 0
                     while (true) {
                         end = (end + 320).coerceAtMost(document.length)
@@ -55,6 +59,10 @@ class MarkdownStreamBenchmarkActivity : ComponentActivity() {
             }
         }
     }
+
+    companion object {
+        const val INCLUDE_MATH = "include_math"
+    }
 }
 
 private fun benchmarkDocument(): String = buildString {
@@ -75,4 +83,12 @@ private fun benchmarkDocument(): String = buildString {
         append("}\n")
         append("```\n\n")
     }
+}
+
+private fun benchmarkMathDocument(): String = buildString {
+    append(benchmarkDocument())
+    repeat(50) { index ->
+        append("Formula $index: ${'$'}x_{$index} = \\frac{$index}{2}${'$'}.\n\n")
+    }
+    append("${'$'}${'$'}\\int_0^\\infty e^{-x^2}\\,dx = \\frac{\\sqrt{\\pi}}{2}${'$'}${'$'}")
 }

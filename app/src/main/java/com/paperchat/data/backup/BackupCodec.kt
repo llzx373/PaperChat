@@ -1,8 +1,8 @@
 package com.paperchat.data.backup
 
-import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.decodeFromStream
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
@@ -36,48 +36,46 @@ internal object BackupCodec {
         databaseVersion: Int,
         exportedAt: Long,
     ): BackupManifest {
-        val fileManifest = files.map { (entry, file) ->
-            requireSafeEntry(entry)
-            if (!file.isFile) throw BackupException("附件不存在：$entry")
-            val digest = MessageDigest.getInstance("SHA-256")
-            file.inputStream().buffered().use { input ->
-                val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-                while (true) {
-                    val read = input.read(buffer)
-                    if (read < 0) break
-                    digest.update(buffer, 0, read)
-                }
-            }
-            BackupFileManifest(
-                entry = entry,
-                sizeBytes = file.length(),
-                sha256 = HexFormat.of().formatHex(digest.digest()),
-            )
-        }.sortedBy { it.entry }
-        val manifest = BackupManifest(
-            formatVersion = FORMAT_VERSION,
-            appVersion = appVersion,
-            databaseVersion = databaseVersion,
-            exportedAt = exportedAt,
-            conversationCount = data.conversations.size,
-            messageCount = data.messages.size,
-            attachmentCount = data.attachments.size,
-            files = fileManifest,
-        )
-        validate(manifest, data)
-        if (files.keys != fileManifest.map { it.entry }.toSet()) {
-            throw BackupException("附件清单不一致")
-        }
-
-        try {
+        val manifest = try {
             ZipOutputStream(output.buffered()).use { zip ->
                 zip.writeJson(DATA_ENTRY, data)
-                fileManifest.forEach { item ->
-                    zip.putNextEntry(ZipEntry(item.entry))
-                    files.getValue(item.entry).inputStream().buffered().use { it.copyTo(zip) }
+                val fileManifest = files.toList().sortedBy { it.first }.map { (entry, file) ->
+                    requireSafeEntry(entry)
+                    if (!file.isFile) throw BackupException("附件不存在：$entry")
+                    val digest = MessageDigest.getInstance("SHA-256")
+                    zip.putNextEntry(ZipEntry(entry))
+                    file.inputStream().buffered().use { input ->
+                        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                        while (true) {
+                            val read = input.read(buffer)
+                            if (read < 0) break
+                            digest.update(buffer, 0, read)
+                            zip.write(buffer, 0, read)
+                        }
+                    }
                     zip.closeEntry()
+                    BackupFileManifest(
+                        entry = entry,
+                        sizeBytes = file.length(),
+                        sha256 = HexFormat.of().formatHex(digest.digest()),
+                    )
+                }
+                val manifest = BackupManifest(
+                    formatVersion = FORMAT_VERSION,
+                    appVersion = appVersion,
+                    databaseVersion = databaseVersion,
+                    exportedAt = exportedAt,
+                    conversationCount = data.conversations.size,
+                    messageCount = data.messages.size,
+                    attachmentCount = data.attachments.size,
+                    files = fileManifest,
+                )
+                validate(manifest, data)
+                if (files.keys != fileManifest.map { it.entry }.toSet()) {
+                    throw BackupException("附件清单不一致")
                 }
                 zip.writeJson(MANIFEST_ENTRY, manifest)
+                manifest
             }
         } catch (error: BackupException) {
             throw error
@@ -87,6 +85,7 @@ internal object BackupCodec {
         return manifest
     }
 
+    @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
     fun read(
         input: InputStream,
         attachmentSink: (entry: String, input: InputStream) -> Unit = { _, _ -> },
@@ -134,8 +133,8 @@ internal object BackupCodec {
         }
 
         val manifest = try {
-            json.decodeFromString<BackupManifest>(
-                manifestBytes?.toString(Charsets.UTF_8)
+            json.decodeFromStream<BackupManifest>(
+                manifestBytes?.inputStream()
                     ?: throw BackupException("备份缺少 manifest.json"),
             )
         } catch (error: BackupException) {
@@ -144,8 +143,8 @@ internal object BackupCodec {
             throw BackupException("备份清单格式无效", error)
         }
         val data = try {
-            json.decodeFromString<BackupData>(
-                dataBytes?.toString(Charsets.UTF_8)
+            json.decodeFromStream<BackupData>(
+                dataBytes?.inputStream()
                     ?: throw BackupException("备份缺少 data.json"),
             )
         } catch (error: BackupException) {
@@ -194,18 +193,21 @@ internal object BackupCodec {
             throw BackupException("备份包含不属于任何会话的消息")
         }
         val messagesById = data.messages.associateBy { it.id }
+        val verified = mutableSetOf<String>()
         data.messages.forEach { message ->
-            val visited = mutableSetOf<String>()
+            val path = mutableSetOf<String>()
             var current = message
-            while (current.parentId != null) {
-                if (!visited.add(current.id)) throw BackupException("备份消息分支存在循环引用")
-                val parent = messagesById[current.parentId]
+            while (current.id !in verified) {
+                if (!path.add(current.id)) throw BackupException("备份消息分支存在循环引用")
+                val parentId = current.parentId ?: break
+                val parent = messagesById[parentId]
                     ?: throw BackupException("备份消息引用了不存在的父消息")
                 if (parent.conversationId != message.conversationId) {
                     throw BackupException("备份消息父节点属于其他会话")
                 }
                 current = parent
             }
+            verified.addAll(path)
         }
         data.conversations.forEach { conversation ->
             val leafId = conversation.activeLeafMessageId ?: return@forEach
@@ -315,13 +317,15 @@ internal object BackupCodec {
     }
 
     private fun ZipOutputStream.writeJson(name: String, value: Any) {
-        val bytes = when (value) {
-            is BackupData -> json.encodeToString(value).toByteArray(Charsets.UTF_8)
-            is BackupManifest -> json.encodeToString(value).toByteArray(Charsets.UTF_8)
+        val text = when (value) {
+            is BackupData -> json.encodeToString(value)
+            is BackupManifest -> json.encodeToString(value)
             else -> error("Unsupported backup JSON value")
         }
         putNextEntry(ZipEntry(name))
-        write(bytes)
+        val writer = java.io.OutputStreamWriter(this, Charsets.UTF_8)
+        writer.write(text)
+        writer.flush()
         closeEntry()
     }
 

@@ -4,6 +4,8 @@ import androidx.room.withTransaction
 import com.paperchat.data.attachments.AttachmentStore
 import com.paperchat.data.attachments.DraftAttachment
 import com.paperchat.data.settings.GenerationOverrides
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -22,7 +24,13 @@ class ConversationRepository(
         query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_"),
     )
 
-    fun observeMessages(conversationId: String) = dao.observeActiveMessages(conversationId)
+    fun observeMessages(conversationId: String, limit: Int? = null) = if (limit == null) {
+        dao.observeActiveMessages(conversationId)
+    } else {
+        dao.observeRecentActiveMessages(conversationId, limit)
+    }
+
+    fun observeMessageCount(conversationId: String) = dao.observeActiveMessageCount(conversationId)
 
     fun observeCitations(conversationId: String) = dao.observeCitations(conversationId)
 
@@ -30,6 +38,8 @@ class ConversationRepository(
 
     suspend fun getAttachments(conversationId: String) =
         dao.getAttachmentsForConversation(conversationId)
+
+    suspend fun getAttachment(id: String) = dao.getAttachment(id)
 
     suspend fun allAttachmentPaths(): Set<String> = dao.getAllAttachments()
         .flatMap { listOfNotNull(it.localPath, it.sendPath) }
@@ -236,21 +246,16 @@ class ConversationRepository(
         reasoning: String,
         status: String,
         error: String? = null,
-    ) {
-        val message = dao.getMessage(messageId) ?: return
-        dao.updateMessage(
-            message.copy(
-                content = content,
-                reasoning = reasoning,
-                status = status,
-                error = error,
-            ),
-        )
+    ) = withContext(Dispatchers.IO) {
+        val conversationId = dao.getConversationIdForMessage(messageId) ?: return@withContext
         val now = System.currentTimeMillis()
-        if (content.isNotBlank()) {
-            dao.updatePreview(message.conversationId, previewOf(content), now)
-        } else {
-            dao.touchConversation(message.conversationId, now)
+        database.withTransaction {
+            dao.updateAssistantContent(messageId, content, reasoning, status, error)
+            if (content.isNotBlank()) {
+                dao.updatePreview(conversationId, previewOf(content), now)
+            } else {
+                dao.touchConversation(conversationId, now)
+            }
         }
     }
 
@@ -290,11 +295,9 @@ class ConversationRepository(
         conversationId: String,
         activeMessages: List<MessageEntity>,
     ): Map<String, MessageBranchInfo> {
-        val allMessages = dao.getMessages(conversationId)
-        val activeIds = activeMessages.mapTo(mutableSetOf()) { it.id }
+        val siblingsByParent = dao.getMessages(conversationId).groupBy { it.parentId }
         return activeMessages.mapNotNull { message ->
-            if (message.id !in activeIds) return@mapNotNull null
-            val siblings = allMessages.filter { it.parentId == message.parentId }
+            val siblings = siblingsByParent[message.parentId].orEmpty()
             if (siblings.size < 2) return@mapNotNull null
             val index = siblings.indexOfFirst { it.id == message.id }
             if (index < 0) return@mapNotNull null
@@ -393,15 +396,24 @@ class ConversationRepository(
 
     private fun previewOf(text: String): String {
         val cleaned = text
-            .replace(Regex("```[\\s\\S]*?```"), "代码")
-            .replace(Regex("!\\[[^]]*]\\([^)]*\\)"), "图片")
-            .replace(Regex("\\[([^]]+)]\\([^)]*\\)"), "$1")
-            .replace(Regex("^[#>*\\-\\d.\\s]+"), "")
-            .replace(Regex("[*_`~]"), "")
-            .replace(Regex("\\s+"), " ")
+            .replace(CODE_BLOCK_PATTERN, "代码")
+            .replace(IMAGE_PATTERN, "图片")
+            .replace(LINK_PATTERN, "$1")
+            .replace(MARKDOWN_PREFIX_PATTERN, "")
+            .replace(MARKDOWN_MARK_PATTERN, "")
+            .replace(WHITESPACE_PATTERN, " ")
             .trim()
         return cleaned.ifBlank {
-            text.trim().replace(Regex("\\s+"), " ")
+            text.trim().replace(WHITESPACE_PATTERN, " ")
         }.take(80)
+    }
+
+    private companion object {
+        val CODE_BLOCK_PATTERN = Regex("```[\\s\\S]*?```")
+        val IMAGE_PATTERN = Regex("!\\[[^]]*]\\([^)]*\\)")
+        val LINK_PATTERN = Regex("\\[([^]]+)]\\([^)]*\\)")
+        val MARKDOWN_PREFIX_PATTERN = Regex("^[#>*\\-\\d.\\s]+")
+        val MARKDOWN_MARK_PATTERN = Regex("[*_`~]")
+        val WHITESPACE_PATTERN = Regex("\\s+")
     }
 }

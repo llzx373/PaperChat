@@ -45,6 +45,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -57,6 +58,9 @@ import androidx.compose.ui.unit.dp
 import com.paperchat.data.ConversationEntity
 import com.paperchat.ui.component.PaperTextField
 import com.paperchat.ui.theme.PaperTheme
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -82,24 +86,29 @@ fun ConversationsPage(
     var deleting by remember { mutableStateOf<ConversationEntity?>(null) }
     var confirmClearAll by remember { mutableStateOf(false) }
     var pendingExport by remember { mutableStateOf<Pair<String, String>?>(null) }
+    val scope = rememberCoroutineScope()
 
     val exportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("text/markdown"),
     ) { uri ->
         val payload = pendingExport
-        if (uri != null && payload != null) {
-            val ok = runCatching {
-                context.contentResolver.openOutputStream(uri)?.use { output ->
-                    output.write(payload.second.toByteArray(Charsets.UTF_8))
-                } ?: error("无法打开文件")
-            }.isSuccess
-            Toast.makeText(
-                context,
-                if (ok) "已导出 Markdown" else "导出失败",
-                Toast.LENGTH_SHORT,
-            ).show()
-        }
         pendingExport = null
+        if (uri != null && payload != null) {
+            scope.launch {
+                val ok = withContext(Dispatchers.IO) {
+                    runCatching {
+                        context.contentResolver.openOutputStream(uri)?.use { output ->
+                            output.bufferedWriter(Charsets.UTF_8).use { it.write(payload.second) }
+                        } ?: error("无法打开文件")
+                    }.isSuccess
+                }
+                Toast.makeText(
+                    context,
+                    if (ok) "已导出 Markdown" else "导出失败",
+                    Toast.LENGTH_SHORT,
+                ).show()
+            }
+        }
     }
 
     Column(Modifier.fillMaxSize()) {

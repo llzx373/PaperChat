@@ -69,6 +69,28 @@ class ChatDaoTest {
     }
 
     @Test
+    fun recentActiveMessagesAreLimitedAndCounted() {
+        runBlocking {
+            dao.insertConversation(conversation("c1"))
+            var parentId: String? = null
+            repeat(40) { index ->
+                val id = "m${index + 1}"
+                dao.insertMessage(
+                    message(id, "c1").copy(parentId = parentId, createdAt = index.toLong()),
+                )
+                parentId = id
+            }
+            dao.updateActiveLeaf("c1", parentId)
+
+            val recent = dao.observeRecentActiveMessages("c1", 30).first()
+
+            assertThat(recent.map { it.id }).isEqualTo((11..40).map { "m$it" })
+            assertThat(dao.observeActiveMessageCount("c1").first()).isEqualTo(40)
+            assertThat(dao.observeRecentActiveMessages("c1", 60).first()).hasSize(40)
+        }
+    }
+
+    @Test
     fun searchMatchesTitlePreviewAndMessageContent() {
         runBlocking {
             dao.insertConversation(
@@ -95,7 +117,11 @@ class ChatDaoTest {
             dao.insertAttachments(
                 listOf(
                     attachment("a2", "m1").copy(sortOrder = 1, fileName = "second"),
-                    attachment("a1", "m1").copy(sortOrder = 0, fileName = "first"),
+                    attachment("a1", "m1").copy(
+                        sortOrder = 0,
+                        fileName = "first",
+                        extractedText = "完整正文",
+                    ),
                 ),
             )
 
@@ -104,6 +130,8 @@ class ChatDaoTest {
 
             val observed = dao.observeAttachments("c1").first()
             assertThat(observed.map { it.id }).containsExactly("a1", "a2").inOrder()
+            assertThat(observed.first().extractedText).isNull()
+            assertThat(dao.getAttachment("a1")?.extractedText).isEqualTo("完整正文")
         }
     }
 

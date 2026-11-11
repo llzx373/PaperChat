@@ -156,6 +156,35 @@ class BackupCodecTest {
         }
     }
 
+    @Test
+    fun validatesLongLinearMessageChain() {
+        val messages = (0 until 2_000).map { index ->
+            MessageEntity(
+                id = "m$index",
+                conversationId = "c1",
+                role = if (index % 2 == 0) MessageRole.USER else MessageRole.ASSISTANT,
+                content = "message-$index",
+                createdAt = index.toLong(),
+                parentId = if (index == 0) null else "m${index - 1}",
+            )
+        }
+        val data = sampleData().copy(
+            conversations = sampleData().conversations.map {
+                it.copy(activeLeafMessageId = messages.last().id)
+            },
+            messages = messages,
+            citations = emptyList(),
+            attachments = emptyList(),
+        )
+        val output = ByteArrayOutputStream()
+
+        BackupCodec.write(output, data, emptyMap(), "1", 11, 1)
+        val restored = BackupCodec.read(ByteArrayInputStream(output.toByteArray()))
+
+        assertThat(restored.data.messages).hasSize(2_000)
+        assertThat(restored.data.messages.last().parentId).isEqualTo("m1998")
+    }
+
     private fun validArchive(): ByteArray {
         val directory = Files.createTempDirectory("paperchat-backup-valid").toFile()
         val attachment = File(directory, "document.txt").apply { writeText("attachment") }

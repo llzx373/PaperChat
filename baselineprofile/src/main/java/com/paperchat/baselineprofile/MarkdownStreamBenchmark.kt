@@ -33,4 +33,25 @@ class MarkdownStreamBenchmark {
         )
         Thread.sleep(4_000)
     }
+
+    @Test
+    fun streamingMarkdownWithMathAndScroll() = benchmarkRule.measureRepeated(
+        packageName = "com.paperchat",
+        metrics = listOf(FrameTimingMetric()),
+        iterations = 5,
+        startupMode = StartupMode.WARM,
+        setupBlock = {
+            pressHome()
+        },
+    ) {
+        startActivityAndWait(
+            Intent(Intent.ACTION_MAIN).setClassName(
+                packageName,
+                "com.paperchat.benchmark.MarkdownStreamBenchmarkActivity",
+            ).putExtra("include_math", true),
+        )
+        Thread.sleep(1_500)
+        device.swipe(500, 1_200, 500, 400, 10)
+        Thread.sleep(2_500)
+    }
 }

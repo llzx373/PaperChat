@@ -26,12 +26,13 @@ sealed interface ModelListOutcome {
 }
 
 class ModelListClient(
-    private val client: OkHttpClient = OkHttpClient.Builder()
+    private val client: OkHttpClient = NetworkSecurity.sharedClient.newBuilder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
         .build(),
-    private val insecureClient: OkHttpClient = NetworkSecurity.insecureClient(),
+    private val insecureClient: OkHttpClient? = null,
 ) {
+    private val defaultInsecureClient by lazy { NetworkSecurity.insecureClient() }
     private val json = Json {
         ignoreUnknownKeys = true
         isLenient = true
@@ -51,7 +52,7 @@ class ModelListClient(
             return@withContext ModelListOutcome.Failed("请先填写 API Key")
         }
 
-        val httpClient = if (allowInsecureTls) insecureClient else client
+        val httpClient = if (allowInsecureTls) insecureClient ?: defaultInsecureClient else client
 
         when (protocol) {
             ProviderProtocol.OPENAI,

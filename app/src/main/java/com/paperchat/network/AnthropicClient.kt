@@ -7,6 +7,7 @@ import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
@@ -26,15 +27,9 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
-import java.util.concurrent.TimeUnit
 
 class AnthropicClient(
-    private val client: OkHttpClient = OkHttpClient.Builder()
-        .connectTimeout(20, TimeUnit.SECONDS)
-        .writeTimeout(30, TimeUnit.SECONDS)
-        .readTimeout(180, TimeUnit.SECONDS)
-        .retryOnConnectionFailure(true)
-        .build(),
+    private val client: OkHttpClient = NetworkSecurity.sharedClient,
 ) : LlmClient {
     private val json = Json {
         ignoreUnknownKeys = true
@@ -97,7 +92,7 @@ class AnthropicClient(
             try {
                 call.execute().use { response ->
                     if (!response.isSuccessful) {
-                        trySend(ChatStreamEvent.Failed(readableError(response.code, response.body.string())))
+                        send(ChatStreamEvent.Failed(readableError(response.code, response.body.string())))
                         close()
                         return@launch
                     }
@@ -113,7 +108,7 @@ class AnthropicClient(
                             json.parseToJsonElement(response.body.string()).jsonObject
                         }.getOrNull()
                         if (root == null) {
-                            trySend(ChatStreamEvent.Failed("响应解析失败"))
+                            send(ChatStreamEvent.Failed("响应解析失败"))
                             close()
                             return@launch
                         }
@@ -123,14 +118,14 @@ class AnthropicClient(
                             when (block["type"]?.jsonPrimitive?.contentOrNull) {
                                 "text" -> block["text"]?.jsonPrimitive?.contentOrNull
                                     ?.takeIf { it.isNotEmpty() }
-                                    ?.let { trySend(ChatStreamEvent.Delta(it)) }
+                                    ?.let { send(ChatStreamEvent.Delta(it)) }
                                 "thinking" -> {
                                     val thinking = PendingThinking(
                                         text = block["thinking"]?.jsonPrimitive?.contentOrNull.orEmpty(),
                                         signature = block["signature"]?.jsonPrimitive?.contentOrNull.orEmpty(),
                                     )
                                     if (thinking.text.isNotEmpty()) {
-                                        trySend(ChatStreamEvent.Reasoning(thinking.text.toString()))
+                                        send(ChatStreamEvent.Reasoning(thinking.text.toString()))
                                     }
                                     emitThinking(thinking)
                                 }
@@ -192,13 +187,13 @@ class AnthropicClient(
                                     when (delta?.get("type")?.jsonPrimitive?.contentOrNull) {
                                         "text_delta" -> delta["text"]?.jsonPrimitive?.contentOrNull
                                             ?.takeIf { it.isNotEmpty() }
-                                            ?.let { trySend(ChatStreamEvent.Delta(it)) }
+                                            ?.let { send(ChatStreamEvent.Delta(it)) }
                                         "thinking_delta" -> delta["thinking"]?.jsonPrimitive?.contentOrNull
                                             ?.let { text ->
                                                 thinkingBlocks.getOrPut(index) { PendingThinking() }
                                                     .text.append(text)
                                                 if (text.isNotEmpty()) {
-                                                    trySend(ChatStreamEvent.Reasoning(text))
+                                                    send(ChatStreamEvent.Reasoning(text))
                                                 }
                                             }
                                         "signature_delta" -> delta["signature"]?.jsonPrimitive?.contentOrNull
@@ -249,7 +244,7 @@ class AnthropicClient(
                                     thinkingBlocks.values.forEach { emitThinking(it) }
                                     thinkingBlocks.clear()
                                     emitToolCalls(toolBlocks)
-                                    trySend(ChatStreamEvent.Completed(stopReason, usage))
+                                    send(ChatStreamEvent.Completed(stopReason, usage))
                                     finished = true
                                     close()
                                     return@launch
@@ -259,7 +254,7 @@ class AnthropicClient(
                                     val message = event["error"]?.jsonObject
                                         ?.get("message")?.jsonPrimitive?.contentOrNull
                                         ?: "请求失败"
-                                    trySend(ChatStreamEvent.Failed(message))
+                                    send(ChatStreamEvent.Failed(message))
                                     close()
                                     return@launch
                                 }
@@ -269,20 +264,20 @@ class AnthropicClient(
 
                     if (finished) {
                         emitToolCalls(toolBlocks)
-                        trySend(ChatStreamEvent.Completed(stopReason, usage))
+                        send(ChatStreamEvent.Completed(stopReason, usage))
                     } else if (isActive) {
-                        trySend(ChatStreamEvent.Failed("连接中断，已保留收到的内容"))
+                        send(ChatStreamEvent.Failed("连接中断，已保留收到的内容"))
                     }
                     close()
                 }
             } catch (error: IOException) {
                 if (isActive) {
-                    trySend(ChatStreamEvent.Failed(NetworkErrors.readable(error)))
+                    send(ChatStreamEvent.Failed(NetworkErrors.readable(error)))
                 }
                 close()
             } catch (error: Exception) {
                 if (isActive) {
-                    trySend(ChatStreamEvent.Failed(error.message ?: "请求失败"))
+                    send(ChatStreamEvent.Failed(error.message ?: "请求失败"))
                 }
                 close()
             }
@@ -292,13 +287,13 @@ class AnthropicClient(
             call.cancel()
             reader.cancel()
         }
-    }.buffer(Channel.UNLIMITED)
+    }.buffer(Channel.BUFFERED).flowOn(Dispatchers.IO)
 
-    private fun kotlinx.coroutines.channels.SendChannel<ChatStreamEvent>.emitThinking(
+    private suspend fun kotlinx.coroutines.channels.SendChannel<ChatStreamEvent>.emitThinking(
         thinking: PendingThinking,
     ) {
         if (thinking.text.isBlank() && thinking.signature.isBlank()) return
-        trySend(
+        send(
             ChatStreamEvent.ReasoningItem(
                 buildJsonObject {
                     put("type", "thinking")
@@ -311,7 +306,7 @@ class AnthropicClient(
         )
     }
 
-    private fun kotlinx.coroutines.channels.SendChannel<ChatStreamEvent>.emitToolCalls(
+    private suspend fun kotlinx.coroutines.channels.SendChannel<ChatStreamEvent>.emitToolCalls(
         toolBlocks: Map<Int, PendingToolUse>,
     ) {
         val calls = toolBlocks
@@ -324,7 +319,7 @@ class AnthropicClient(
                 )
             }
         if (calls.isNotEmpty()) {
-            trySend(ChatStreamEvent.ToolCallsReady(calls))
+            send(ChatStreamEvent.ToolCallsReady(calls))
         }
     }
 

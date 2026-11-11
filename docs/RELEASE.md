@@ -72,11 +72,22 @@ app/src/release/generated/baselineProfiles/baseline-prof.txt
 # 设置页滚动
 .\gradlew.bat ":baselineprofile:connectedBenchmarkReleaseAndroidTest" `
   "-Pandroid.testInstrumentationRunnerArguments.class=com.paperchat.baselineprofile.ScrollBenchmark"
+
+# 流式 Markdown（含公式与滚动场景）
+.\gradlew.bat ":baselineprofile:connectedBenchmarkReleaseAndroidTest" `
+  "-Pandroid.testInstrumentationRunnerArguments.class=com.paperchat.baselineprofile.MarkdownStreamBenchmark"
+```
+
+解析层微基准不需要设备，输出全量与增量解析的中位耗时及等价性检查：
+
+```powershell
+.\gradlew.bat :app:testDebugUnitTest --tests com.paperchat.ui.markdown.MarkdownParserPerformanceTest
 ```
 
 说明：
 
 - `:baselineprofile` 已设置 `androidx.benchmark.suppressErrors=EMULATOR`，因此模拟器上也能跑通；但正式性能数据应使用真机。
+- 启动报告同时关注首帧与 `reportFullyDrawn()` 对应的完整可用时间；流式报告保留原始混合 Markdown 场景，并包含公式与滚动压力场景。
 - 报告位于 `baselineprofile/build/outputs/connected_android_test_additional_output/` 与 `baselineprofile/build/reports/androidTests/connected/`。
 
 ## 6. Release 签名

@@ -74,6 +74,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.paperchat.data.AttachmentEntity
+import com.paperchat.data.AttachmentKind
 import com.paperchat.data.ExpertResult
 import com.paperchat.feature.experts.ExpertDetailPage
 import com.paperchat.feature.experts.ExpertsPage
@@ -116,10 +117,8 @@ fun ChatScreen(
     usageStatsViewModel: com.paperchat.feature.usage.UsageStatsViewModel,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    val providersState by providersViewModel.state.collectAsStateWithLifecycle()
-    val backupState by backupViewModel.state.collectAsStateWithLifecycle()
-    val usageStatsState by usageStatsViewModel.state.collectAsStateWithLifecycle()
     val colors = PaperTheme.colors
+    val activity = androidx.activity.compose.LocalActivity.current
     val listState = rememberLazyListState()
     val emergedMessageIds = remember { mutableStateMapOf<String, Unit>() }
 
@@ -144,13 +143,20 @@ fun ChatScreen(
         }
     }
 
+    LaunchedEffect(state.ready, page) {
+        if (state.ready && page != null) {
+            androidx.compose.runtime.withFrameNanos { }
+            activity?.reportFullyDrawn()
+        }
+    }
+
     LaunchedEffect(
         state.conversationId,
-        state.messages.firstOrNull()?.id,
         state.messages.lastOrNull()?.id,
     ) {
         val headerCount = (if (state.messages.isEmpty()) 1 else 0) +
-            (if (state.omittedMessages > 0 && state.messages.isNotEmpty()) 1 else 0)
+            (if (state.omittedMessages > 0 && state.messages.isNotEmpty()) 1 else 0) +
+            (if (state.historyOmittedMessages > 0 && state.messages.isNotEmpty()) 1 else 0)
         listState.scrollToItem(headerCount + state.messages.size)
     }
 
@@ -331,7 +337,7 @@ fun ChatScreen(
                         onClearCache = viewModel::clearCache,
                         onDeleteAllConversations = viewModel::clearAllConversations,
                         onClearNotice = viewModel::clearSettingsNotice,
-                        backupState = backupState,
+                        backupState = backupViewModel.state.collectAsStateWithLifecycle().value,
                         onBackup = backupViewModel::export,
                         onInspectBackup = backupViewModel::inspect,
                         onRestoreBackup = { mode ->
@@ -342,7 +348,7 @@ fun ChatScreen(
                     )
 
                     PaperPage.UsageStats -> com.paperchat.feature.usage.UsageStatsPage(
-                        state = usageStatsState,
+                        state = usageStatsViewModel.state.collectAsStateWithLifecycle().value,
                         onBack = {
                             navigateTo(PaperPage.Settings, PageTransitionMotion.EXIT_TO_RIGHT)
                         },
@@ -368,93 +374,102 @@ fun ChatScreen(
                         onTest = viewModel::testSearch,
                     )
 
-                    PaperPage.Providers -> ProvidersPage(
-                        cards = providersState.cards,
-                        onBack = {
-                            navigateTo(PaperPage.Settings, PageTransitionMotion.EXIT_TO_RIGHT)
-                        },
-                        onAdd = {
-                            navigateTo(PaperPage.AddProvider, PageTransitionMotion.COVER_FROM_RIGHT)
-                        },
-                        onOpen = { providerId ->
-                            navigateTo(
-                                PaperPage.ProviderDetail(providerId),
-                                PageTransitionMotion.COVER_FROM_RIGHT,
-                            )
-                        },
-                    )
-
-                    is PaperPage.ProviderDetail -> ProviderDetailPage(
-                        providerId = current.providerId,
-                        provider = providersState.selectedProvider,
-                        selectedKey = providersState.selectedKey,
-                        models = providersState.models,
-                        loadingModels = providersState.loadingModels,
-                        modelError = providersState.modelError,
-                        connectionTest = providersState.connectionTest,
-                        saving = providersState.saving,
-                        error = providersState.error,
-                        onOpen = providersViewModel::openProvider,
-                        onBack = {
-                            providersViewModel.closeProvider()
-                            navigateTo(PaperPage.Providers, PageTransitionMotion.EXIT_TO_RIGHT)
-                        },
-                        onSave = providersViewModel::updateProvider,
-                        onTest = providersViewModel::testConnection,
-                        onRefreshModels = { protocol, baseUrl, key, allowCleartext, allowInsecureTls ->
-                            providersViewModel.refreshModels(
-                                providerId = current.providerId,
-                                protocol = protocol,
-                                baseUrl = baseUrl,
-                                apiKey = key,
-                                allowCleartext = allowCleartext,
-                                allowInsecureTls = allowInsecureTls,
-                            )
-                        },
-                        onSetProviderEnabled = { enabled ->
-                            providersViewModel.setProviderEnabled(current.providerId, enabled)
-                        },
-                        onAddCustomModel = providersViewModel::addCustomModel,
-                        onUpdateModel = providersViewModel::updateModel,
-                        onDeleteModel = providersViewModel::deleteModel,
-                        onRestoreModel = providersViewModel::restoreModel,
-                        onSetDefaultModel = { modelId ->
-                            providersViewModel.setModelDefault(current.providerId, modelId)
-                        },
-                        onSetModelEnabled = providersViewModel::setModelEnabled,
-                        onSetDefaultProvider = {
-                            providersViewModel.setDefaultProvider(current.providerId)
-                        },
-                        onDeleteProvider = {
-                            providersViewModel.deleteProvider(current.providerId) {
-                                navigateTo(PaperPage.Providers, PageTransitionMotion.EXIT_TO_RIGHT)
-                            }
-                        },
-                    )
-
-                    PaperPage.AddProvider -> AddProviderPage(
-                        saving = providersState.saving,
-                        error = providersState.error,
-                        onBack = {
-                            providersViewModel.clearError()
-                            navigateTo(PaperPage.Providers, PageTransitionMotion.EXIT_TO_RIGHT)
-                        },
-                        onCreate = { name, protocol, baseUrl, apiKey, allowCleartext, allowInsecureTls ->
-                            providersViewModel.createProvider(
-                                name = name,
-                                protocol = protocol,
-                                baseUrl = baseUrl,
-                                apiKey = apiKey,
-                                allowCleartext = allowCleartext,
-                                allowInsecureTls = allowInsecureTls,
-                            ) { id ->
+                    PaperPage.Providers -> {
+                        val providersState by providersViewModel.state.collectAsStateWithLifecycle()
+                        ProvidersPage(
+                            cards = providersState.cards,
+                            onBack = {
+                                navigateTo(PaperPage.Settings, PageTransitionMotion.EXIT_TO_RIGHT)
+                            },
+                            onAdd = {
+                                navigateTo(PaperPage.AddProvider, PageTransitionMotion.COVER_FROM_RIGHT)
+                            },
+                            onOpen = { providerId ->
                                 navigateTo(
-                                    PaperPage.ProviderDetail(id),
+                                    PaperPage.ProviderDetail(providerId),
                                     PageTransitionMotion.COVER_FROM_RIGHT,
                                 )
-                            }
-                        },
-                    )
+                            },
+                        )
+                    }
+
+                    is PaperPage.ProviderDetail -> {
+                        val providersState by providersViewModel.state.collectAsStateWithLifecycle()
+                        ProviderDetailPage(
+                            providerId = current.providerId,
+                            provider = providersState.selectedProvider,
+                            selectedKey = providersState.selectedKey,
+                            models = providersState.models,
+                            loadingModels = providersState.loadingModels,
+                            modelError = providersState.modelError,
+                            connectionTest = providersState.connectionTest,
+                            saving = providersState.saving,
+                            error = providersState.error,
+                            onOpen = providersViewModel::openProvider,
+                            onBack = {
+                                providersViewModel.closeProvider()
+                                navigateTo(PaperPage.Providers, PageTransitionMotion.EXIT_TO_RIGHT)
+                            },
+                            onSave = providersViewModel::updateProvider,
+                            onTest = providersViewModel::testConnection,
+                            onRefreshModels = { protocol, baseUrl, key, allowCleartext, allowInsecureTls ->
+                                providersViewModel.refreshModels(
+                                    providerId = current.providerId,
+                                    protocol = protocol,
+                                    baseUrl = baseUrl,
+                                    apiKey = key,
+                                    allowCleartext = allowCleartext,
+                                    allowInsecureTls = allowInsecureTls,
+                                )
+                            },
+                            onSetProviderEnabled = { enabled ->
+                                providersViewModel.setProviderEnabled(current.providerId, enabled)
+                            },
+                            onAddCustomModel = providersViewModel::addCustomModel,
+                            onUpdateModel = providersViewModel::updateModel,
+                            onDeleteModel = providersViewModel::deleteModel,
+                            onRestoreModel = providersViewModel::restoreModel,
+                            onSetDefaultModel = { modelId ->
+                                providersViewModel.setModelDefault(current.providerId, modelId)
+                            },
+                            onSetModelEnabled = providersViewModel::setModelEnabled,
+                            onSetDefaultProvider = {
+                                providersViewModel.setDefaultProvider(current.providerId)
+                            },
+                            onDeleteProvider = {
+                                providersViewModel.deleteProvider(current.providerId) {
+                                    navigateTo(PaperPage.Providers, PageTransitionMotion.EXIT_TO_RIGHT)
+                                }
+                            },
+                        )
+                    }
+
+                    PaperPage.AddProvider -> {
+                        val providersState by providersViewModel.state.collectAsStateWithLifecycle()
+                        AddProviderPage(
+                            saving = providersState.saving,
+                            error = providersState.error,
+                            onBack = {
+                                providersViewModel.clearError()
+                                navigateTo(PaperPage.Providers, PageTransitionMotion.EXIT_TO_RIGHT)
+                            },
+                            onCreate = { name, protocol, baseUrl, apiKey, allowCleartext, allowInsecureTls ->
+                                providersViewModel.createProvider(
+                                    name = name,
+                                    protocol = protocol,
+                                    baseUrl = baseUrl,
+                                    apiKey = apiKey,
+                                    allowCleartext = allowCleartext,
+                                    allowInsecureTls = allowInsecureTls,
+                                ) { id ->
+                                    navigateTo(
+                                        PaperPage.ProviderDetail(id),
+                                        PageTransitionMotion.COVER_FROM_RIGHT,
+                                    )
+                                }
+                            },
+                        )
+                    }
 
                     is PaperPage.Experts -> ExpertsPage(
                         experts = state.experts,
@@ -588,13 +603,18 @@ private fun ChatPage(
     val colors = PaperTheme.colors
     val messages = state.messages
     val hasOmitted = state.omittedMessages > 0 && messages.isNotEmpty()
+    val hasHistoryOmitted = state.historyOmittedMessages > 0 && messages.isNotEmpty()
     val hasCompactControls = messages.size >= 2
     val headerCount = (if (messages.isEmpty()) 1 else 0) +
-        (if (hasOmitted) 1 else 0) + (if (hasCompactControls) 1 else 0)
+        (if (hasOmitted) 1 else 0) + (if (hasHistoryOmitted) 1 else 0) +
+        (if (hasCompactControls) 1 else 0)
     val composerIndex = headerCount + messages.size
-    val activeCapsules = state.contextCapsules.filter { capsule ->
-        messages.any { message -> message.id == capsule.anchorMessageId }
-    }.associateBy { it.anchorMessageId }
+    val messageIds = remember(messages) { messages.mapTo(mutableSetOf()) { it.id } }
+    val activeCapsules = remember(messages, state.contextCapsules) {
+        state.contextCapsules.filter { capsule ->
+            capsule.anchorMessageId in messageIds
+        }.associateBy { it.anchorMessageId }
+    }
     var composerFocused by remember { mutableStateOf(false) }
     var unreadCount by remember { mutableStateOf(0) }
     var lastMessageCount by remember { mutableStateOf(messages.size) }
@@ -673,7 +693,7 @@ private fun ChatPage(
         lastMessageCount = messages.size
     }
 
-    LaunchedEffect(messages.map { it.id }) {
+    LaunchedEffect(messageIds) {
         messages.forEach { onMessageEmerged(it.id) }
     }
 
@@ -736,6 +756,17 @@ private fun ChatPage(
                     }
                 }
 
+                if (hasHistoryOmitted) {
+                    item(key = "history-omitted") {
+                        PaperTextButton(
+                            text = "加载较早的消息（还有 ${state.historyOmittedMessages} 条）",
+                            onClick = viewModel::loadEarlierMessages,
+                            color = colors.inkSecondary,
+                            style = MaterialTheme.typography.labelMedium,
+                        )
+                    }
+                }
+
                 if (hasOmitted) {
                     item(key = "omitted") {
                         Text(
@@ -789,7 +820,14 @@ private fun ChatPage(
                             focusRequester.requestFocus()
                             keyboard?.show()
                         },
-                        onOpenAttachment = { viewerAttachment = it },
+                        onOpenAttachment = { attachment ->
+                            viewerAttachment = attachment
+                            if (!AttachmentKind.isImage(attachment.kind) && attachment.extractedText == null) {
+                                viewModel.loadAttachment(attachment.id) { loaded ->
+                                    if (viewerAttachment?.id == loaded.id) viewerAttachment = loaded
+                                }
+                            }
+                        },
                         branchInfo = state.branchInfos[message.id],
                         branchSwitchEnabled = !state.isStreaming,
                         onSwitchBranch = viewModel::switchBranch,

@@ -13,10 +13,11 @@ import com.paperchat.data.usage.UsageRepository
 import com.paperchat.data.usage.UsageSummary
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -47,9 +48,10 @@ data class UsageStatsUiState(
 )
 
 private data class UsageContent(
-    val summary: UsageSummary,
-    val days: List<UsageDayStat>,
-    val models: List<UsageModelStat>,
+    val ready: Boolean = false,
+    val summary: UsageSummary = UsageSummary(),
+    val days: List<UsageDayStat> = emptyList(),
+    val models: List<UsageModelStat> = emptyList(),
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -57,52 +59,51 @@ class UsageStatsViewModel(
     private val repository: UsageRepository,
 ) : ViewModel() {
     private val _state = MutableStateFlow(UsageStatsUiState())
-    val state = _state.asStateFlow()
     private val query = MutableStateFlow(UsagePeriod.YEAR to null as String?)
-
-    init {
-        viewModelScope.launch {
-            query.flatMapLatest { (period, kind) ->
-                val zone = ZoneId.systemDefault()
-                val today = LocalDate.now(zone)
-                val end = today.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
-                val yearStart = today.minusDays(364).atStartOfDay(zone).toInstant().toEpochMilli()
-                val periodStart = when (period) {
-                    UsagePeriod.TODAY -> today
-                    UsagePeriod.SEVEN_DAYS -> today.minusDays(6)
-                    UsagePeriod.THIRTY_DAYS -> today.minusDays(29)
-                    UsagePeriod.YEAR -> today.minusDays(364)
-                }
-                val periodStartMs = periodStart.atStartOfDay(zone).toInstant().toEpochMilli()
-                combine(
-                    repository.observeDays(yearStart, end, kind),
-                    repository.observeModels(periodStartMs, end, kind),
-                ) { days, models ->
-                    UsageContent(
-                        summary = UsageSummary.from(
-                            days.filter { LocalDate.parse(it.day) >= periodStart },
-                        ),
-                        days = days,
-                        models = models,
-                    )
-                }
-            }.catch { error ->
-                _state.update {
-                    it.copy(ready = true, notice = error.message ?: "使用统计读取失败")
-                }
-            }.collect { content ->
-                _state.update {
-                    it.copy(
-                        ready = true,
-                        summary = content.summary,
-                        days = content.days,
-                        models = content.models,
-                        notice = null,
-                    )
-                }
-            }
+    private val content = query.flatMapLatest { (period, kind) ->
+        val zone = ZoneId.systemDefault()
+        val today = LocalDate.now(zone)
+        val end = today.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+        val yearStart = today.minusDays(364).atStartOfDay(zone).toInstant().toEpochMilli()
+        val periodStart = when (period) {
+            UsagePeriod.TODAY -> today
+            UsagePeriod.SEVEN_DAYS -> today.minusDays(6)
+            UsagePeriod.THIRTY_DAYS -> today.minusDays(29)
+            UsagePeriod.YEAR -> today.minusDays(364)
         }
-    }
+        val periodStartMs = periodStart.atStartOfDay(zone).toInstant().toEpochMilli()
+        combine(
+            repository.observeDays(yearStart, end, kind),
+            repository.observeModels(periodStartMs, end, kind),
+        ) { days, models ->
+            UsageContent(
+                ready = true,
+                summary = UsageSummary.from(
+                    days.filter { LocalDate.parse(it.day) >= periodStart },
+                ),
+                days = days,
+                models = models,
+            )
+        }
+    }.catch { error ->
+        _state.update {
+            it.copy(ready = true, notice = error.message ?: "使用统计读取失败")
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), UsageContent())
+
+    val state = combine(_state, content) { state, content ->
+        if (!content.ready) {
+            state
+        } else {
+            state.copy(
+                ready = true,
+                summary = content.summary,
+                days = content.days,
+                models = content.models,
+                notice = null,
+            )
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), UsageStatsUiState())
 
     fun selectPeriod(period: UsagePeriod) {
         _state.update { it.copy(period = period) }
