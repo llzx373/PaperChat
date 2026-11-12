@@ -94,6 +94,8 @@ import com.paperchat.ui.motion.paperEmerge
 import com.paperchat.ui.paper.PaperSurface
 import com.paperchat.ui.paper.edgeDissolve
 import com.paperchat.ui.theme.PaperTheme
+import dev.chrisbanes.haze.hazeSource
+import dev.chrisbanes.haze.rememberHazeState
 import kotlinx.coroutines.launch
 import java.io.File
 import java.util.UUID
@@ -600,6 +602,7 @@ private fun ChatPage(
     onOpenExperts: () -> Unit,
 ) {
     val focusRequester = remember { FocusRequester() }
+    val hazeState = rememberHazeState()
     val keyboard = LocalSoftwareKeyboardController.current
     val scope = rememberCoroutineScope()
     val colors = PaperTheme.colors
@@ -731,7 +734,11 @@ private fun ChatPage(
             .navigationBarsPadding()
             .imePadding(),
     ) {
-        Box(Modifier.fillMaxSize()) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .hazeSource(hazeState),
+        ) {
             LazyColumn(
                 state = listState,
                 modifier = Modifier
@@ -1066,6 +1073,7 @@ private fun ChatPage(
                     glass = true,
                 )
             },
+            hazeState = hazeState,
         )
     }
 

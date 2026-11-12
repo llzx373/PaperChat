@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -52,6 +53,7 @@ import com.paperchat.ui.component.PaperSwitch
 import com.paperchat.ui.theme.PaperTheme
 
 private const val STACKED_FONT_SCALE = 1.9f
+private val HEADING_CONTROL_HEIGHT = 36.dp
 
 @Composable
 fun ChatHeading(
@@ -154,20 +156,26 @@ private fun HeadingTitle(
             .semantics { contentDescription = "对话设置" },
         contentAlignment = Alignment.CenterStart,
     ) {
-        Text(
-            text = title.ifBlank { "新纸" },
-            style = MaterialTheme.typography.titleLarge.copy(
-                fontSize = 17.sp,
-                lineHeight = 22.sp,
-            ),
-            color = PaperTheme.colors.ink.copy(alpha = 0.88f),
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
+                .heightIn(min = HEADING_CONTROL_HEIGHT)
                 .paperGlass(shape)
                 .padding(horizontal = 10.dp, vertical = 5.dp),
-        )
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            Text(
+                text = title.ifBlank { "新纸" },
+                style = MaterialTheme.typography.titleLarge.copy(
+                    fontSize = 17.sp,
+                    lineHeight = 22.sp,
+                ),
+                color = PaperTheme.colors.ink.copy(alpha = 0.88f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
     }
 }
 
@@ -193,6 +201,7 @@ private fun ExpertLabel(
         ) {
             Row(
                 modifier = Modifier
+                    .heightIn(min = HEADING_CONTROL_HEIGHT)
                     .paperGlass(shape)
                     .padding(horizontal = 7.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -316,6 +325,7 @@ private fun ModelLabel(
         ) {
             Row(
                 modifier = Modifier
+                    .heightIn(min = HEADING_CONTROL_HEIGHT)
                     .paperGlass(shape)
                     .padding(horizontal = 7.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,

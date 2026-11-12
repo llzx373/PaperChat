@@ -23,10 +23,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
@@ -37,6 +40,11 @@ import androidx.compose.ui.unit.dp
 import com.paperchat.ui.component.LocalPaperPageWidth
 import com.paperchat.ui.component.paperPageInset
 import com.paperchat.ui.theme.PaperTheme
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeEffect
+
+private val LocalPaperHazeState = compositionLocalOf<HazeState?> { null }
+private val PAPER_GLASS_BLUR_RADIUS = 48.dp
 
 @Composable
 fun PaperTopBar(
@@ -44,6 +52,7 @@ fun PaperTopBar(
     start: @Composable RowScope.() -> Unit,
     center: @Composable RowScope.() -> Unit = {},
     end: @Composable RowScope.() -> Unit,
+    hazeState: HazeState? = null,
 ) {
     val statusTop = WindowInsets.statusBars
         .asPaddingValues()
@@ -57,28 +66,42 @@ fun PaperTopBar(
             .requiredWidth(pageWidth)
     }
 
-    Row(
-        modifier = modifier
-            .then(fullWidthModifier)
-            .fillMaxWidth()
-            .padding(top = statusTop + 4.dp, start = 6.dp, end = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        start()
+    CompositionLocalProvider(LocalPaperHazeState provides hazeState) {
         Row(
-            modifier = Modifier.weight(1f),
+            modifier = modifier
+                .then(fullWidthModifier)
+                .fillMaxWidth()
+                .padding(top = statusTop + 4.dp, start = 6.dp, end = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            center()
+            start()
+            Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                center()
+            }
+            end()
         }
-        end()
     }
 }
 
 @Composable
 internal fun Modifier.paperGlass(shape: Shape): Modifier {
     val colors = PaperTheme.colors
+    val hazeState = LocalPaperHazeState.current
+    val blurModifier = if (hazeState == null) {
+        Modifier
+    } else {
+        Modifier.hazeEffect(state = hazeState) {
+            blurRadius = PAPER_GLASS_BLUR_RADIUS
+            noiseFactor = 0f
+            tints = emptyList()
+        }
+    }
     return this
+        .clip(shape)
+        .then(blurModifier)
         .background(colors.glassFill, shape)
         .background(
             Brush.verticalGradient(

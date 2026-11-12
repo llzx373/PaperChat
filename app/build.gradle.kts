@@ -170,6 +170,7 @@ dependencies {
     implementation(libs.commonmark.ext.task.list.items)
     implementation(libs.pdfbox.android)
     implementation(libs.ratex.android)
+    implementation(libs.haze)
     implementation(libs.androidx.profileinstaller)
 
     testImplementation(libs.junit)

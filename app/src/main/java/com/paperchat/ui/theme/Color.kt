@@ -67,8 +67,8 @@ object PaperLayerAlpha {
     const val GRAPH_RULE_DARK = 0.14f
     const val GLASS_HIGHLIGHT_LIGHT = 0.18f
     const val GLASS_HIGHLIGHT_DARK = 0.08f
-    const val GLASS_FILL_LIGHT = 1f
-    const val GLASS_FILL_DARK = 1f
+    const val GLASS_FILL_LIGHT = 0.78f
+    const val GLASS_FILL_DARK = 0.82f
     const val GLASS_BORDER_LIGHT = 0.72f
     const val GLASS_BORDER_DARK = 0.82f
 }
