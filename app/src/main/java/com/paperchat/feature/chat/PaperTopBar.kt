@@ -1,5 +1,7 @@
 package com.paperchat.feature.chat
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -10,9 +12,12 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -22,11 +27,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
+import com.paperchat.ui.component.LocalPaperPageWidth
+import com.paperchat.ui.component.paperPageInset
 import com.paperchat.ui.theme.PaperTheme
 
 @Composable
@@ -39,9 +48,18 @@ fun PaperTopBar(
     val statusTop = WindowInsets.statusBars
         .asPaddingValues()
         .calculateTopPadding()
+    val pageWidth = LocalPaperPageWidth.current
+    val fullWidthModifier = if (pageWidth == null) {
+        Modifier
+    } else {
+        Modifier
+            .offset(x = -paperPageInset(pageWidth))
+            .requiredWidth(pageWidth)
+    }
 
     Row(
         modifier = modifier
+            .then(fullWidthModifier)
             .fillMaxWidth()
             .padding(top = statusTop + 4.dp, start = 6.dp, end = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -58,11 +76,30 @@ fun PaperTopBar(
 }
 
 @Composable
+internal fun Modifier.paperGlass(shape: Shape): Modifier {
+    val colors = PaperTheme.colors
+    return this
+        .background(colors.glassFill, shape)
+        .background(
+            Brush.verticalGradient(
+                listOf(colors.glassHighlight, Color.Transparent),
+            ),
+            shape,
+        )
+        .border(
+            width = 1.dp,
+            color = colors.glassBorder,
+            shape = shape,
+        )
+}
+
+@Composable
 fun PaperIcon(
     icon: ImageVector,
     contentDescription: String,
     onClick: () -> Unit,
     tint: Color = PaperTheme.colors.inkSecondary,
+    glass: Boolean = false,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
@@ -78,12 +115,19 @@ fun PaperIcon(
             ),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = contentDescription,
-            tint = tint.copy(alpha = if (pressed) 0.45f else 1f),
-            modifier = Modifier.size(19.dp),
-        )
+        Box(
+            modifier = Modifier
+                .size(if (glass) 36.dp else 48.dp)
+                .then(if (glass) Modifier.paperGlass(CircleShape) else Modifier),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = contentDescription,
+                tint = tint.copy(alpha = if (pressed) 0.45f else 1f),
+                modifier = Modifier.size(19.dp),
+            )
+        }
     }
 }
 

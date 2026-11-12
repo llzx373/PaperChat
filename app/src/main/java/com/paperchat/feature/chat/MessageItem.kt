@@ -185,7 +185,7 @@ private fun UserMessage(
                 .align(Alignment.CenterEnd)
                 .widthIn(max = maxWidth * 0.78f)
                 .clip(RoundedCornerShape(14.dp))
-                .background(colors.wash.copy(alpha = 0.72f))
+                .background(colors.washContent)
                 .combinedClickable(
                     onClick = { menuOpen = true },
                     onLongClick = {
@@ -484,7 +484,7 @@ private fun SourceRow(
     val colors = PaperTheme.colors
     val uriHandler = LocalUriHandler.current
     val background by animateColorAsState(
-        targetValue = if (highlighted) colors.wash.copy(alpha = 0.85f) else Color.Transparent,
+        targetValue = if (highlighted) colors.washHighlight else Color.Transparent,
         animationSpec = tween(240),
         label = "sourceHighlight",
     )
@@ -515,7 +515,7 @@ private fun SourceRow(
             modifier = Modifier
                 .size(20.dp)
                 .clip(CircleShape)
-                .background(colors.wash),
+                .background(colors.washContent),
             contentAlignment = Alignment.Center,
         ) {
             Text(

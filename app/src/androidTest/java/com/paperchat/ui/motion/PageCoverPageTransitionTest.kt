@@ -58,6 +58,68 @@ class PageCoverPageTransitionTest {
     )
 
     @Test
+    fun firstCoverAfterInitialFadeKeepsOutgoingPage() {
+        val page = mutableStateOf("旧页")
+        val motion = mutableStateOf(PageTransitionMotion.FADE)
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            PaperChatTheme(motionScale = MotionScale.FULL) {
+                InkPageTransition(
+                    target = page.value,
+                    style = PageTransitionStyle.PAGE_COVER,
+                    transition = motion.value,
+                    durationMillis = 1_000,
+                    easing = LinearEasing,
+                ) { current ->
+                    val color = if (current == "旧页") Color.Red else Color.Blue
+                    Box(Modifier.fillMaxSize().background(color))
+                }
+            }
+        }
+
+        compose.runOnIdle {
+            page.value = "新页"
+            motion.value = PageTransitionMotion.COVER_FROM_RIGHT
+        }
+        compose.mainClock.advanceTimeBy(32)
+        compose.mainClock.advanceTimeBy(500)
+        val image = compose.onRoot().captureToImage()
+        val pixels = image.toPixelMap()
+
+        assertEquals(Color.Red.toArgb(), pixels[image.width / 4, image.height / 2].toArgb())
+        assertEquals(Color.Blue.toArgb(), pixels[image.width * 3 / 4, image.height / 2].toArgb())
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+    }
+
+    @Test
+    fun reducedMotionKeepsCoverVisibleAfterTwoHundredMillis() {
+        val page = mutableStateOf("旧页")
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            PaperChatTheme(motionScale = MotionScale.REDUCED) {
+                InkPageTransition(
+                    target = page.value,
+                    style = PageTransitionStyle.PAGE_COVER,
+                    transition = PageTransitionMotion.COVER_FROM_RIGHT,
+                    easing = LinearEasing,
+                ) { current ->
+                    Box(Modifier.fillMaxSize()) { Text(current) }
+                }
+            }
+        }
+
+        compose.runOnIdle { page.value = "新页" }
+        compose.mainClock.advanceTimeBy(32)
+        compose.mainClock.advanceTimeBy(200)
+
+        compose.onNodeWithText("旧页").assertExists()
+        compose.onNodeWithText("新页").assertExists()
+        compose.mainClock.autoAdvance = true
+        compose.waitForIdle()
+    }
+
+    @Test
     fun disabledMotionSwitchesDirectlyToTarget() {
         val page = mutableStateOf("旧页")
         compose.setContent {

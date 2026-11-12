@@ -805,7 +805,7 @@ private fun MarkdownImageView(block: MdBlock.Image, modifier: Modifier = Modifie
             .fillMaxWidth()
             .heightIn(min = 80.dp)
             .clip(RoundedCornerShape(12.dp))
-            .background(colors.wash.copy(alpha = 0.55f))
+            .background(colors.washSubtle)
             .clickable(enabled = !loading && !failed) { opener(block) },
         contentAlignment = Alignment.Center,
     ) {
@@ -873,7 +873,7 @@ private fun CodeBlockView(block: MdBlock.Code, modifier: Modifier = Modifier) {
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
-            .background(colors.wash.copy(alpha = 0.68f))
+            .background(colors.washContent)
             .border(1.dp, colors.rule.copy(alpha = 0.65f), RoundedCornerShape(12.dp)),
     ) {
         Row(
@@ -1191,7 +1191,7 @@ private fun InlineMarkdownImage(
         modifier = Modifier
             .fillMaxSize()
             .clip(RoundedCornerShape(4.dp))
-            .background(colors.wash.copy(alpha = 0.55f))
+            .background(colors.washSubtle)
             .clickable(enabled = !failed) { onOpen() },
         contentAlignment = Alignment.Center,
     ) {
@@ -1254,7 +1254,7 @@ private fun AnnotatedString.Builder.appendInlines(
                 style.merge(
                     SpanStyle(
                         fontFamily = FontFamily.Monospace,
-                        background = colors.wash,
+                        background = colors.washSubtle,
                         color = colors.ink,
                     ),
                 ),

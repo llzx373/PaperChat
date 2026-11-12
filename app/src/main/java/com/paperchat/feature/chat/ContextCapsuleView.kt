@@ -89,7 +89,7 @@ fun ContextCapsuleView(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(colors.wash.copy(alpha = 0.55f), RoundedCornerShape(10.dp))
+            .background(colors.washSubtle, RoundedCornerShape(10.dp))
             .padding(horizontal = 12.dp, vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(5.dp),
     ) {

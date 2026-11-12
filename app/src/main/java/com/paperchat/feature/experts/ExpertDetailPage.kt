@@ -319,7 +319,7 @@ private fun ReadOnlyField(label: String, value: String) {
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(14.dp))
-                .background(colors.wash.copy(alpha = 0.55f))
+                .background(colors.washSubtle)
                 .padding(horizontal = 14.dp, vertical = 12.dp),
         )
     }

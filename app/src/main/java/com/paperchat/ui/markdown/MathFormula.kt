@@ -234,13 +234,14 @@ internal fun MathParagraphView(
         (if (style.fontSize == TextUnit.Unspecified) MaterialTheme.typography.bodyLarge.fontSize else style.fontSize).toPx()
     }
     val fontSizeDp = textSizePx / density.density
+    val codeBackground = PaperTheme.colors.washSubtle.toArgb()
     val plain = remember(inlines) { mathAwarePlainText(inlines) }
     val fallback = remember(inlines, color, onCitationClick) {
         mathFallbackSpanned(inlines, color.toArgb(), onCitationClick)
     }
     var rendered by remember(inlines, textSizePx, color) { mutableStateOf<Spanned?>(null) }
 
-    LaunchedEffect(inlines, textSizePx, color) {
+    LaunchedEffect(inlines, textSizePx, color, codeBackground) {
         rendered = runCatching {
             val builder = SpannableStringBuilder()
             appendMathInlines(
@@ -249,6 +250,7 @@ internal fun MathParagraphView(
                 inlines = inlines,
                 fontSizeDp = fontSizeDp,
                 color = color.toArgb(),
+                codeBackground = codeBackground,
                 onCitationClick = onCitationClick,
             )
             builder as Spanned
@@ -282,6 +284,7 @@ private suspend fun appendMathInlines(
     inlines: List<MdInline>,
     fontSizeDp: Float,
     color: Int,
+    codeBackground: Int,
     onCitationClick: (Int) -> Unit,
     styled: MdInline.Styled? = null,
 ) {
@@ -289,14 +292,14 @@ private suspend fun appendMathInlines(
         val start = builder.length
         when (inline) {
             is MdInline.Text -> builder.append(inline.text)
-            is MdInline.Styled -> appendMathInlines(context, builder, inline.children, fontSizeDp, color, onCitationClick, inline)
+            is MdInline.Styled -> appendMathInlines(context, builder, inline.children, fontSizeDp, color, codeBackground, onCitationClick, inline)
             is MdInline.Code -> {
                 builder.append(inline.text)
                 builder.setSpan(TypefaceSpan("monospace"), start, builder.length)
-                builder.setSpan(BackgroundColorSpan(0x16000000), start, builder.length)
+                builder.setSpan(BackgroundColorSpan(codeBackground), start, builder.length)
             }
             is MdInline.Link -> {
-                appendMathInlines(context, builder, inline.children, fontSizeDp, color, onCitationClick, styled)
+                appendMathInlines(context, builder, inline.children, fontSizeDp, color, codeBackground, onCitationClick, styled)
                 if (isSafeWebUrl(inline.url)) {
                     builder.setSpan(URLSpan(inline.url), start, builder.length)
                     builder.setSpan(UnderlineSpan(), start, builder.length)

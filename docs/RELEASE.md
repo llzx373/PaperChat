@@ -115,6 +115,12 @@ app/build/outputs/apk/release/PaperChat-<version>-release.apk
 
 如果没有 `keystore.properties`，Release 仍会执行 R8 与资源压缩，但产出未签名 APK。
 
+本地体验包可使用 `-PuseDebugReleaseSigning` 强制采用 Debug 签名；该参数优先于正式签名配置，仅用于测试，不用于公开发布：
+
+```powershell
+.\gradlew.bat -PuseDebugReleaseSigning :app:assembleRelease
+```
+
 ## 7. GitHub Releases
 
 工作流：`.github/workflows/release.yml`，手动触发并填写版本号。

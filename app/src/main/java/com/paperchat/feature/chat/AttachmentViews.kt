@@ -115,7 +115,7 @@ private fun DraftAttachmentCard(
             modifier = Modifier
                 .size(58.dp)
                 .clip(shape)
-                .background(colors.wash),
+                .background(colors.washSubtle),
         ) {
             AsyncImage(
                 model = File(draft.sendPath ?: draft.localPath),
@@ -147,7 +147,7 @@ private fun DraftAttachmentCard(
             modifier = Modifier
                 .widthIn(max = 190.dp)
                 .clip(shape)
-                .background(colors.wash.copy(alpha = 0.65f))
+                .background(colors.washSubtle)
                 .padding(start = 8.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -211,7 +211,7 @@ fun MessageAttachmentList(
                         modifier = Modifier
                             .size(width = 142.dp, height = 100.dp)
                             .clip(shape)
-                            .background(PaperTheme.colors.wash)
+                            .background(PaperTheme.colors.washSubtle)
                             .clickable(role = Role.Button) { onOpen(attachment) },
                     )
                 }
@@ -234,7 +234,7 @@ private fun DocumentAttachmentRow(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(10.dp))
-            .background(colors.wash.copy(alpha = 0.55f))
+            .background(colors.washSubtle)
             .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,

@@ -381,7 +381,7 @@ private fun UsageYearHeatmap(
                                     val level = if (value == 0L) 0 else ((value * 4 - 1) / maxValue + 1).toInt()
                                     val cellColor = when {
                                         unreported -> colors.accentWarm.copy(alpha = 0.35f)
-                                        level == 0 -> colors.wash
+                                        level == 0 -> colors.washSubtle
                                         else -> colors.accent.copy(alpha = 0.25f + level * 0.17f)
                                     }
                                     val borderColor = when {
@@ -443,7 +443,7 @@ private fun HeatmapLegend(metric: UsageMetric) {
                     .size(10.dp)
                     .clip(RoundedCornerShape(2.dp))
                     .background(
-                        if (level == 0) colors.wash else colors.accent.copy(alpha = 0.25f + level * 0.17f),
+                        if (level == 0) colors.washSubtle else colors.accent.copy(alpha = 0.25f + level * 0.17f),
                     ),
             )
         }
@@ -457,7 +457,7 @@ private fun SelectedDayDetails(date: LocalDate, stat: UsageDayStat?) {
     Column(
         Modifier
             .fillMaxWidth()
-            .background(colors.wash.copy(alpha = 0.55f))
+            .background(colors.washSubtle)
             .padding(14.dp),
     ) {
         Text(

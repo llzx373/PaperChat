@@ -14,15 +14,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.zIndex
+import com.paperchat.data.settings.MotionScale
 
 enum class PageTransitionMotion {
     FADE,
@@ -43,7 +44,7 @@ internal fun <T> PageCoverPageTransition(
 ) {
     var current by remember { mutableStateOf(target) }
     var outgoing by remember { mutableStateOf<T?>(null) }
-    var activeMotion by remember { mutableStateOf(PageTransitionMotion.COVER_FROM_RIGHT) }
+    var activeMotion by remember { mutableStateOf(transition) }
     val progress = remember { Animatable(1f) }
     val motion = LocalMotionScale.current.coerceIn(0f, 1f)
 
@@ -61,6 +62,28 @@ internal fun <T> PageCoverPageTransition(
         progress.snapTo(0f)
         if (motion <= 0f) {
             progress.snapTo(1f)
+        } else if (transition == PageTransitionMotion.FADE) {
+            withFrameNanos {}
+            withFrameNanos {}
+            progress.animateTo(
+                targetValue = InkTransitionDefaults.HandoffFraction,
+                animationSpec = tween(
+                    durationMillis = (
+                        durationMillis * InkTransitionDefaults.HandoffFraction * motion
+                    ).toInt().coerceAtLeast(1),
+                    easing = easing,
+                ),
+            )
+            withFrameNanos {}
+            progress.animateTo(
+                targetValue = 1f,
+                animationSpec = tween(
+                    durationMillis = (
+                        durationMillis * (1f - InkTransitionDefaults.HandoffFraction) * motion
+                    ).toInt().coerceAtLeast(1),
+                    easing = easing,
+                ),
+            )
         } else {
             withFrameNanos {}
             withFrameNanos {}
@@ -76,14 +99,36 @@ internal fun <T> PageCoverPageTransition(
     }
 
     val transitioning = outgoing != null
+    val fading = activeMotion == PageTransitionMotion.FADE
     val shadowWidthPx = with(LocalDensity.current) { InkTransitionDefaults.CoverShadowWidth.toPx() }
+    val travelPx = with(LocalDensity.current) { InkTransitionDefaults.Travel.toPx() }
     val exiting = activeMotion == PageTransitionMotion.EXIT_TO_LEFT ||
         activeMotion == PageTransitionMotion.EXIT_TO_RIGHT
+    val coverShadow = remember(shadowWidthPx) {
+        Brush.horizontalGradient(
+            colors = listOf(
+                Color.Transparent,
+                Color.Black.copy(alpha = InkTransitionDefaults.CoverShadowAlpha),
+            ),
+            startX = 0f,
+            endX = shadowWidthPx,
+        )
+    }
+    val revealShadow = remember(shadowWidthPx) {
+        Brush.horizontalGradient(
+            colors = listOf(
+                Color.Black.copy(alpha = InkTransitionDefaults.CoverShadowAlpha),
+                Color.Transparent,
+            ),
+            startX = 0f,
+            endX = shadowWidthPx,
+        )
+    }
 
     Box(
         modifier = modifier.drawWithContent {
             drawContent()
-            if (!transitioning) return@drawWithContent
+            if (!transitioning || fading) return@drawWithContent
 
             val edge = transitionEdge(progress.value, size.width, activeMotion)
             val shadowOnLeft = activeMotion == PageTransitionMotion.COVER_FROM_RIGHT ||
@@ -91,34 +136,22 @@ internal fun <T> PageCoverPageTransition(
             if (shadowOnLeft) {
                 val start = (edge - shadowWidthPx).coerceAtLeast(0f)
                 if (edge > start) {
-                    drawRect(
-                        brush = Brush.horizontalGradient(
-                            colors = listOf(
-                                Color.Transparent,
-                                Color.Black.copy(alpha = InkTransitionDefaults.CoverShadowAlpha),
-                            ),
-                            startX = start,
-                            endX = edge,
-                        ),
-                        topLeft = Offset(start, 0f),
-                        size = Size(edge - start, size.height),
-                    )
+                    translate(left = start) {
+                        drawRect(
+                            brush = coverShadow,
+                            size = Size(edge - start, size.height),
+                        )
+                    }
                 }
             } else {
                 val end = (edge + shadowWidthPx).coerceAtMost(size.width)
                 if (end > edge) {
-                    drawRect(
-                        brush = Brush.horizontalGradient(
-                            colors = listOf(
-                                Color.Black.copy(alpha = InkTransitionDefaults.CoverShadowAlpha),
-                                Color.Transparent,
-                            ),
-                            startX = edge,
-                            endX = end,
-                        ),
-                        topLeft = Offset(edge, 0f),
-                        size = Size(end - edge, size.height),
-                    )
+                    translate(left = edge) {
+                        drawRect(
+                            brush = revealShadow,
+                            size = Size(end - edge, size.height),
+                        )
+                    }
                 }
             }
         },
@@ -129,6 +162,10 @@ internal fun <T> PageCoverPageTransition(
                     .fillMaxSize()
                     .zIndex(if (exiting) 1f else 0f)
                     .drawWithContent {
+                        if (fading) {
+                            drawContent()
+                            return@drawWithContent
+                        }
                         val edge = transitionEdge(progress.value, size.width, activeMotion)
                         val onLeft = activeMotion == PageTransitionMotion.COVER_FROM_RIGHT ||
                             activeMotion == PageTransitionMotion.EXIT_TO_LEFT
@@ -141,10 +178,22 @@ internal fun <T> PageCoverPageTransition(
                     }
                     .graphicsLayer {
                         val p = if (motion <= 0f) 1f else progress.value
-                        translationX = when (activeMotion) {
-                            PageTransitionMotion.EXIT_TO_LEFT -> -size.width * p
-                            PageTransitionMotion.EXIT_TO_RIGHT -> size.width * p
-                            else -> 0f
+                        if (fading) {
+                            val outProgress = (
+                                1f - p / InkTransitionDefaults.OutFraction
+                            ).coerceIn(0f, 1f)
+                            alpha = outProgress
+                            translationY = if (motion <= MotionScale.REDUCED) {
+                                0f
+                            } else {
+                                (1f - outProgress) * travelPx
+                            }
+                        } else {
+                            translationX = when (activeMotion) {
+                                PageTransitionMotion.EXIT_TO_LEFT -> -size.width * p
+                                PageTransitionMotion.EXIT_TO_RIGHT -> size.width * p
+                                else -> 0f
+                            }
                         }
                     }
                     .blockPointerInput(),
@@ -157,6 +206,10 @@ internal fun <T> PageCoverPageTransition(
                 .fillMaxSize()
                 .zIndex(if (exiting) 0f else 1f)
                 .drawWithContent {
+                    if (fading) {
+                        drawContent()
+                        return@drawWithContent
+                    }
                     val edge = transitionEdge(progress.value, size.width, activeMotion)
                     val onLeft = activeMotion == PageTransitionMotion.COVER_FROM_LEFT ||
                         activeMotion == PageTransitionMotion.EXIT_TO_RIGHT
@@ -169,10 +222,23 @@ internal fun <T> PageCoverPageTransition(
                 }
                 .graphicsLayer {
                     val p = if (motion <= 0f) 1f else progress.value
-                    translationX = when (activeMotion) {
-                        PageTransitionMotion.COVER_FROM_LEFT -> -size.width * (1f - p)
-                        PageTransitionMotion.COVER_FROM_RIGHT -> size.width * (1f - p)
-                        else -> 0f
+                    if (fading) {
+                        val inProgress = (
+                            (p - InkTransitionDefaults.InDelayFraction) /
+                                (1f - InkTransitionDefaults.InDelayFraction)
+                        ).coerceIn(0f, 1f)
+                        alpha = inProgress
+                        translationY = if (motion <= MotionScale.REDUCED) {
+                            0f
+                        } else {
+                            (1f - inProgress) * travelPx
+                        }
+                    } else {
+                        translationX = when (activeMotion) {
+                            PageTransitionMotion.COVER_FROM_LEFT -> -size.width * (1f - p)
+                            PageTransitionMotion.COVER_FROM_RIGHT -> size.width * (1f - p)
+                            else -> 0f
+                        }
                     }
                 }
                 .then(if (transitioning) Modifier.blockPointerInput() else Modifier),

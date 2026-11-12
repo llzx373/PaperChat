@@ -824,7 +824,7 @@ private fun PaperBackgroundOption(
         modifier = modifier
             .height(66.dp)
             .clip(RoundedCornerShape(12.dp))
-            .background(colors.wash.copy(alpha = if (selected) 0.8f else 0.35f))
+            .background(if (selected) colors.washSelected else colors.washSubtle)
             .border(
                 width = 1.dp,
                 color = if (selected) colors.accent else colors.rule.copy(alpha = 0.7f),
@@ -873,7 +873,7 @@ private fun NavigationRow(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
-            .background(colors.wash.copy(alpha = 0.55f))
+            .background(colors.washSubtle)
             .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,

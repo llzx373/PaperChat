@@ -126,7 +126,7 @@ private fun DrawScope.drawPrintedRules(paperTone: String, colors: PaperColors) {
 
         PaperTone.GRAPH -> {
             val spacing = 20.dp.toPx()
-            val lineColor = colors.accent.copy(alpha = if (colors.isDark) 0.2f else 0.14f)
+            val lineColor = colors.graphRule
             val strokeWidth = 0.6.dp.toPx()
             var x = spacing
             while (x < size.width) {

@@ -48,6 +48,7 @@ import com.paperchat.data.EnabledModel
 import com.paperchat.data.ExpertEntity
 import com.paperchat.data.SearchMode
 import com.paperchat.network.search.SearchKind
+import com.paperchat.ui.component.PaperSwitch
 import com.paperchat.ui.theme.PaperTheme
 
 private const val STACKED_FONT_SCALE = 1.9f
@@ -144,22 +145,30 @@ private fun HeadingTitle(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Text(
-        text = title.ifBlank { "新纸" },
-        style = MaterialTheme.typography.titleLarge.copy(
-            fontSize = 17.sp,
-            lineHeight = 22.sp,
-        ),
-        color = PaperTheme.colors.ink.copy(alpha = 0.88f),
-        maxLines = 1,
-        overflow = TextOverflow.Ellipsis,
+    val shape = RoundedCornerShape(50)
+    Box(
         modifier = modifier
             .minimumInteractiveComponentSize()
-            .clip(RoundedCornerShape(6.dp))
+            .clip(shape)
             .clickable(role = Role.Button, onClick = onClick)
-            .semantics { contentDescription = "对话设置" }
-            .padding(vertical = 4.dp),
-    )
+            .semantics { contentDescription = "对话设置" },
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Text(
+            text = title.ifBlank { "新纸" },
+            style = MaterialTheme.typography.titleLarge.copy(
+                fontSize = 17.sp,
+                lineHeight = 22.sp,
+            ),
+            color = PaperTheme.colors.ink.copy(alpha = 0.88f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .fillMaxWidth()
+                .paperGlass(shape)
+                .padding(horizontal = 10.dp, vertical = 5.dp),
+        )
+    }
 }
 
 @Composable
@@ -179,26 +188,32 @@ private fun ExpertLabel(
                 .minimumInteractiveComponentSize()
                 .clip(shape)
                 .semantics { contentDescription = "选择专家" }
-                .clickable(role = Role.Button) { open = true }
-                .padding(horizontal = 4.dp, vertical = 4.dp),
+                .clickable(role = Role.Button) { open = true },
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                text = activeExpert?.name ?: "专家",
-                style = MaterialTheme.typography.labelMedium,
-                color = if (activeExpert == null) colors.inkTertiary else colors.inkSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.widthIn(
-                    max = if (LocalDensity.current.fontScale >= STACKED_FONT_SCALE) 104.dp else 88.dp,
-                ),
-            )
-            Spacer(Modifier.width(3.dp))
-            Text(
-                text = "▾",
-                style = MaterialTheme.typography.labelMedium.copy(fontSize = 9.sp),
-                color = colors.inkTertiary,
-            )
+            Row(
+                modifier = Modifier
+                    .paperGlass(shape)
+                    .padding(horizontal = 7.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = activeExpert?.name ?: "专家",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (activeExpert == null) colors.inkTertiary else colors.inkSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.widthIn(
+                        max = if (LocalDensity.current.fontScale >= STACKED_FONT_SCALE) 104.dp else 88.dp,
+                    ),
+                )
+                Spacer(Modifier.width(3.dp))
+                Text(
+                    text = "▾",
+                    style = MaterialTheme.typography.labelMedium.copy(fontSize = 9.sp),
+                    color = colors.inkTertiary,
+                )
+            }
         }
 
         DropdownMenu(
@@ -296,26 +311,32 @@ private fun ModelLabel(
                 .clickable(role = Role.Button) {
                     reasoningOpen = false
                     open = true
-                }
-                .padding(horizontal = 4.dp, vertical = 4.dp),
+                },
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                text = activeModelName.ifBlank { "选择模型" },
-                style = MaterialTheme.typography.labelMedium,
-                color = colors.inkSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.widthIn(
-                    max = if (LocalDensity.current.fontScale >= STACKED_FONT_SCALE) 168.dp else 108.dp,
-                ),
-            )
-            Spacer(Modifier.width(3.dp))
-            Text(
-                text = "▾",
-                style = MaterialTheme.typography.labelMedium.copy(fontSize = 9.sp),
-                color = colors.inkTertiary,
-            )
+            Row(
+                modifier = Modifier
+                    .paperGlass(shape)
+                    .padding(horizontal = 7.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = activeModelName.ifBlank { "选择模型" },
+                    style = MaterialTheme.typography.labelMedium,
+                    color = colors.inkSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.widthIn(
+                        max = if (LocalDensity.current.fontScale >= STACKED_FONT_SCALE) 168.dp else 108.dp,
+                    ),
+                )
+                Spacer(Modifier.width(3.dp))
+                Text(
+                    text = "▾",
+                    style = MaterialTheme.typography.labelMedium.copy(fontSize = 9.sp),
+                    color = colors.inkTertiary,
+                )
+            }
         }
 
         DropdownMenu(
@@ -498,7 +519,7 @@ fun SearchAction(
                 .size(36.dp)
                 .clip(CircleShape)
                 .then(
-                    if (searchOn) Modifier.background(colors.wash) else Modifier,
+                    if (searchOn) Modifier.background(colors.washSubtle) else Modifier,
                 )
                 .semantics {
                     contentDescription = if (searchOn) "搜索设置，当前已开启" else "搜索设置，当前已关闭"
@@ -524,27 +545,24 @@ fun SearchAction(
             containerColor = colors.paperElevated,
             shape = RoundedCornerShape(16.dp),
         ) {
-            DropdownMenuItem(
-                text = {
-                    Text(
-                        text = if (searchOn) "关闭搜索" else "开启搜索",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = if (searchOn) colors.ink else colors.accent,
-                    )
-                },
-                leadingIcon = {
-                    Icon(
-                        imageVector = Icons.Rounded.Search,
-                        contentDescription = null,
-                        tint = if (searchOn) colors.inkSecondary else colors.accent,
-                        modifier = Modifier.size(17.dp),
-                    )
-                },
-                onClick = {
-                    onToggleSearch()
-                    menuOpen = false
-                },
-            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "搜索",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.ink,
+                    modifier = Modifier.weight(1f),
+                )
+                PaperSwitch(
+                    checked = searchOn,
+                    onCheckedChange = { onToggleSearch() },
+                    contentDescription = "搜索开关",
+                )
+            }
             HorizontalDivider(color = colors.rule.copy(alpha = 0.7f))
             MenuLabel("搜索服务")
             SearchKind.entries.forEach { kind ->

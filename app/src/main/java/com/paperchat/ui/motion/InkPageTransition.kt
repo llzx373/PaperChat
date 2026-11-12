@@ -11,7 +11,7 @@ val LocalPageTransitionStyle = staticCompositionLocalOf { PageTransitionStyle.FA
 
 object InkTransitionDefaults {
     const val DurationMillis = 500
-    const val PageCoverDurationMillis = 280
+    const val PageCoverDurationMillis = 480
     const val OutFraction = 0.48f
     const val InDelayFraction = 0.52f
     const val HandoffFraction = 0.65f
@@ -50,24 +50,18 @@ fun <T> InkPageTransition(
             content = content,
         )
 
-        PageTransitionStyle.PAGE_COVER -> if (transition == PageTransitionMotion.FADE) {
-            FadePageTransition(
-                target = target,
-                modifier = modifier,
-                durationMillis = durationMillis ?: InkTransitionDefaults.DurationMillis,
-                easing = easing,
-                content = content,
-            )
-        } else {
-            PageCoverPageTransition(
-                target = target,
-                transition = transition,
-                modifier = modifier,
-                durationMillis = durationMillis ?: InkTransitionDefaults.PageCoverDurationMillis,
-                easing = easing,
-                content = content,
-            )
-        }
+        PageTransitionStyle.PAGE_COVER -> PageCoverPageTransition(
+            target = target,
+            transition = transition,
+            modifier = modifier,
+            durationMillis = durationMillis ?: if (transition == PageTransitionMotion.FADE) {
+                InkTransitionDefaults.DurationMillis
+            } else {
+                InkTransitionDefaults.PageCoverDurationMillis
+            },
+            easing = easing,
+            content = content,
+        )
 
         PageTransitionStyle.INK_BLUR -> InkBlurPageTransition(
             target = target,

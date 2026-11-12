@@ -598,7 +598,7 @@ private fun ModelRow(
             .clip(RoundedCornerShape(12.dp))
             .background(
                 if (model.isDefault) {
-                    colors.wash.copy(alpha = 0.7f)
+                    colors.washSelected
                 } else {
                     Color.Transparent
                 },

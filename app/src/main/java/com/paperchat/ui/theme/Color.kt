@@ -20,7 +20,58 @@ data class PaperColors(
     val danger: Color,
     val gold: Color,
     val success: Color,
-)
+) {
+    val graphRule: Color
+        get() = accent.copy(
+            alpha = if (isDark) PaperLayerAlpha.GRAPH_RULE_DARK else PaperLayerAlpha.GRAPH_RULE_LIGHT,
+        )
+
+    val washSubtle: Color
+        get() = wash.copy(alpha = PaperLayerAlpha.SUBTLE)
+
+    val washContent: Color
+        get() = wash.copy(alpha = PaperLayerAlpha.CONTENT)
+
+    val washSelected: Color
+        get() = wash.copy(alpha = PaperLayerAlpha.SELECTED)
+
+    val washHighlight: Color
+        get() = wash.copy(alpha = PaperLayerAlpha.HIGHLIGHT)
+
+    val paperFloating: Color
+        get() = paperElevated.copy(alpha = PaperLayerAlpha.FLOATING)
+
+    val glassHighlight: Color
+        get() = Color.White.copy(
+            alpha = if (isDark) PaperLayerAlpha.GLASS_HIGHLIGHT_DARK else PaperLayerAlpha.GLASS_HIGHLIGHT_LIGHT,
+        )
+
+    val glassFill: Color
+        get() = paperElevated.copy(
+            alpha = if (isDark) PaperLayerAlpha.GLASS_FILL_DARK else PaperLayerAlpha.GLASS_FILL_LIGHT,
+        )
+
+    val glassBorder: Color
+        get() = rule.copy(
+            alpha = if (isDark) PaperLayerAlpha.GLASS_BORDER_DARK else PaperLayerAlpha.GLASS_BORDER_LIGHT,
+        )
+}
+
+object PaperLayerAlpha {
+    const val SUBTLE = 0.32f
+    const val CONTENT = 0.46f
+    const val SELECTED = 0.60f
+    const val HIGHLIGHT = 0.72f
+    const val FLOATING = 0.90f
+    const val GRAPH_RULE_LIGHT = 0.10f
+    const val GRAPH_RULE_DARK = 0.14f
+    const val GLASS_HIGHLIGHT_LIGHT = 0.18f
+    const val GLASS_HIGHLIGHT_DARK = 0.08f
+    const val GLASS_FILL_LIGHT = 1f
+    const val GLASS_FILL_DARK = 1f
+    const val GLASS_BORDER_LIGHT = 0.72f
+    const val GLASS_BORDER_DARK = 0.82f
+}
 
 val LightPaperColors = PaperColors(
     isDark = false,
@@ -30,8 +81,8 @@ val LightPaperColors = PaperColors(
     paperBottom = Color(0xFFF0E9DB),
     paperElevated = Color(0xFFFFFBF3),
     ink = Color(0xFF201D18),
-    inkSecondary = Color(0xFF6B6459),
-    inkTertiary = Color(0xFF6D665C),
+    inkSecondary = Color(0xFF625C52),
+    inkTertiary = Color(0xFF645E55),
     rule = Color(0xFFE2D9C9),
     wash = Color(0xFFEDE5D6),
     accent = Color(0xFF3E5C76),
@@ -49,8 +100,8 @@ val RicePaperColors = PaperColors(
     paperBottom = Color(0xFFEDE4D1),
     paperElevated = Color(0xFFFCF7EA),
     ink = Color(0xFF211D16),
-    inkSecondary = Color(0xFF6A6355),
-    inkTertiary = Color(0xFF6A6355),
+    inkSecondary = Color(0xFF625B4E),
+    inkTertiary = Color(0xFF625B4E),
     rule = Color(0xFFE1D6C0),
     wash = Color(0xFFEAE0CB),
     accent = Color(0xFF4C5F76),
@@ -68,8 +119,8 @@ val CoolPaperColors = PaperColors(
     paperBottom = Color(0xFFE9E9E3),
     paperElevated = Color(0xFFFAFAF5),
     ink = Color(0xFF1D1F21),
-    inkSecondary = Color(0xFF62676B),
-    inkTertiary = Color(0xFF63676A),
+    inkSecondary = Color(0xFF5A5F62),
+    inkTertiary = Color(0xFF5B5F62),
     rule = Color(0xFFDCDDD7),
     wash = Color(0xFFE5E6E0),
     accent = Color(0xFF3F5E6B),
@@ -87,8 +138,8 @@ val KraftPaperColors = PaperColors(
     paperBottom = Color(0xFFBE9C6C),
     paperElevated = Color(0xFFE2CBA4),
     ink = Color(0xFF30261B),
-    inkSecondary = Color(0xFF433627),
-    inkTertiary = Color(0xFF433627),
+    inkSecondary = Color(0xFF3E3224),
+    inkTertiary = Color(0xFF3E3224),
     rule = Color(0xFFB4966C),
     wash = Color(0xFFC4A476),
     accent = Color(0xFF4A5D54),
@@ -106,8 +157,8 @@ val ParchmentPaperColors = PaperColors(
     paperBottom = Color(0xFFE4D1A8),
     paperElevated = Color(0xFFFAF0D8),
     ink = Color(0xFF33291D),
-    inkSecondary = Color(0xFF685843),
-    inkTertiary = Color(0xFF665844),
+    inkSecondary = Color(0xFF60513E),
+    inkTertiary = Color(0xFF5E513F),
     rule = Color(0xFFD7C398),
     wash = Color(0xFFE7D5AE),
     accent = Color(0xFF5C644D),
@@ -125,8 +176,8 @@ val StickyYellowPaperColors = PaperColors(
     paperBottom = Color(0xFFEBD872),
     paperElevated = Color(0xFFFFF4AA),
     ink = Color(0xFF37321C),
-    inkSecondary = Color(0xFF645E36),
-    inkTertiary = Color(0xFF645E38),
+    inkSecondary = Color(0xFF5C5632),
+    inkTertiary = Color(0xFF5C5634),
     rule = Color(0xFFD8C866),
     wash = Color(0xFFEDE07B),
     accent = Color(0xFF58623E),
@@ -144,8 +195,8 @@ val StickyGreenPaperColors = PaperColors(
     paperBottom = Color(0xFFCDDBB4),
     paperElevated = Color(0xFFF0F6E2),
     ink = Color(0xFF273023),
-    inkSecondary = Color(0xFF54604B),
-    inkTertiary = Color(0xFF55604D),
+    inkSecondary = Color(0xFF4D5845),
+    inkTertiary = Color(0xFF4E5847),
     rule = Color(0xFFBDCDA6),
     wash = Color(0xFFD2DFBA),
     accent = Color(0xFF496758),
@@ -164,7 +215,7 @@ val DarkPaperColors = PaperColors(
     paperElevated = Color(0xFF24201B),
     ink = Color(0xFFE9E2D5),
     inkSecondary = Color(0xFFA79E90),
-    inkTertiary = Color(0xFF90887D),
+    inkTertiary = Color(0xFF9D9589),
     rule = Color(0xFF332F29),
     wash = Color(0xFF262219),
     accent = Color(0xFF8FA9C4),

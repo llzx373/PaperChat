@@ -31,6 +31,7 @@ val keystoreProperties = Properties().apply {
 }
 val hasReleaseSigning = keystoreFile.exists() &&
     keystoreProperties.getProperty("storeFile").orEmpty().isNotBlank()
+val useDebugReleaseSigning = project.hasProperty("useDebugReleaseSigning")
 
 android {
     namespace = "com.paperchat"
@@ -71,8 +72,9 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
             )
-            if (hasReleaseSigning) {
-                signingConfig = signingConfigs.getByName("release")
+            when {
+                useDebugReleaseSigning -> signingConfig = signingConfigs.getByName("debug")
+                hasReleaseSigning -> signingConfig = signingConfigs.getByName("release")
             }
             buildConfigField("String", "DEEPSEEK_API_KEY", "\"\"")
             buildConfigField("String", "BOCHA_API_KEY", "\"\"")

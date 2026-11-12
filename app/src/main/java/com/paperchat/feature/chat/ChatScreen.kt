@@ -63,7 +63,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
@@ -745,7 +744,7 @@ private fun ChatPage(
                         }
                     }
                     .edgeDissolve(
-                        top = topInset,
+                        top = topBarHeight,
                         intensity = if (scrolledFromTop) 1f else 0f,
                     ),
                 contentPadding = PaddingValues(
@@ -1003,19 +1002,13 @@ private fun ChatPage(
         PaperTopBar(
             modifier = Modifier
                 .align(Alignment.TopCenter)
-                .background(
-                    Brush.verticalGradient(
-                        0f to colors.paperTop,
-                        0.82f to colors.paperTop,
-                        1f to colors.paperTop.copy(alpha = 0f),
-                    ),
-                )
                 .onSizeChanged { topBarHeight = with(density) { it.height.toDp() } },
             start = {
                 PaperIcon(
                     icon = Icons.Rounded.Menu,
                     contentDescription = "纸页",
                     onClick = onOpenConversations,
+                    glass = true,
                 )
             },
             center = {
@@ -1064,11 +1057,13 @@ private fun ChatPage(
                         focusRequester.requestFocus()
                         keyboard?.show()
                     },
+                    glass = true,
                 )
                 PaperIcon(
                     icon = Icons.Rounded.Settings,
                     contentDescription = "设置",
                     onClick = onOpenSettings,
+                    glass = true,
                 )
             },
         )
@@ -1337,7 +1332,7 @@ private fun JumpToLatest(
         modifier = modifier
             .minimumInteractiveComponentSize()
             .clip(RoundedCornerShape(50))
-            .background(colors.paperElevated)
+            .background(colors.paperFloating)
             .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,

@@ -112,7 +112,7 @@ private fun ExpertCardRow(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
-            .background(colors.wash.copy(alpha = 0.55f))
+            .background(colors.washSubtle)
             .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,

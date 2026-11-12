@@ -326,8 +326,8 @@ private fun ConversationRow(
     val colors = PaperTheme.colors
     var menuOpen by remember { mutableStateOf(false) }
     val background = when {
-        selected -> colors.wash.copy(alpha = 0.85f)
-        conversation.pinned -> colors.wash.copy(alpha = 0.4f)
+        selected -> colors.washSelected
+        conversation.pinned -> colors.washSubtle
         else -> Color.Transparent
     }
 
