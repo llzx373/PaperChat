@@ -2,14 +2,19 @@ package com.paperchat.feature.chat
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextReplacement
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.google.common.truth.Truth.assertThat
 import com.paperchat.data.SearchMode
@@ -38,9 +43,10 @@ class PaperComposerTest {
             PaperChatTheme(motionScale = 0f) {
                 Box(Modifier.fillMaxWidth()) {
                     val focusRequester = remember { FocusRequester() }
+                    var input by remember { mutableStateOf(value) }
                     PaperComposer(
-                        value = value,
-                        onValueChange = {},
+                        value = input,
+                        onValueChange = { input = it },
                         isStreaming = isStreaming,
                         hasHistory = true,
                         supportsVision = true,
@@ -72,6 +78,59 @@ class PaperComposerTest {
                 }
             }
         }
+    }
+
+    private fun assertActionsBesideInput(text: String) {
+        val inputBounds = compose.onNodeWithText(text).getUnclippedBoundsInRoot()
+        val attachmentBounds = compose.onNodeWithContentDescription("添加附件")
+            .getUnclippedBoundsInRoot()
+        val searchBounds = compose.onNodeWithContentDescription("搜索设置，当前已关闭")
+            .getUnclippedBoundsInRoot()
+
+        assertThat(attachmentBounds.left).isAtLeast(inputBounds.right)
+        assertThat(searchBounds.left).isAtLeast(inputBounds.right)
+    }
+
+    private fun assertActionsAboveInput(text: String) {
+        val inputBounds = compose.onNodeWithText(text).getUnclippedBoundsInRoot()
+        val attachmentBounds = compose.onNodeWithContentDescription("添加附件")
+            .getUnclippedBoundsInRoot()
+        val searchBounds = compose.onNodeWithContentDescription("搜索设置，当前已关闭")
+            .getUnclippedBoundsInRoot()
+
+        assertThat(attachmentBounds.bottom).isAtMost(inputBounds.top)
+        assertThat(searchBounds.bottom).isAtMost(inputBounds.top)
+    }
+
+    @Test
+    fun singleLineKeepsActionsBesideInput() {
+        setComposer(value = "一行输入")
+
+        assertActionsBesideInput("一行输入")
+    }
+
+    @Test
+    fun multipleLinesMoveActionsAboveInput() {
+        setComposer(value = "第一行\n第二行")
+
+        assertActionsAboveInput("第一行\n第二行")
+    }
+
+    @Test
+    fun wrappedTextMovesActionsAboveInput() {
+        val text = "这是一段会自动换行的长文本".repeat(12)
+        setComposer(value = text)
+
+        assertActionsAboveInput(text)
+    }
+
+    @Test
+    fun returningToSingleLineRestoresSideActions() {
+        setComposer(value = "第一行\n第二行")
+
+        compose.onNodeWithText("第一行\n第二行").performTextReplacement("一行输入")
+
+        assertActionsBesideInput("一行输入")
     }
 
     @Test
@@ -117,7 +176,7 @@ class PaperComposerTest {
     fun searchIsHiddenWhenModelDoesNotSupportTools() {
         setComposer(supportsTools = false)
 
-        compose.onNodeWithContentDescription("搜索已关闭").assertDoesNotExist()
+        compose.onNodeWithContentDescription("搜索设置，当前已关闭").assertDoesNotExist()
     }
 
     @Test

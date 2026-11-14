@@ -14,6 +14,8 @@ import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
 
+internal const val CHAT_BACKGROUND_ENTRY = "appearance/chat-background"
+
 class BackupException(message: String, cause: Throwable? = null) : IOException(message, cause)
 
 internal object BackupCodec {
@@ -107,7 +109,7 @@ internal object BackupCodec {
                         MANIFEST_ENTRY -> manifestBytes = zip.readMetadata(counter)
                         DATA_ENTRY -> dataBytes = zip.readMetadata(counter)
                         else -> {
-                            if (!name.startsWith("attachments/")) {
+                            if (!name.startsWith("attachments/") && name != CHAT_BACKGROUND_ENTRY) {
                                 throw BackupException("备份包含未知条目：$name")
                             }
                             val digest = MessageDigest.getInstance("SHA-256")
@@ -271,6 +273,7 @@ internal object BackupCodec {
                 }
             }
         }
+        if (data.settings.chatBackground) referencedEntries += CHAT_BACKGROUND_ENTRY
         val manifestEntries = manifest.files.map { it.entry }
         if (manifestEntries.toSet().size != manifestEntries.size) {
             throw BackupException("附件清单包含重复路径")

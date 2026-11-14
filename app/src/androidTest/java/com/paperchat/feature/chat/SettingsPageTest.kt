@@ -8,6 +8,8 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.paperchat.data.StorageUsage
 import com.paperchat.data.settings.MotionScale
@@ -72,6 +74,52 @@ class SettingsPageTest {
         assertEquals(PaperTone.DOT_GRID, saved?.paperTone)
         assertEquals(MotionScale.REDUCED, saved?.motionScale)
         assertEquals(PageTransitionStyle.PAGE_COVER, saved?.pageTransitionStyle)
+    }
+
+    @Test
+    fun chatButtonOpacityAndBackgroundBlurCanBeAdjusted() {
+        var saved: ChatSettings? = null
+        compose.setContent {
+            PaperChatTheme {
+                SettingsPage(
+                    initial = ChatSettings(chatBackgroundUri = "file:///tmp/background.jpg"),
+                    activeProvider = null,
+                    activeModel = null,
+                    storageUsage = StorageUsage(),
+                    settingsNotice = null,
+                    defaultExpertName = null,
+                    onOpenProviders = {},
+                    onOpenExperts = {},
+                    onOpenSearchProviders = {},
+                    onDismiss = {},
+                    onSave = { saved = it },
+                    onRefreshStorage = {},
+                    onClearCache = {},
+                    onDeleteAllConversations = {},
+                    onClearNotice = {},
+                    backupState = com.paperchat.feature.backup.BackupUiState(),
+                    onBackup = {},
+                    onInspectBackup = {},
+                    onRestoreBackup = {},
+                    onDismissBackupPreview = {},
+                    onClearBackupNotice = {},
+                )
+            }
+        }
+
+        compose.onNodeWithContentDescription("对话按钮不透明度")
+            .performScrollTo()
+            .performSemanticsAction(SemanticsActions.SetProgress) { it(0.35f) }
+        compose.onNodeWithContentDescription("对话背景模糊度")
+            .performScrollTo()
+            .performSemanticsAction(SemanticsActions.SetProgress) { it(18f) }
+        compose.waitUntil(timeoutMillis = 2_000) {
+            saved?.chatButtonOpacity == 0.35f && saved?.chatBackgroundBlur == 18f
+        }
+
+        compose.onNodeWithText("移除背景").performScrollTo().performClick()
+        compose.waitUntil(timeoutMillis = 2_000) { saved?.chatBackgroundUri?.isEmpty() == true }
+        assertEquals(0f, saved?.chatBackgroundBlur)
     }
 
     @Test

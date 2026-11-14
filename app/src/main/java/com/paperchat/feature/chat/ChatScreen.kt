@@ -60,10 +60,13 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.BlurredEdgeTreatment
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -739,6 +742,12 @@ private fun ChatPage(
                 .fillMaxSize()
                 .hazeSource(hazeState),
         ) {
+            if (state.settings.chatBackgroundUri.isNotBlank()) {
+                ChatBackgroundImage(
+                    uri = state.settings.chatBackgroundUri,
+                    blur = state.settings.chatBackgroundBlur,
+                )
+            }
             LazyColumn(
                 state = listState,
                 modifier = Modifier
@@ -987,6 +996,7 @@ private fun ChatPage(
                             onStop = viewModel::stop,
                             focusRequester = focusRequester,
                             onFocusStateChanged = { composerFocused = it },
+                            buttonOpacity = state.settings.chatButtonOpacity,
                         )
                     }
                 }
@@ -1001,6 +1011,7 @@ private fun ChatPage(
                     },
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
+                        .graphicsLayer { alpha = state.settings.chatButtonOpacity }
                         .padding(end = 22.dp, bottom = 10.dp),
                 )
             }
@@ -1016,6 +1027,7 @@ private fun ChatPage(
                     contentDescription = "纸页",
                     onClick = onOpenConversations,
                     glass = true,
+                    opacity = state.settings.chatButtonOpacity,
                 )
             },
             center = {
@@ -1065,12 +1077,14 @@ private fun ChatPage(
                         keyboard?.show()
                     },
                     glass = true,
+                    opacity = state.settings.chatButtonOpacity,
                 )
                 PaperIcon(
                     icon = Icons.Rounded.Settings,
                     contentDescription = "设置",
                     onClick = onOpenSettings,
                     glass = true,
+                    opacity = state.settings.chatButtonOpacity,
                 )
             },
             hazeState = hazeState,
@@ -1139,6 +1153,32 @@ private fun ChatPage(
         AttachmentViewerDialog(
             attachment = attachment,
             onDismiss = { viewerAttachment = null },
+        )
+    }
+}
+
+@Composable
+private fun ChatBackgroundImage(uri: String, blur: Float) {
+    val colors = PaperTheme.colors
+    Box(Modifier.fillMaxSize()) {
+        coil3.compose.AsyncImage(
+            model = uri,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier
+                .fillMaxSize()
+                .then(
+                    if (blur > 0f) {
+                        Modifier.blur(blur.dp, BlurredEdgeTreatment.Rectangle)
+                    } else {
+                        Modifier
+                    },
+                ),
+        )
+        Box(
+            Modifier
+                .fillMaxSize()
+                .background(colors.paper.copy(alpha = if (colors.isDark) 0.32f else 0.18f)),
         )
     }
 }

@@ -234,6 +234,9 @@ class ChatViewModel(
         paperTone = settingsStore.paperTone,
         darkMode = settingsStore.darkMode,
         fontScale = settingsStore.fontScale,
+        chatButtonOpacity = settingsStore.chatButtonOpacity,
+        chatBackgroundUri = settingsStore.chatBackgroundUri,
+        chatBackgroundBlur = settingsStore.chatBackgroundBlur,
         motionScale = settingsStore.motionScale,
         pageTransitionStyle = settingsStore.pageTransitionStyle,
         contextBudgetEnabled = settingsStore.contextBudgetEnabled,
@@ -2203,6 +2206,8 @@ class ChatViewModel(
             paperTone = PaperTone.normalize(updated.paperTone),
             darkMode = DarkMode.normalize(updated.darkMode),
             fontScale = FontScale.normalize(updated.fontScale),
+            chatButtonOpacity = updated.chatButtonOpacity.coerceIn(0f, 1f),
+            chatBackgroundBlur = updated.chatBackgroundBlur.coerceIn(0f, 30f),
             motionScale = MotionScale.normalize(updated.motionScale),
         )
 
@@ -2226,6 +2231,9 @@ class ChatViewModel(
                     paperTone = normalized.paperTone,
                     darkMode = normalized.darkMode,
                     fontScale = normalized.fontScale,
+                    chatButtonOpacity = normalized.chatButtonOpacity,
+                    chatBackgroundUri = normalized.chatBackgroundUri,
+                    chatBackgroundBlur = normalized.chatBackgroundBlur,
                     motionScale = normalized.motionScale,
                     pageTransitionStyle = normalized.pageTransitionStyle,
                     contextBudgetEnabled = normalized.contextBudgetEnabled,

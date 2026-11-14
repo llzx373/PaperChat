@@ -102,6 +102,18 @@ class SettingsStore(
         get() = FontScale.normalize(prefs.getFloat(KEY_FONT_SCALE, FontScale.STANDARD))
         set(value) = prefs.edit().putFloat(KEY_FONT_SCALE, FontScale.normalize(value)).apply()
 
+    var chatButtonOpacity: Float
+        get() = prefs.getFloat(KEY_CHAT_BUTTON_OPACITY, 1f).coerceIn(0f, 1f)
+        set(value) = prefs.edit().putFloat(KEY_CHAT_BUTTON_OPACITY, value.coerceIn(0f, 1f)).apply()
+
+    var chatBackgroundUri: String
+        get() = prefs.getString(KEY_CHAT_BACKGROUND_URI, "") ?: ""
+        set(value) = prefs.edit().putString(KEY_CHAT_BACKGROUND_URI, value).apply()
+
+    var chatBackgroundBlur: Float
+        get() = prefs.getFloat(KEY_CHAT_BACKGROUND_BLUR, 0f).coerceIn(0f, 30f)
+        set(value) = prefs.edit().putFloat(KEY_CHAT_BACKGROUND_BLUR, value.coerceIn(0f, 30f)).apply()
+
     var motionScale: Float
         get() = MotionScale.normalize(prefs.getFloat(KEY_MOTION_SCALE, MotionScale.REDUCED))
         set(value) = prefs.edit().putFloat(KEY_MOTION_SCALE, MotionScale.normalize(value)).apply()
@@ -178,6 +190,9 @@ class SettingsStore(
         paperTone: String,
         darkMode: String,
         fontScale: Float,
+        chatButtonOpacity: Float,
+        chatBackgroundUri: String,
+        chatBackgroundBlur: Float,
         motionScale: Float,
         pageTransitionStyle: PageTransitionStyle,
         contextBudgetEnabled: Boolean,
@@ -189,6 +204,9 @@ class SettingsStore(
             .putString(KEY_PAPER_TONE, PaperTone.normalize(paperTone))
             .putString(KEY_DARK_MODE, DarkMode.normalize(darkMode))
             .putFloat(KEY_FONT_SCALE, FontScale.normalize(fontScale))
+            .putFloat(KEY_CHAT_BUTTON_OPACITY, chatButtonOpacity.coerceIn(0f, 1f))
+            .putString(KEY_CHAT_BACKGROUND_URI, chatBackgroundUri)
+            .putFloat(KEY_CHAT_BACKGROUND_BLUR, chatBackgroundBlur.coerceIn(0f, 30f))
             .putFloat(KEY_MOTION_SCALE, MotionScale.normalize(motionScale))
             .putString(KEY_PAGE_TRANSITION_STYLE, pageTransitionStyle.id)
             .putBoolean(KEY_CONTEXT_BUDGET, contextBudgetEnabled)
@@ -291,6 +309,9 @@ class SettingsStore(
         paperTone = paperTone,
         darkMode = darkMode,
         fontScale = fontScale,
+        chatButtonOpacity = chatButtonOpacity,
+        chatBackground = chatBackgroundUri.isNotBlank(),
+        chatBackgroundBlur = chatBackgroundBlur,
         motionScale = motionScale,
         pageTransitionStyle = pageTransitionStyle.id,
         contextBudgetEnabled = contextBudgetEnabled,
@@ -307,7 +328,11 @@ class SettingsStore(
         expertDefaultId = expertDefaultId,
     )
 
-    fun restoreBackup(settings: com.paperchat.data.backup.BackupSettings, replace: Boolean) {
+    fun restoreBackup(
+        settings: com.paperchat.data.backup.BackupSettings,
+        replace: Boolean,
+        restoredChatBackgroundUri: String? = null,
+    ) {
         deepSeekSearchBaseUrl = settings.deepSeekSearchBaseUrl
         bochaBaseUrl = settings.bochaBaseUrl
         searchTimeoutMs = settings.searchTimeoutMs
@@ -321,6 +346,9 @@ class SettingsStore(
         paperTone = settings.paperTone
         darkMode = settings.darkMode
         fontScale = settings.fontScale
+        chatButtonOpacity = settings.chatButtonOpacity
+        chatBackgroundUri = restoredChatBackgroundUri.orEmpty()
+        chatBackgroundBlur = settings.chatBackgroundBlur
         motionScale = settings.motionScale
         pageTransitionStyle = PageTransitionStyle.fromId(settings.pageTransitionStyle)
         contextBudgetEnabled = settings.contextBudgetEnabled
@@ -366,6 +394,9 @@ class SettingsStore(
         private const val KEY_PAPER_TONE = "paper_tone"
         private const val KEY_DARK_MODE = "dark_mode"
         private const val KEY_FONT_SCALE = "font_scale"
+        private const val KEY_CHAT_BUTTON_OPACITY = "chat_button_opacity"
+        private const val KEY_CHAT_BACKGROUND_URI = "chat_background_uri"
+        private const val KEY_CHAT_BACKGROUND_BLUR = "chat_background_blur"
         private const val KEY_MOTION_SCALE = "motion_scale"
         private const val KEY_PAGE_TRANSITION_STYLE = "page_transition_style"
         private const val KEY_CONTEXT_BUDGET = "context_budget_enabled"

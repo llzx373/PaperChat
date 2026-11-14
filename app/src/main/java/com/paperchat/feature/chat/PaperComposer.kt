@@ -37,6 +37,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -55,10 +56,14 @@ import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import com.paperchat.data.attachments.DraftAttachment
 import com.paperchat.network.search.SearchKind
@@ -97,92 +102,90 @@ fun PaperComposer(
     onStop: () -> Unit,
     focusRequester: FocusRequester,
     onFocusStateChanged: (Boolean) -> Unit,
+    buttonOpacity: Float = 1f,
     modifier: Modifier = Modifier,
 ) {
     val colors = PaperTheme.colors
     var focused by remember { mutableStateOf(false) }
+    var composerWidth by remember { mutableIntStateOf(0) }
+    var secondaryActionsWidth by remember { mutableIntStateOf(0) }
+    var primaryActionWidth by remember { mutableIntStateOf(0) }
     val lineHeight = with(LocalDensity.current) {
         MaterialTheme.typography.bodyLarge.lineHeight.toDp()
     }
     val textTopPadding = (24.dp - lineHeight / 2).coerceAtLeast(0.dp)
+    val textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.ink)
+    val textMeasurer = rememberTextMeasurer()
+    val compactInputWidth = (composerWidth - secondaryActionsWidth - primaryActionWidth)
+        .coerceAtLeast(0)
+    val stackSecondaryActions = remember(value, compactInputWidth, textStyle) {
+        value.isNotEmpty() && compactInputWidth > 0 && textMeasurer.measure(
+            text = AnnotatedString(value),
+            style = textStyle,
+            constraints = Constraints(maxWidth = compactInputWidth),
+        ).lineCount > 1
+    }
 
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(top = 2.dp, bottom = 18.dp),
-    ) {
-        DraftAttachmentStrip(
-            drafts = draftAttachments,
-            busy = attachmentsBusy,
-            onRemove = onRemoveAttachment,
-        )
-        if (!online) {
-            Text(
-                text = "当前无网络，可阅读历史消息",
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.inkTertiary,
-                modifier = Modifier.padding(bottom = 4.dp),
-            )
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.Top,
-        ) {
-            BasicTextField(
-                value = value,
-                onValueChange = onValueChange,
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(top = textTopPadding)
-                    .focusRequester(focusRequester)
-                    .onFocusChanged {
-                        focused = it.isFocused
-                        onFocusStateChanged(it.isFocused)
-                    }
-                    .onPreviewKeyEvent { event ->
-                        if (
-                            event.type == KeyEventType.KeyDown &&
-                            event.key == Key.Enter &&
-                            !event.isShiftPressed
-                        ) {
-                            if (value.isNotBlank() || draftAttachments.isNotEmpty()) onSend()
-                            true
-                        } else {
-                            false
-                        }
-                    },
-                textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.ink),
-                cursorBrush = SolidColor(colors.accent),
-                maxLines = Int.MAX_VALUE,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                keyboardActions = KeyboardActions(onSend = { onSend() }),
-                decorationBox = { innerTextField ->
-                    Box(Modifier.fillMaxWidth()) {
-                        if (value.isEmpty() && !focused) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            ) {
-                                InkTextCursor(
-                                    Modifier.size(width = 2.dp, height = 18.dp),
-                                )
-                                Text(
-                                    text = when {
-                                        editing -> "修改后重新发送…"
-                                        hasHistory -> "继续写…"
-                                        else -> "写下你的问题…"
-                                    },
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    color = colors.inkTertiary,
-                                )
-                            }
-                        }
-                        innerTextField()
+    val textInput: @Composable (Modifier) -> Unit = { inputModifier ->
+        BasicTextField(
+            value = value,
+            onValueChange = onValueChange,
+            modifier = inputModifier
+                .padding(top = textTopPadding)
+                .focusRequester(focusRequester)
+                .onFocusChanged {
+                    focused = it.isFocused
+                    onFocusStateChanged(it.isFocused)
+                }
+                .onPreviewKeyEvent { event ->
+                    if (
+                        event.type == KeyEventType.KeyDown &&
+                        event.key == Key.Enter &&
+                        !event.isShiftPressed
+                    ) {
+                        if (value.isNotBlank() || draftAttachments.isNotEmpty()) onSend()
+                        true
+                    } else {
+                        false
                     }
                 },
-            )
+            textStyle = textStyle,
+            cursorBrush = SolidColor(colors.accent),
+            maxLines = Int.MAX_VALUE,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+            keyboardActions = KeyboardActions(onSend = { onSend() }),
+            decorationBox = { innerTextField ->
+                Box(Modifier.fillMaxWidth()) {
+                    if (value.isEmpty() && !focused) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            InkTextCursor(
+                                Modifier.size(width = 2.dp, height = 18.dp),
+                            )
+                            Text(
+                                text = when {
+                                    editing -> "修改后重新发送…"
+                                    hasHistory -> "继续写…"
+                                    else -> "写下你的问题…"
+                                },
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = colors.inkTertiary,
+                            )
+                        }
+                    }
+                    innerTextField()
+                }
+            },
+        )
+    }
 
+    val secondaryActions: @Composable (Modifier) -> Unit = { actionsModifier ->
+        Row(
+            modifier = actionsModifier.onSizeChanged { secondaryActionsWidth = it.width },
+            verticalAlignment = Alignment.Top,
+        ) {
             if (!editing) {
                 if (allowsAttachments) {
                     Spacer(Modifier.width(6.dp))
@@ -192,6 +195,7 @@ fun PaperComposer(
                         onPickImages = onPickImages,
                         onTakePhoto = onTakePhoto,
                         onPickDocuments = onPickDocuments,
+                        modifier = Modifier.graphicsLayer { alpha = buttonOpacity.coerceIn(0f, 1f) },
                     )
                 }
                 if (supportsTools && allowsSearch) {
@@ -207,16 +211,25 @@ fun PaperComposer(
                         onToggleSearch = onToggleSearch,
                         onSelectProvider = onSelectProvider,
                         onSelectCount = onSelectCount,
+                        modifier = Modifier.graphicsLayer { alpha = buttonOpacity.coerceIn(0f, 1f) },
                     )
                 }
             }
+        }
+    }
 
+    val primaryAction: @Composable () -> Unit = {
+        Row(
+            modifier = Modifier.onSizeChanged { primaryActionWidth = it.width },
+            verticalAlignment = Alignment.Top,
+        ) {
             if (isStreaming) {
                 Spacer(Modifier.width(10.dp))
                 InkActionButton(
                     isStreaming = true,
                     enabled = true,
                     onClick = onStop,
+                    modifier = Modifier.graphicsLayer { alpha = buttonOpacity.coerceIn(0f, 1f) },
                 )
             } else if ((value.isNotBlank() || draftAttachments.isNotEmpty()) && !attachmentsBusy) {
                 Spacer(Modifier.width(10.dp))
@@ -224,8 +237,44 @@ fun PaperComposer(
                     isStreaming = false,
                     enabled = online,
                     onClick = onSend,
+                    modifier = Modifier.graphicsLayer { alpha = buttonOpacity.coerceIn(0f, 1f) },
                 )
             }
+        }
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .onSizeChanged { composerWidth = it.width }
+            .padding(top = 2.dp, bottom = 18.dp),
+    ) {
+        DraftAttachmentStrip(
+            drafts = draftAttachments,
+            busy = attachmentsBusy,
+            onRemove = onRemoveAttachment,
+        )
+        if (!online) {
+            Text(
+                text = "当前无网络，可阅读历史消息",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.inkTertiary,
+                modifier = Modifier.padding(bottom = 4.dp),
+            )
+        }
+        if (stackSecondaryActions) {
+            secondaryActions(Modifier.align(Alignment.End))
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.Top,
+        ) {
+            textInput(Modifier.weight(1f))
+            if (!stackSecondaryActions) {
+                secondaryActions(Modifier)
+            }
+            primaryAction()
         }
     }
 }
@@ -237,11 +286,12 @@ private fun AttachButton(
     onPickImages: () -> Unit,
     onTakePhoto: () -> Unit,
     onPickDocuments: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val colors = PaperTheme.colors
     var open by remember { mutableStateOf(false) }
 
-    Box {
+    Box(modifier = modifier) {
         Box(
             modifier = Modifier
                 .minimumInteractiveComponentSize()

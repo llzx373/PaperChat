@@ -1,6 +1,7 @@
 package com.paperchat.data.backup
 
 import android.content.Context
+import android.net.Uri
 import androidx.room.Room
 import androidx.room.withTransaction
 import androidx.test.core.app.ApplicationProvider
@@ -200,6 +201,30 @@ class BackupServiceTest {
         assertThat(dataJson).doesNotContain("provider-secret")
         assertThat(dataJson).doesNotContain("ApiKey")
         assertThat(dataJson).doesNotContain("localPath")
+    }
+
+    @Test
+    fun chatBackgroundAndButtonOpacitySurviveBackupRestore() = runBlocking {
+        val source = File(context.cacheDir, "background-source.jpg")
+        val bytes = byteArrayOf(1, 3, 5, 7, 9)
+        source.writeBytes(bytes)
+        settingsStore.chatBackgroundUri = Uri.fromFile(source).toString()
+        settingsStore.chatBackgroundBlur = 18f
+        settingsStore.chatButtonOpacity = 0.35f
+        val archive = export()
+
+        settingsStore.chatBackgroundUri = ""
+        settingsStore.chatBackgroundBlur = 0f
+        settingsStore.chatButtonOpacity = 1f
+        service.restore(archive.inputStream(), BackupRestoreMode.REPLACE)
+
+        assertThat(settingsStore.chatButtonOpacity).isEqualTo(0.35f)
+        assertThat(settingsStore.chatBackgroundBlur).isEqualTo(18f)
+        val restoredUri = Uri.parse(settingsStore.chatBackgroundUri)
+        assertThat(context.contentResolver.openInputStream(restoredUri).use { it?.readBytes() })
+            .isEqualTo(bytes)
+        source.delete()
+        Unit
     }
 
     @Test

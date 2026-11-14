@@ -1,5 +1,6 @@
 package com.paperchat.feature.chat
 
+import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -32,6 +33,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.foundation.selection.selectable
@@ -44,9 +46,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.paperchat.BuildConfig
@@ -108,6 +113,7 @@ fun SettingsPage(
     onClearBackupNotice: () -> Unit,
 ) {
     val colors = PaperTheme.colors
+    val context = LocalContext.current
 
     val simplifiedInitial = initial.copy(
         motionScale = MotionScale.REDUCED,
@@ -123,6 +129,19 @@ fun SettingsPage(
     val restoreLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument(),
     ) { uri -> uri?.let(onInspectBackup) }
+    val backgroundLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                )
+            }
+            draft = draft.copy(chatBackgroundUri = uri.toString())
+        }
+    }
 
     LaunchedEffect(Unit) { onRefreshStorage() }
     LaunchedEffect(draft) {
@@ -336,6 +355,115 @@ fun SettingsPage(
                         }
                     }
                 }
+            }
+
+            Spacer(Modifier.height(24.dp))
+            PaperFieldLabel("对话按钮")
+            Spacer(Modifier.height(7.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "不透明度",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.ink,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    text = "${(draft.chatButtonOpacity * 100).toInt()}%",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.inkSecondary,
+                )
+            }
+            Slider(
+                value = draft.chatButtonOpacity,
+                onValueChange = { draft = draft.copy(chatButtonOpacity = it) },
+                valueRange = 0f..1f,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .semantics { contentDescription = "对话按钮不透明度" },
+            )
+            Text(
+                text = "作用于对话页顶栏、输入区与回到最新按钮",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.inkTertiary,
+            )
+
+            Spacer(Modifier.height(24.dp))
+            PaperFieldLabel("对话背景图片")
+            Spacer(Modifier.height(7.dp))
+            Text(
+                text = "仅替换对话页背景，其他页面仍使用纸张背景",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.inkTertiary,
+            )
+            Spacer(Modifier.height(12.dp))
+            if (draft.chatBackgroundUri.isBlank()) {
+                PaperChoiceChip(
+                    label = "选择图片",
+                    selected = false,
+                    onClick = { backgroundLauncher.launch(arrayOf("image/*")) },
+                )
+            } else {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    coil3.compose.AsyncImage(
+                        model = draft.chatBackgroundUri,
+                        contentDescription = "已选对话背景",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .size(width = 96.dp, height = 72.dp)
+                            .clip(RoundedCornerShape(10.dp)),
+                    )
+                    Spacer(Modifier.width(14.dp))
+                    Column {
+                        PaperTextButton(
+                            text = "更换图片",
+                            onClick = { backgroundLauncher.launch(arrayOf("image/*")) },
+                            color = colors.accent,
+                        )
+                        PaperTextButton(
+                            text = "移除背景",
+                            onClick = {
+                                draft = draft.copy(
+                                    chatBackgroundUri = "",
+                                    chatBackgroundBlur = 0f,
+                                )
+                            },
+                            color = colors.inkTertiary,
+                        )
+                    }
+                }
+                Spacer(Modifier.height(16.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "背景模糊度",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.ink,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        text = "${draft.chatBackgroundBlur.toInt()}",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.inkSecondary,
+                    )
+                }
+                Slider(
+                    value = draft.chatBackgroundBlur,
+                    onValueChange = { draft = draft.copy(chatBackgroundBlur = it) },
+                    valueRange = 0f..30f,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .semantics { contentDescription = "对话背景模糊度" },
+                )
+                Text(
+                    text = "0 为清晰，30 为最强模糊",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.inkTertiary,
+                )
             }
 
             Spacer(Modifier.height(22.dp))

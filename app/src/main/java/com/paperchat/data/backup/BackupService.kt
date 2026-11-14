@@ -1,6 +1,7 @@
 package com.paperchat.data.backup
 
 import android.content.Context
+import android.net.Uri
 import androidx.room.withTransaction
 import com.paperchat.data.AttachmentEntity
 import com.paperchat.data.CitationEntity
@@ -83,14 +84,20 @@ class BackupService(
             usageRecords = entities.usageRecords,
             settings = settingsStore.exportBackup(),
         )
-        BackupCodec.write(
-            output = output,
-            data = data,
-            files = files,
-            appVersion = appVersion,
-            databaseVersion = 11,
-            exportedAt = System.currentTimeMillis(),
-        )
+        val backgroundFile = if (data.settings.chatBackground) exportChatBackground() else null
+        if (backgroundFile != null) files[CHAT_BACKGROUND_ENTRY] = backgroundFile
+        try {
+            BackupCodec.write(
+                output = output,
+                data = data,
+                files = files,
+                appVersion = appVersion,
+                databaseVersion = 11,
+                exportedAt = System.currentTimeMillis(),
+            )
+        } finally {
+            backgroundFile?.delete()
+        }
     }
 
     suspend fun inspect(input: InputStream): BackupPreview = withContext(Dispatchers.IO) {
@@ -133,7 +140,12 @@ class BackupService(
                         secretStore.clearAll()
                         attachmentStore.cleanupOrphans(restorePlan.allAttachmentPaths)
                     }
-                    settingsStore.restoreBackup(restorePlan.settings, mode == BackupRestoreMode.REPLACE)
+                    settingsStore.restoreBackup(
+                        settings = restorePlan.settings,
+                        replace = mode == BackupRestoreMode.REPLACE,
+                        restoredChatBackgroundUri = restorePlan.chatBackgroundUri,
+                    )
+                    cleanupChatBackgrounds(restorePlan.chatBackgroundUri)
                 } catch (error: Exception) {
                     throw BackupException("数据已恢复，但设置或旧文件清理失败，请重启应用后检查", error)
                 }
@@ -311,6 +323,22 @@ class BackupService(
         val defaultExpertId = data.settings.expertDefaultId
             .let { expertIds[it] }
             .orEmpty()
+        val chatBackgroundFile = if (data.settings.chatBackground) {
+            val directory = File(appContext.filesDir, "appearance").apply { mkdirs() }
+            val target = File(directory, "chat-background-${UUID.randomUUID()}")
+            try {
+                newFiles += target
+                File(staging, CHAT_BACKGROUND_ENTRY).inputStream().buffered().use { source ->
+                    target.outputStream().buffered().use { source.copyTo(it) }
+                }
+                target
+            } catch (error: Exception) {
+                newFiles.forEach { it.delete() }
+                throw BackupException("恢复对话背景图片失败", error)
+            }
+        } else {
+            null
+        }
         return RestorePlan(
             providers = providers,
             models = models,
@@ -322,6 +350,7 @@ class BackupService(
             attachments = attachments,
             usageRecords = usageRecords,
             settings = data.settings.copy(expertDefaultId = defaultExpertId),
+            chatBackgroundUri = chatBackgroundFile?.let { Uri.fromFile(it).toString() },
             newFiles = newFiles,
             result = BackupRestoreResult(
                 conversationCount = conversations.size,
@@ -353,6 +382,30 @@ class BackupService(
             } else {
                 database.providerDao().clearDefaultModels(provider.id)
             }
+        }
+    }
+
+    private fun exportChatBackground(): File {
+        val target = File.createTempFile("chat-background-", ".image", appContext.cacheDir)
+        try {
+            val source = appContext.contentResolver.openInputStream(
+                Uri.parse(settingsStore.chatBackgroundUri),
+            ) ?: throw BackupException("无法读取对话背景图片")
+            source.use { input ->
+                target.outputStream().buffered().use { input.copyTo(it) }
+            }
+            return target
+        } catch (error: Exception) {
+            target.delete()
+            if (error is BackupException) throw error
+            throw BackupException("备份对话背景图片失败", error)
+        }
+    }
+
+    private fun cleanupChatBackgrounds(currentUri: String?) {
+        val currentPath = currentUri?.let { runCatching { Uri.parse(it).path }.getOrNull() }
+        File(appContext.filesDir, "appearance").listFiles()?.forEach { file ->
+            if (file.absolutePath != currentPath) file.delete()
         }
     }
 
@@ -392,6 +445,7 @@ class BackupService(
         val attachments: List<AttachmentEntity>,
         val usageRecords: List<com.paperchat.data.usage.UsageRecordEntity>,
         val settings: BackupSettings,
+        val chatBackgroundUri: String?,
         private val newFiles: List<File>,
         val result: BackupRestoreResult,
     ) {

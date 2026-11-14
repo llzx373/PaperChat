@@ -33,4 +33,43 @@ class SettingsStoreTest {
             }
         }
     }
+
+    @Test
+    fun chatAppearancePersistsAndClampsValues() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val prefs = context.getSharedPreferences("paperchat_settings", Context.MODE_PRIVATE)
+        val keys = listOf("chat_button_opacity", "chat_background_uri", "chat_background_blur")
+        val previous = keys.associateWith { prefs.all[it] }
+
+        try {
+            val store = SettingsStore(context)
+            assertEquals(1f, store.chatButtonOpacity, 0f)
+            assertEquals("", store.chatBackgroundUri)
+            assertEquals(0f, store.chatBackgroundBlur, 0f)
+
+            store.chatButtonOpacity = 0.35f
+            store.chatBackgroundUri = "content://test/background"
+            store.chatBackgroundBlur = 18f
+
+            val restored = SettingsStore(context)
+            assertEquals(0.35f, restored.chatButtonOpacity, 0f)
+            assertEquals("content://test/background", restored.chatBackgroundUri)
+            assertEquals(18f, restored.chatBackgroundBlur, 0f)
+
+            restored.chatButtonOpacity = 2f
+            restored.chatBackgroundBlur = -1f
+            assertEquals(1f, restored.chatButtonOpacity, 0f)
+            assertEquals(0f, restored.chatBackgroundBlur, 0f)
+        } finally {
+            prefs.edit().apply {
+                previous.forEach { (key, value) ->
+                    when (value) {
+                        null -> remove(key)
+                        is Float -> putFloat(key, value)
+                        is String -> putString(key, value)
+                    }
+                }
+            }.commit()
+        }
+    }
 }
