@@ -110,6 +110,89 @@ class ChatDaoTest {
     }
 
     @Test
+    fun searchMatchesAnsweredClarificationAnswersAndFindsBranch() {
+        runBlocking {
+            dao.insertConversation(conversation("c1").copy(title = "训练计划"))
+            dao.insertConversation(conversation("c2").copy(title = "随手记"))
+            dao.insertMessage(message("m1", "c1").copy(content = "帮我做个计划"))
+            database.clarificationDao().upsert(
+                clarification(
+                    id = "answered",
+                    conversationId = "c1",
+                    messageId = "m1",
+                    answersText = "膝盖状态？ —— 医生建议避免深蹲\n目标？ —— 增肌",
+                    status = "ANSWERED",
+                    createdAt = 5,
+                ),
+            )
+            database.clarificationDao().upsert(
+                clarification(
+                    id = "skipped",
+                    conversationId = "c2",
+                    messageId = null,
+                    answersText = "膝盖状态？ —— 医生建议避免深蹲",
+                    status = "SKIPPED",
+                    createdAt = 6,
+                ),
+            )
+
+            assertThat(dao.searchConversations("膝盖").first().map { it.id })
+                .containsExactly("c1")
+            assertThat(dao.findBranchTargets("膝盖"))
+                .containsExactly(ConversationBranchTarget("c1", "m1"))
+            assertThat(dao.findBranchTargets("增肌").single().conversationId).isEqualTo("c1")
+        }
+    }
+
+    @Test
+    fun clarificationSearchIgnoresDismissedNullTextAndWildcardLiterals() {
+        runBlocking {
+            dao.insertConversation(conversation("c1"))
+            dao.insertConversation(conversation("c2"))
+            dao.insertMessage(message("m1", "c1"))
+            dao.insertMessage(message("m2", "c2"))
+            database.clarificationDao().upsert(
+                clarification(
+                    id = "percent",
+                    conversationId = "c1",
+                    messageId = "m1",
+                    answersText = "完成度？ —— 100% 完成",
+                    status = "ANSWERED",
+                    createdAt = 5,
+                ),
+            )
+            database.clarificationDao().upsert(
+                clarification(
+                    id = "dismissed",
+                    conversationId = "c2",
+                    messageId = "m2",
+                    answersText = "完成度？ —— 100% 完成",
+                    status = "DISMISSED",
+                    createdAt = 6,
+                ),
+            )
+            database.clarificationDao().upsert(
+                clarification(
+                    id = "null-text",
+                    conversationId = "c2",
+                    messageId = "m2",
+                    answersText = null,
+                    status = "ANSWERED",
+                    createdAt = 7,
+                ),
+            )
+
+            assertThat(dao.searchConversations("\\%").first().map { it.id })
+                .containsExactly("c1")
+            assertThat(dao.findBranchTargets("\\%").map { it.conversationId })
+                .containsExactly("c1")
+            assertThat(dao.searchConversations("100%").first().map { it.id })
+                .containsExactly("c1")
+            assertThat(dao.findBranchTargets("完成度")).hasSize(1)
+        }
+    }
+
+    @Test
     fun attachmentsKeepInsertionOrderAndAreObservable() {
         runBlocking {
             dao.insertConversation(conversation("c1"))
@@ -173,6 +256,25 @@ class ChatDaoTest {
         role = MessageRole.USER,
         content = "内容",
         createdAt = 3,
+    )
+
+    private fun clarification(
+        id: String,
+        conversationId: String,
+        messageId: String?,
+        answersText: String?,
+        status: String,
+        createdAt: Long,
+    ) = ClarificationEntity(
+        id = id,
+        conversationId = conversationId,
+        messageId = messageId,
+        sourceText = "问题",
+        questionsJson = "[]",
+        answersText = answersText,
+        status = status,
+        createdAt = createdAt,
+        updatedAt = createdAt,
     )
 
     private fun citation(id: String, messageId: String) = CitationEntity(

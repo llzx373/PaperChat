@@ -4,7 +4,7 @@
 | --- | --- |
 | 文档版本 | v1.3（实施中） |
 | 日期 | 2026-11-16 |
-| 状态 | 实施中：3/4 提交完成，详见第 20 节 |
+| 状态 | 实施完成：4/4 提交完成；真机验收待执行，详见第 20 节 |
 | 功能代号 | `CLARIFY` |
 | 影响数据库 | Room v11 → v12 |
 | 影响备份格式 | `FORMAT_VERSION` 1 → 2 |
@@ -828,4 +828,10 @@ B1 / B5 / B6 / B8 / B13 已并入第一版；B2 / B3 / B9 / B16 / B17 留作第�
 | `feat: 增加澄清判定与问题协议` | `[x]` | `ExpertRule.CLARIFY`、内置种子、Room v12 与迁移回填、备份恢复补齐、`ClarificationEntity/Dao`、`ClarifyProtocol`、判定提示词与设置项、`performClarifyAnalyze()` |
 | `feat: 增加澄清卡片与作答流程` | `[x]` | 卡片、状态机、`performSend` 抽取、回显提示、无障碍 |
 | `feat: 澄清记录持久化与统计备份` | `[x]` | 记录回看、`answersText`、统计、备份 v2、Markdown 导出 |
-| `feat: 全文搜索覆盖澄清答案` | `[ ]` | 会话搜索与分支定位 |
+| `feat: 全文搜索覆盖澄清答案` | `[x]` | 会话搜索与分支定位 |
+
+验证记录：
+
+- 单元测试覆盖 `ClarifyProtocol`、`ExpertRule.withClarifyDefaults`、Markdown 导出与备份 v1/v2 编解码。
+- 模拟器仪器测试通过：`ClarificationCardTest`、`ChatViewModelTest`、`SettingsPageTest`、`ExpertDetailPageTest`、`DatabaseMigrationTest`、`BackupServiceTest`、`UsageRepositoryTest`、`UsageStatsPageTest`、`ChatDaoTest`。
+- 未执行：真机 `connectedDebugAndroidTest` 全量与 §15.6 三条典型输入的实机验收（当前环境只有模拟器）。

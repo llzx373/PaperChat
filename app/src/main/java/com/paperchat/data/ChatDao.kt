@@ -18,6 +18,11 @@ interface ChatDao {
             "WHERE c.title LIKE '%' || :query || '%' ESCAPE '\\' " +
             "OR IFNULL(c.preview, '') LIKE '%' || :query || '%' ESCAPE '\\' " +
             "OR m.content LIKE '%' || :query || '%' ESCAPE '\\' " +
+            "OR EXISTS (" +
+            "SELECT 1 FROM clarifications cl " +
+            "WHERE cl.conversationId = c.id AND cl.status = 'ANSWERED' " +
+            "AND cl.answersText LIKE '%' || :query || '%' ESCAPE '\\'" +
+            ") " +
             "ORDER BY c.pinned DESC, c.updatedAt DESC",
     )
     fun searchConversations(query: String): Flow<List<ConversationEntity>>
@@ -85,9 +90,15 @@ interface ChatDao {
     suspend fun getActiveMessages(conversationId: String): List<MessageEntity>
 
     @Query(
-        "SELECT conversationId, id AS messageId FROM messages " +
-            "WHERE content LIKE '%' || :query || '%' ESCAPE '\\' " +
-            "ORDER BY conversationId ASC, createdAt ASC, rowid ASC",
+        "SELECT conversationId, messageId FROM (" +
+            "SELECT conversationId, id AS messageId, createdAt, rowid AS sortRowid " +
+            "FROM messages WHERE content LIKE '%' || :query || '%' ESCAPE '\\' " +
+            "UNION ALL " +
+            "SELECT cl.conversationId, cl.messageId, cl.createdAt, cl.rowid AS sortRowid " +
+            "FROM clarifications cl WHERE cl.messageId IS NOT NULL " +
+            "AND cl.status = 'ANSWERED' " +
+            "AND cl.answersText LIKE '%' || :query || '%' ESCAPE '\\'" +
+            ") ORDER BY conversationId ASC, createdAt ASC, sortRowid ASC",
     )
     suspend fun findBranchTargets(query: String): List<ConversationBranchTarget>
 
