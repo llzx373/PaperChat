@@ -25,7 +25,8 @@ import com.paperchat.ui.theme.PaperTheme
 
 @Composable
 fun ContextCompactBar(
-    busy: Boolean,
+    compacting: Boolean,
+    enabled: Boolean,
     compactedMessages: Int,
     notice: String?,
     onCompact: () -> Unit,
@@ -35,12 +36,12 @@ fun ContextCompactBar(
     Column(Modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                text = if (busy) "正在整理上下文…" else "压缩上下文",
+                text = if (compacting) "正在整理上下文…" else "压缩上下文",
                 style = MaterialTheme.typography.labelMedium,
                 color = colors.accent,
                 modifier = Modifier
                     .clickable(
-                        enabled = !busy,
+                        enabled = enabled,
                         role = Role.Button,
                         onClick = onCompact,
                     )
@@ -79,7 +80,8 @@ fun ContextCompactBar(
 @Composable
 fun ContextCapsuleView(
     capsule: ContextCapsuleEntity,
-    busy: Boolean,
+    recompacting: Boolean,
+    enabled: Boolean,
     onRecompact: () -> Unit,
     onDelete: () -> Unit,
 ) {
@@ -113,12 +115,12 @@ fun ContextCapsuleView(
                     .padding(vertical = 5.dp),
             )
             Text(
-                text = if (busy) "正在重压缩…" else "重新压缩",
+                text = if (recompacting) "正在重压缩…" else "重新压缩",
                 style = MaterialTheme.typography.labelMedium,
                 color = colors.accent,
                 modifier = Modifier
                     .clickable(
-                        enabled = !busy,
+                        enabled = enabled,
                         role = Role.Button,
                         onClick = onRecompact,
                     )
@@ -130,7 +132,7 @@ fun ContextCapsuleView(
                 color = colors.danger,
                 modifier = Modifier
                     .clickable(
-                        enabled = !busy,
+                        enabled = enabled,
                         role = Role.Button,
                         onClick = { confirmDelete = true },
                     )

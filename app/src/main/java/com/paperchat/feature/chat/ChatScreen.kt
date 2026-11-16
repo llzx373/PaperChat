@@ -812,7 +812,8 @@ private fun ChatPage(
                 if (hasCompactControls) {
                     item(key = "context-compact") {
                         ContextCompactBar(
-                            busy = state.isCompacting || state.isStreaming,
+                            compacting = state.isCompacting,
+                            enabled = !state.isCompacting && !state.isStreaming,
                             compactedMessages = state.compactedMessages,
                             notice = state.compactNotice,
                             onCompact = viewModel::compactNow,
@@ -867,7 +868,8 @@ private fun ChatPage(
                     activeCapsules[message.id]?.let { capsule ->
                         ContextCapsuleView(
                             capsule = capsule,
-                            busy = state.isCompacting || state.isStreaming,
+                            recompacting = state.isCompacting,
+                            enabled = !state.isCompacting && !state.isStreaming,
                             onRecompact = { viewModel.recompactCapsule(capsule.id) },
                             onDelete = { viewModel.deleteContextCapsule(capsule.id) },
                         )

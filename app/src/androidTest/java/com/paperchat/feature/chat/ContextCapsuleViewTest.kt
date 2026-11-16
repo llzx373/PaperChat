@@ -22,7 +22,8 @@ class ContextCapsuleViewTest {
         compose.setContent {
             PaperChatTheme(motionScale = 0f) {
                 ContextCompactBar(
-                    busy = false,
+                    compacting = false,
+                    enabled = true,
                     compactedMessages = 4,
                     notice = null,
                     onCompact = { clicked = true },
@@ -52,7 +53,8 @@ class ContextCapsuleViewTest {
                         sourceMessageCount = 4,
                         createdAt = 1,
                     ),
-                    busy = false,
+                    recompacting = false,
+                    enabled = true,
                     onRecompact = { recompact = true },
                     onDelete = { deleted = true },
                 )
