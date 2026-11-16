@@ -34,7 +34,6 @@ class PaperColorContrastTest {
                 palette.washContent,
                 palette.washSelected,
                 palette.washHighlight,
-                palette.paperFloating,
             )
             listOf(palette.paperTop, palette.paper, palette.paperBottom).forEach { paper ->
                 val graphRule = palette.graphRule.compositeOverOpaque(paper)

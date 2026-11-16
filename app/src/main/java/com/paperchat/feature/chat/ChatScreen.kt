@@ -1382,7 +1382,7 @@ private fun JumpToLatest(
         modifier = modifier
             .minimumInteractiveComponentSize()
             .clip(RoundedCornerShape(50))
-            .background(colors.paperFloating)
+            .background(colors.paperElevated)
             .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,

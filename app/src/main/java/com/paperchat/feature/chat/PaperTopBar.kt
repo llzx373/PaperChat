@@ -32,7 +32,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
@@ -91,29 +90,35 @@ fun PaperTopBar(
 internal fun Modifier.paperGlass(shape: Shape, opacity: Float = 1f): Modifier {
     val colors = PaperTheme.colors
     val hazeState = LocalPaperHazeState.current
-    val blurModifier = if (hazeState == null) {
+    val surfaceAlpha = opacity.coerceIn(0f, 1f)
+    val blurModifier = if (hazeState == null || surfaceAlpha <= 0f || surfaceAlpha >= 1f) {
         Modifier
     } else {
         Modifier.hazeEffect(state = hazeState) {
             blurRadius = PAPER_GLASS_BLUR_RADIUS
             noiseFactor = 0f
             tints = emptyList()
-            alpha = opacity.coerceIn(0f, 1f)
+            alpha = surfaceAlpha
         }
     }
     return this
         .clip(shape)
         .then(blurModifier)
-        .background(colors.glassFill, shape)
+        .background(colors.glassFill.copy(alpha = surfaceAlpha), shape)
         .background(
             Brush.verticalGradient(
-                listOf(colors.glassHighlight, Color.Transparent),
+                listOf(
+                    colors.glassHighlight.copy(
+                        alpha = colors.glassHighlight.alpha * surfaceAlpha,
+                    ),
+                    Color.Transparent,
+                ),
             ),
             shape,
         )
         .border(
             width = 1.dp,
-            color = colors.glassBorder,
+            color = colors.glassBorder.copy(alpha = colors.glassBorder.alpha * surfaceAlpha),
             shape = shape,
         )
 }
@@ -129,11 +134,11 @@ fun PaperIcon(
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
+    val surfaceAlpha = opacity.coerceIn(0f, 1f)
 
     Box(
         modifier = Modifier
             .size(48.dp)
-            .graphicsLayer { alpha = opacity.coerceIn(0f, 1f) }
             .clickable(
                 interactionSource = interaction,
                 indication = null,
@@ -145,13 +150,13 @@ fun PaperIcon(
         Box(
             modifier = Modifier
                 .size(if (glass) 36.dp else 48.dp)
-                .then(if (glass) Modifier.paperGlass(CircleShape, opacity) else Modifier),
+                .then(if (glass) Modifier.paperGlass(CircleShape, surfaceAlpha) else Modifier),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = contentDescription,
-                tint = tint.copy(alpha = if (pressed) 0.45f else 1f),
+                tint = tint.copy(alpha = (if (pressed) 0.45f else 1f) * surfaceAlpha),
                 modifier = Modifier.size(19.dp),
             )
         }

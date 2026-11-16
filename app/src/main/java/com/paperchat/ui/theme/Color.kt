@@ -38,18 +38,13 @@ data class PaperColors(
     val washHighlight: Color
         get() = wash.copy(alpha = PaperLayerAlpha.HIGHLIGHT)
 
-    val paperFloating: Color
-        get() = paperElevated.copy(alpha = PaperLayerAlpha.FLOATING)
-
     val glassHighlight: Color
         get() = Color.White.copy(
             alpha = if (isDark) PaperLayerAlpha.GLASS_HIGHLIGHT_DARK else PaperLayerAlpha.GLASS_HIGHLIGHT_LIGHT,
         )
 
     val glassFill: Color
-        get() = paperElevated.copy(
-            alpha = if (isDark) PaperLayerAlpha.GLASS_FILL_DARK else PaperLayerAlpha.GLASS_FILL_LIGHT,
-        )
+        get() = paperElevated
 
     val glassBorder: Color
         get() = rule.copy(
@@ -62,13 +57,10 @@ object PaperLayerAlpha {
     const val CONTENT = 0.46f
     const val SELECTED = 0.60f
     const val HIGHLIGHT = 0.72f
-    const val FLOATING = 0.90f
     const val GRAPH_RULE_LIGHT = 0.10f
     const val GRAPH_RULE_DARK = 0.14f
     const val GLASS_HIGHLIGHT_LIGHT = 0.18f
     const val GLASS_HIGHLIGHT_DARK = 0.08f
-    const val GLASS_FILL_LIGHT = 0.78f
-    const val GLASS_FILL_DARK = 0.82f
     const val GLASS_BORDER_LIGHT = 0.72f
     const val GLASS_BORDER_DARK = 0.82f
 }
