@@ -133,6 +133,7 @@ data class ChatUiState(
     val isSearching: Boolean = false,
     val streamingMessageId: String? = null,
     val streamingContent: String = "",
+    val streamingReasoning: String = "",
     val omittedMessages: Int = 0,
     val historyOmittedMessages: Int = 0,
     val compactedMessages: Int = 0,

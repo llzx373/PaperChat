@@ -1,7 +1,13 @@
 package com.paperchat.feature.chat
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -47,6 +53,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
@@ -66,6 +73,8 @@ import com.paperchat.data.MessageRole
 import com.paperchat.data.MessageStatus
 import com.paperchat.ui.component.ThinkingDots
 import com.paperchat.ui.markdown.MarkdownView
+import com.paperchat.ui.motion.LocalMotionScale
+import com.paperchat.ui.motion.PaperEase
 import com.paperchat.ui.theme.PaperTheme
 import kotlinx.coroutines.delay
 
@@ -73,6 +82,7 @@ import kotlinx.coroutines.delay
 fun MessageItem(
     message: MessageEntity,
     streamingContent: String?,
+    streamingReasoning: String?,
     isStreaming: Boolean,
     citations: List<CitationEntity>,
     attachments: List<AttachmentEntity>,
@@ -90,6 +100,7 @@ fun MessageItem(
     modifier: Modifier = Modifier,
 ) {
     val content = streamingContent ?: message.content
+    val reasoning = streamingReasoning ?: message.reasoning
     Column(modifier = modifier.fillMaxWidth()) {
         if (branchInfo != null) {
             BranchSwitcher(
@@ -102,6 +113,7 @@ fun MessageItem(
             AssistantMessage(
                 message = message,
                 content = content,
+                reasoning = reasoning,
                 isStreaming = isStreaming,
                 isSearching = isSearching,
                 canContinue = canContinue,
@@ -249,6 +261,7 @@ private fun UserMessage(
 private fun AssistantMessage(
     message: MessageEntity,
     content: String,
+    reasoning: String,
     isStreaming: Boolean,
     isSearching: Boolean,
     canContinue: Boolean,
@@ -262,6 +275,7 @@ private fun AssistantMessage(
     val colors = PaperTheme.colors
     var highlighted by remember(message.id) { mutableStateOf<Int?>(null) }
     var sourcesExpanded by remember(message.id) { mutableStateOf(false) }
+    var reasoningExpanded by remember(message.id) { mutableStateOf(false) }
     val sourceRequester = remember { BringIntoViewRequester() }
     val statusHeight = with(LocalDensity.current) {
         MaterialTheme.typography.bodySmall.lineHeight.toDp()
@@ -300,16 +314,28 @@ private fun AssistantMessage(
         Spacer(Modifier.width(10.dp))
 
         Column(Modifier.weight(1f)) {
+            if (reasoning.isNotBlank()) {
+                ReasoningSection(
+                    reasoning = reasoning,
+                    streaming = isStreaming && content.isBlank(),
+                    expanded = reasoningExpanded,
+                    onToggle = { reasoningExpanded = !reasoningExpanded },
+                )
+                if (content.isNotBlank()) Spacer(Modifier.height(10.dp))
+            }
+
             when {
                 content.isBlank() && isStreaming -> {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        ThinkingDots(Modifier.size(42.dp, 16.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = if (isSearching) "正在翻阅资料…" else "正在思考…",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = colors.inkTertiary,
-                        )
+                    if (reasoning.isBlank()) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            ThinkingDots(Modifier.size(42.dp, 16.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = if (isSearching) "正在翻阅资料…" else "正在思考…",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = colors.inkTertiary,
+                            )
+                        }
                     }
                 }
 
@@ -421,6 +447,85 @@ private fun AssistantMessage(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun ReasoningSection(
+    reasoning: String,
+    streaming: Boolean,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+) {
+    val colors = PaperTheme.colors
+    val motionScale = LocalMotionScale.current.coerceIn(0f, 1f)
+    val expandDuration = (240 * motionScale).toInt()
+    val collapseDuration = (180 * motionScale).toInt()
+    val chevronRotation by animateFloatAsState(
+        targetValue = if (expanded) 90f else 0f,
+        animationSpec = tween(expandDuration, easing = PaperEase),
+        label = "reasoningChevron",
+    )
+
+    Column(Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .minimumInteractiveComponentSize()
+                .clickable(role = Role.Button, onClick = onToggle)
+                .testTag("reasoning-toggle")
+                .padding(vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.ChevronRight,
+                contentDescription = null,
+                tint = colors.inkTertiary,
+                modifier = Modifier
+                    .size(14.dp)
+                    .graphicsLayer {
+                        rotationZ = if (motionScale <= 0f) {
+                            if (expanded) 90f else 0f
+                        } else {
+                            chevronRotation
+                        }
+                    },
+            )
+            Spacer(Modifier.width(3.dp))
+            Text(
+                text = "思考过程",
+                style = MaterialTheme.typography.labelMedium,
+                color = colors.inkTertiary,
+            )
+            if (streaming) {
+                Spacer(Modifier.width(8.dp))
+                ThinkingDots(Modifier.size(32.dp, 12.dp))
+            }
+        }
+        AnimatedVisibility(
+            visible = expanded,
+            enter = fadeIn(tween(expandDuration, easing = PaperEase)) +
+                expandVertically(
+                    animationSpec = tween(expandDuration, easing = PaperEase),
+                    expandFrom = Alignment.Top,
+                ),
+            exit = fadeOut(tween(collapseDuration)) +
+                shrinkVertically(
+                    animationSpec = tween(collapseDuration),
+                    shrinkTowards = Alignment.Top,
+                ),
+        ) {
+            Text(
+                text = reasoning,
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.inkSecondary,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 6.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(colors.washSubtle)
+                    .padding(horizontal = 12.dp, vertical = 9.dp),
+            )
         }
     }
 }

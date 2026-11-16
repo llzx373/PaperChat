@@ -54,6 +54,7 @@ class MessageItemTest {
                 MessageItem(
                     message = message,
                     streamingContent = null,
+                    streamingReasoning = null,
                     isStreaming = false,
                     citations = listOf(citation),
                     attachments = emptyList(),
@@ -101,6 +102,7 @@ class MessageItemTest {
                 MessageItem(
                     message = message,
                     streamingContent = null,
+                    streamingReasoning = null,
                     isStreaming = false,
                     citations = emptyList(),
                     attachments = listOf(attachment),
@@ -144,6 +146,7 @@ class MessageItemTest {
                 MessageItem(
                     message = message,
                     streamingContent = null,
+                    streamingReasoning = null,
                     isStreaming = false,
                     citations = emptyList(),
                     attachments = emptyList(),
@@ -169,5 +172,79 @@ class MessageItemTest {
         compose.onNodeWithText("2 / 3").assertExists()
         compose.onNodeWithContentDescription("下一个分支").assertIsNotEnabled()
         assertThat(selected).isNull()
+    }
+
+    @Test
+    fun reasoningIsCollapsedByDefaultAndExpandsOnTap() {
+        val message = MessageEntity(
+            id = "assistant-reasoning",
+            conversationId = "c",
+            role = MessageRole.ASSISTANT,
+            content = "最终回答",
+            reasoning = "先读题，再作答。",
+            status = MessageStatus.COMPLETED,
+            createdAt = 1,
+        )
+        compose.setContent {
+            PaperChatTheme(motionScale = 0f) {
+                MessageItem(
+                    message = message,
+                    streamingContent = null,
+                    streamingReasoning = null,
+                    isStreaming = false,
+                    citations = emptyList(),
+                    attachments = emptyList(),
+                    isSearching = false,
+                    canContinue = false,
+                    onRegenerate = {},
+                    onContinue = {},
+                    onQuote = {},
+                    onEdit = {},
+                    onOpenAttachment = {},
+                )
+            }
+        }
+
+        compose.onNodeWithText("思考过程").assertExists()
+        compose.onNodeWithText("先读题，再作答。").assertDoesNotExist()
+
+        compose.onNodeWithTag("reasoning-toggle").performClick()
+
+        compose.onNodeWithText("先读题，再作答。").assertExists()
+    }
+
+    @Test
+    fun streamingReasoningReplacesAnswerPlaceholder() {
+        val message = MessageEntity(
+            id = "assistant-streaming",
+            conversationId = "c",
+            role = MessageRole.ASSISTANT,
+            content = "",
+            status = MessageStatus.STREAMING,
+            createdAt = 1,
+        )
+        compose.setContent {
+            PaperChatTheme(motionScale = 0f) {
+                MessageItem(
+                    message = message,
+                    streamingContent = "",
+                    streamingReasoning = "正在拆解问题。",
+                    isStreaming = true,
+                    citations = emptyList(),
+                    attachments = emptyList(),
+                    isSearching = false,
+                    canContinue = false,
+                    onRegenerate = {},
+                    onContinue = {},
+                    onQuote = {},
+                    onEdit = {},
+                    onOpenAttachment = {},
+                )
+            }
+        }
+
+        compose.onNodeWithText("正在思考…").assertDoesNotExist()
+        compose.onNodeWithTag("reasoning-toggle").performClick()
+        compose.onNodeWithText("正在拆解问题。").assertExists()
     }
 }

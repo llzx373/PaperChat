@@ -835,6 +835,11 @@ private fun ChatPage(
                         } else {
                             null
                         },
+                        streamingReasoning = if (state.streamingMessageId == message.id) {
+                            state.streamingReasoning
+                        } else {
+                            null
+                        },
                         isStreaming = state.streamingMessageId == message.id,
                         citations = state.citations[message.id].orEmpty(),
                         attachments = state.attachments[message.id].orEmpty(),

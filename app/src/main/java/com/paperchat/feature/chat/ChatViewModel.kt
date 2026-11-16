@@ -424,6 +424,7 @@ class ChatViewModel(
                 isSearching = false,
                 streamingMessageId = null,
                 streamingContent = "",
+                streamingReasoning = "",
             )
         }
 
@@ -591,6 +592,7 @@ class ChatViewModel(
                         isSearching = false,
                         streamingMessageId = null,
                         streamingContent = "",
+                        streamingReasoning = "",
                         omittedMessages = 0,
                         error = null,
                         searchNotice = null,
@@ -640,6 +642,7 @@ class ChatViewModel(
                         isSearching = false,
                         streamingMessageId = null,
                         streamingContent = "",
+                        streamingReasoning = "",
                         omittedMessages = 0,
                     )
                 }
@@ -894,6 +897,7 @@ class ChatViewModel(
                 error = null,
                 searchNotice = null,
                 streamingContent = "",
+                streamingReasoning = "",
                 omittedMessages = 0,
             )
         }
@@ -991,6 +995,7 @@ class ChatViewModel(
                     it.copy(
                         streamingMessageId = assistant.id,
                         streamingContent = "",
+                        streamingReasoning = "",
                         isStreaming = true,
                     )
                 }
@@ -1081,6 +1086,7 @@ class ChatViewModel(
                 it.copy(
                     streamingMessageId = assistantId,
                     streamingContent = message.content,
+                    streamingReasoning = message.reasoning,
                     isStreaming = true,
                     isSearching = false,
                     error = null,
@@ -1347,6 +1353,7 @@ class ChatViewModel(
             val searchContext = SearchContext()
             var addedChars = 0
             var lastUiUpdateAt = 0L
+            var lastReasoningUiUpdateAt = 0L
             var persistenceJob: Job? = null
             var runningUsage: UsageSession? = null
 
@@ -1509,7 +1516,19 @@ class ChatViewModel(
                                 }
                             }
 
-                            is ChatStreamEvent.Reasoning -> reasoning.append(event.text)
+                            is ChatStreamEvent.Reasoning -> {
+                                reasoning.append(event.text)
+                                val now = System.currentTimeMillis()
+                                if (
+                                    settings.streamingEnabled &&
+                                    isVisibleStream() &&
+                                    now - lastReasoningUiUpdateAt >= STREAM_UI_INTERVAL_MS
+                                ) {
+                                    _state.update { it.copy(streamingReasoning = reasoning.toString()) }
+                                    lastReasoningUiUpdateAt = now
+                                }
+                            }
+
                             is ChatStreamEvent.ReasoningItem -> roundReasoningItems += event.item
                             is ChatStreamEvent.ToolCallsReady -> calls = event.calls
                             is ChatStreamEvent.Failed -> roundFailure = event.message
@@ -1609,7 +1628,12 @@ class ChatViewModel(
 
                 if (isVisibleStream()) {
                     if (!settings.streamingEnabled) {
-                        _state.update { it.copy(streamingContent = content.toString()) }
+                        _state.update {
+                            it.copy(
+                                streamingContent = content.toString(),
+                                streamingReasoning = reasoning.toString(),
+                            )
+                        }
                     }
                     if (failure != null) _state.update { it.copy(error = failure) }
                     if (searchFailed) {
@@ -1668,6 +1692,7 @@ class ChatViewModel(
                             isCompacting = false,
                             streamingMessageId = null,
                             streamingContent = "",
+                            streamingReasoning = "",
                         )
                     }
                 }
@@ -1932,6 +1957,7 @@ class ChatViewModel(
                 it.copy(
                     streamingMessageId = assistant.id,
                     streamingContent = "",
+                    streamingReasoning = "",
                     isStreaming = true,
                     isSearching = false,
                     error = null,

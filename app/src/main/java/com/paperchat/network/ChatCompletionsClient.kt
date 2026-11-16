@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.addJsonObject
@@ -167,8 +168,7 @@ class ChatCompletionsClient(
                         message["content"]?.jsonPrimitive?.contentOrNull
                             ?.takeIf { it.isNotEmpty() }
                             ?.let { send(ChatStreamEvent.Delta(it)) }
-                        message["reasoning_content"]?.jsonPrimitive?.contentOrNull
-                            ?.takeIf { it.isNotEmpty() }
+                        reasoningText(message)
                             ?.let { send(ChatStreamEvent.Reasoning(it)) }
                         message["tool_calls"]?.jsonArray?.forEachIndexed { index, element ->
                             val item = runCatching { element.jsonObject }.getOrNull()
@@ -215,10 +215,7 @@ class ChatCompletionsClient(
                                 send(ChatStreamEvent.Delta(content))
                             }
 
-                            val reasoning = delta?.get("reasoning_content")?.jsonPrimitive?.contentOrNull
-                            if (!reasoning.isNullOrEmpty()) {
-                                send(ChatStreamEvent.Reasoning(reasoning))
-                            }
+                            reasoningText(delta)?.let { send(ChatStreamEvent.Reasoning(it)) }
 
                             delta?.get("tool_calls")?.jsonArray?.forEach { element ->
                                 val item = runCatching { element.jsonObject }.getOrNull() ?: return@forEach
@@ -366,6 +363,14 @@ class ChatCompletionsClient(
             else -> detail?.take(200) ?: "请求失败（HTTP $code）"
         }
     }
+
+    private fun reasoningText(payload: JsonObject?): String? =
+        payload?.get("reasoning_content").textOrNull()
+            ?: payload?.get("reasoning").textOrNull()
+
+    private fun JsonElement?.textOrNull(): String? =
+        this?.let { element -> runCatching { element.jsonPrimitive.contentOrNull }.getOrNull() }
+            ?.takeIf { it.isNotEmpty() }
 
     private companion object {
         val JSON_MEDIA_TYPE = "application/json; charset=utf-8".toMediaType()
