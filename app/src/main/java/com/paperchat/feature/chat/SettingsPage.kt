@@ -670,7 +670,7 @@ fun SettingsPage(
             NavigationRow(
                 title = "判定模型",
                 subtitle = if (draft.clarifyModelId.isBlank()) {
-                    "跟随当前会话模型"
+                    "跟随当前会话"
                 } else {
                     enabledModels.firstOrNull { it.model.id == draft.clarifyModelId }
                         ?.let { "${it.providerName} · ${it.model.displayName}" }

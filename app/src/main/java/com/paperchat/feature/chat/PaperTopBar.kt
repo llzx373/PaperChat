@@ -131,6 +131,7 @@ fun PaperIcon(
     tint: Color = PaperTheme.colors.inkSecondary,
     glass: Boolean = false,
     opacity: Float = 1f,
+    enabled: Boolean = true,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
@@ -143,6 +144,7 @@ fun PaperIcon(
                 interactionSource = interaction,
                 indication = null,
                 role = Role.Button,
+                enabled = enabled,
                 onClick = onClick,
             ),
         contentAlignment = Alignment.Center,
@@ -156,7 +158,9 @@ fun PaperIcon(
             Icon(
                 imageVector = icon,
                 contentDescription = contentDescription,
-                tint = tint.copy(alpha = (if (pressed) 0.45f else 1f) * surfaceAlpha),
+                tint = tint.copy(
+                    alpha = (if (!enabled) 0.35f else if (pressed) 0.45f else 1f) * surfaceAlpha,
+                ),
                 modifier = Modifier.size(19.dp),
             )
         }

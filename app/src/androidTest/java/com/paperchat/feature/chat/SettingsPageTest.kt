@@ -12,6 +12,7 @@ import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.paperchat.data.StorageUsage
+import com.paperchat.data.clarify.ClarifyMode
 import com.paperchat.data.settings.MotionScale
 import com.paperchat.data.settings.PageTransitionStyle
 import com.paperchat.data.settings.PaperTone
@@ -120,6 +121,55 @@ class SettingsPageTest {
         compose.onNodeWithText("移除背景").performScrollTo().performClick()
         compose.waitUntil(timeoutMillis = 2_000) { saved?.chatBackgroundUri?.isEmpty() == true }
         assertEquals(0f, saved?.chatBackgroundBlur)
+    }
+
+    @Test
+    fun clarifySettingsExposeModeLimitAndPrompt() {
+        var saved: ChatSettings? = null
+        compose.setContent {
+            PaperChatTheme {
+                SettingsPage(
+                    initial = ChatSettings(clarifyMaxQuestions = 7),
+                    activeProvider = null,
+                    activeModel = null,
+                    storageUsage = StorageUsage(),
+                    settingsNotice = null,
+                    defaultExpertName = null,
+                    onOpenProviders = {},
+                    onOpenExperts = {},
+                    onOpenSearchProviders = {},
+                    onDismiss = {},
+                    onSave = { saved = it },
+                    onRefreshStorage = {},
+                    onClearCache = {},
+                    onDeleteAllConversations = {},
+                    onClearNotice = {},
+                    backupState = com.paperchat.feature.backup.BackupUiState(),
+                    onBackup = {},
+                    onInspectBackup = {},
+                    onRestoreBackup = {},
+                    onDismissBackupPreview = {},
+                    onClearBackupNotice = {},
+                )
+            }
+        }
+
+        compose.onNodeWithText("直接回答").assertDoesNotExist()
+        compose.onNodeWithText("每轮问题上限").performScrollTo()
+        compose.onNodeWithText("智能判断").assertIsSelected()
+        compose.onNodeWithText("每轮必问").performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("每轮必问").assertIsSelected()
+        compose.onNodeWithText("7 题").performScrollTo().assertExists()
+        compose.waitUntil(timeoutMillis = 5_000) {
+            saved?.clarifyMode == ClarifyMode.ALWAYS && saved?.clarifyMaxQuestions == 7
+        }
+        assertEquals(ClarifyMode.ALWAYS, saved?.clarifyMode)
+        assertEquals(7, saved?.clarifyMaxQuestions)
+        compose.onNodeWithText("澄清提示词").performScrollTo().assertExists()
+        compose.onNodeWithText("判定模型").performScrollTo().performClick()
+        compose.onAllNodesWithText("跟随当前会话模型").assertCountEquals(2)
+        compose.onNodeWithText("取消").performClick()
     }
 
     @Test

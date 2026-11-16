@@ -145,6 +145,8 @@ fun PaperChoiceChip(
     label: String,
     selected: Boolean,
     enabled: Boolean = true,
+    role: Role = Role.RadioButton,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
     val colors = PaperTheme.colors
@@ -158,7 +160,7 @@ fun PaperChoiceChip(
             !enabled -> colors.inkTertiary
             else -> colors.inkSecondary
         },
-        modifier = Modifier
+        modifier = modifier
             .minimumInteractiveComponentSize()
             .clip(shape)
             .background(if (selected && enabled) colors.accent else Color.Transparent)
@@ -166,7 +168,7 @@ fun PaperChoiceChip(
             .selectable(
                 selected = selected,
                 enabled = enabled,
-                role = Role.RadioButton,
+                role = role,
                 onClick = onClick,
             )
             .padding(horizontal = 13.dp, vertical = 7.dp),

@@ -161,6 +161,7 @@ fun ChatScreen(
     LaunchedEffect(
         state.conversationId,
         state.messages.lastOrNull()?.id,
+        state.pendingClarification?.id,
     ) {
         val headerCount = (if (state.messages.isEmpty()) 1 else 0) +
             (if (state.omittedMessages > 0 && state.messages.isNotEmpty()) 1 else 0) +
@@ -616,7 +617,12 @@ private fun ChatPage(
     val headerCount = (if (messages.isEmpty()) 1 else 0) +
         (if (hasOmitted) 1 else 0) + (if (hasHistoryOmitted) 1 else 0) +
         (if (hasCompactControls) 1 else 0)
-    val composerIndex = headerCount + messages.size
+    val pendingClarification = state.pendingClarification
+        ?.takeIf { state.clarifyPhase == ClarifyPhase.AWAITING }
+    val clarifyBusy = state.clarifyPhase != ClarifyPhase.IDLE
+    val cardCount = if (pendingClarification != null) 1 else 0
+    val latestIndex = headerCount + messages.size
+    val composerIndex = latestIndex + cardCount
     val messageIds = remember(messages) { messages.mapTo(mutableSetOf()) { it.id } }
     val activeCapsules = remember(messages, state.contextCapsules) {
         state.contextCapsules.filter { capsule ->
@@ -710,7 +716,14 @@ private fun ChatPage(
     }
 
     LaunchedEffect(composerFocused) {
-        if (composerFocused) listState.animateScrollToItem(composerIndex)
+        if (composerFocused) listState.animateScrollToItem(latestIndex)
+    }
+
+    LaunchedEffect(state.clarifyNotice) {
+        if (state.clarifyNotice != null) {
+            kotlinx.coroutines.delay(3_000)
+            viewModel.clearClarifyNotice()
+        }
     }
 
     val density = LocalDensity.current
@@ -881,6 +894,20 @@ private fun ChatPage(
                     }
                 }
 
+                if (pendingClarification != null) {
+                    item(key = "clarification") {
+                        ClarificationCard(
+                            pending = pendingClarification,
+                            answers = state.clarifyAnswers,
+                            index = state.clarifyIndex,
+                            onIndexChange = viewModel::setClarifyIndex,
+                            onAnswerChange = viewModel::updateClarifyAnswer,
+                            onSubmit = viewModel::submitClarification,
+                            onSkip = viewModel::skipClarification,
+                        )
+                    }
+                }
+
                 item(key = "composer") {
                     Column(Modifier.onSizeChanged { composerHeight = it.height }) {
                         AnimatedVisibility(
@@ -924,7 +951,14 @@ private fun ChatPage(
                             )
                         }
 
-                        if (state.editingMessageId != null) {
+                        state.clarifyNotice?.let { notice ->
+                            SearchNotice(
+                                message = notice,
+                                onDismiss = viewModel::clearClarifyNotice,
+                            )
+                        }
+
+                        if (state.editingMessageId != null && !clarifyBusy) {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -946,6 +980,12 @@ private fun ChatPage(
                             }
                         }
 
+                        if (clarifyBusy) {
+                            ClarifyStatusBar(
+                                phase = state.clarifyPhase,
+                                onCancel = viewModel::cancelClarification,
+                            )
+                        } else {
                         PaperComposer(
                             value = state.input,
                             onValueChange = viewModel::updateInput,
@@ -1005,6 +1045,7 @@ private fun ChatPage(
                             onFocusStateChanged = { composerFocused = it },
                             buttonOpacity = state.settings.chatButtonOpacity,
                         )
+                        }
                     }
                 }
             }
@@ -1014,7 +1055,7 @@ private fun ChatPage(
                     count = unreadCount,
                     onClick = {
                         unreadCount = 0
-                        scope.launch { listState.animateScrollToItem(composerIndex) }
+                        scope.launch { listState.animateScrollToItem(latestIndex) }
                     },
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
@@ -1035,6 +1076,7 @@ private fun ChatPage(
                     onClick = onOpenConversations,
                     glass = true,
                     opacity = state.settings.chatButtonOpacity,
+                    enabled = !clarifyBusy,
                 )
             },
             center = {
@@ -1086,6 +1128,7 @@ private fun ChatPage(
                     },
                     glass = true,
                     opacity = state.settings.chatButtonOpacity,
+                    enabled = !clarifyBusy,
                 )
                 PaperIcon(
                     icon = Icons.Rounded.Settings,

@@ -134,6 +134,7 @@ class ChatViewModel(
     private var compactJob: Job? = null
     private var clarifyJob: Job? = null
     private var clarificationsJob: Job? = null
+    private var analyzingSourceText: String? = null
     private var clearingConversations = false
 
     private val json = Json {
@@ -390,6 +391,7 @@ class ChatViewModel(
         expert == null || ExpertRule.isEnabled(expert.rules, ExpertRule.SEARCH)
 
     fun selectConversation(conversationId: String, branchMessageId: String? = null) {
+        if (_state.value.clarifyPhase != ClarifyPhase.IDLE) return
         if (branchMessageId != null) {
             viewModelScope.launch {
                 repository.activateBranch(conversationId, branchMessageId)
@@ -524,6 +526,7 @@ class ChatViewModel(
     }
 
     fun newConversation() {
+        if (_state.value.clarifyPhase != ClarifyPhase.IDLE) return
         discardDraftFiles()
         if (_state.value.messages.isEmpty()) {
             _state.update {
@@ -592,6 +595,7 @@ class ChatViewModel(
     }
 
     fun clearAllConversations() {
+        if (_state.value.clarifyPhase != ClarifyPhase.IDLE) return
         discardDraftFiles()
         clearingConversations = true
         viewModelScope.launch {
@@ -602,7 +606,9 @@ class ChatViewModel(
                 citationsJob?.cancel()
                 attachmentsJob?.cancel()
                 capsulesJob?.cancel()
+                clarificationsJob?.cancel()
                 conversationSearchJob?.cancel()
+                clarifyJob?.cancel()
                 currentConversationId = null
                 repository.clearAllConversations()
 
@@ -633,6 +639,12 @@ class ChatViewModel(
                         searchNotice = null,
                         editingMessageId = null,
                         storageUsage = usage,
+                        clarifyPhase = ClarifyPhase.IDLE,
+                        pendingClarification = null,
+                        clarifyAnswers = emptyMap(),
+                        clarifyNotice = null,
+                        clarifyIndex = 0,
+                        clarificationRecords = emptyMap(),
                     )
                 }
             } catch (error: Exception) {
@@ -658,6 +670,12 @@ class ChatViewModel(
     }
 
     fun deleteConversation(conversationId: String) {
+        if (
+            currentConversationId == conversationId &&
+            _state.value.clarifyPhase != ClarifyPhase.IDLE
+        ) {
+            return
+        }
         if (currentConversationId == conversationId) discardDraftFiles()
         viewModelScope.launch {
             if (currentConversationId == conversationId) {
@@ -665,6 +683,8 @@ class ChatViewModel(
                 messagesJob?.cancel()
                 citationsJob?.cancel()
                 attachmentsJob?.cancel()
+                clarificationsJob?.cancel()
+                clarifyJob?.cancel()
                 currentConversationId = null
                 _state.update {
                     it.copy(
@@ -679,6 +699,12 @@ class ChatViewModel(
                         streamingContent = "",
                         streamingReasoning = "",
                         omittedMessages = 0,
+                        clarifyPhase = ClarifyPhase.IDLE,
+                        pendingClarification = null,
+                        clarifyAnswers = emptyMap(),
+                        clarifyNotice = null,
+                        clarifyIndex = 0,
+                        clarificationRecords = emptyMap(),
                     )
                 }
             }
@@ -888,6 +914,7 @@ class ChatViewModel(
 
     fun send() {
         val snapshot = _state.value
+        if (snapshot.clarifyPhase != ClarifyPhase.IDLE) return
         val text = snapshot.input.trim()
         val drafts = if (snapshot.editingMessageId == null) snapshot.draftAttachments else emptyList()
         if ((text.isEmpty() && drafts.isEmpty()) || snapshot.isStreaming) return
@@ -921,6 +948,123 @@ class ChatViewModel(
         }
 
         val editingId = snapshot.editingMessageId
+        if (
+            ClarifyProtocol.shouldClarify(
+                expertRules = snapshot.activeExpert?.rules,
+                mode = snapshot.settings.clarifyMode,
+                editing = editingId != null,
+                hasAttachments = drafts.isNotEmpty(),
+                text = text,
+            )
+        ) {
+            analyzingSourceText = text
+            _state.update {
+                it.copy(
+                    input = "",
+                    draftAttachments = emptyList(),
+                    attachmentsBusy = false,
+                    attachmentNotice = null,
+                    isStreaming = false,
+                    isSearching = false,
+                    error = null,
+                    searchNotice = null,
+                    streamingContent = "",
+                    streamingReasoning = "",
+                    omittedMessages = 0,
+                    clarifyPhase = ClarifyPhase.ANALYZING,
+                    pendingClarification = null,
+                    clarifyAnswers = emptyMap(),
+                    clarifyIndex = 0,
+                    clarifyNotice = null,
+                )
+            }
+            clarifyJob?.cancel()
+            clarifyJob = viewModelScope.launch {
+                try {
+                    val history = withContext(Dispatchers.IO) {
+                        repository.getMessages(conversationId)
+                    }
+                    val attachments = withContext(Dispatchers.IO) {
+                        repository.getAttachments(conversationId).groupBy { it.messageId }
+                    }
+                    val analysis = performClarifyAnalyze(
+                        conversationId = conversationId,
+                        question = text,
+                        history = history,
+                        attachments = attachments,
+                        settings = snapshot.settings,
+                    )
+                    if (currentConversationId != conversationId) return@launch
+                    if (analysis == null || !analysis.result.needClarification) {
+                        analyzingSourceText = null
+                        _state.update {
+                            it.copy(
+                                clarifyPhase = ClarifyPhase.IDLE,
+                                pendingClarification = null,
+                                clarifyAnswers = emptyMap(),
+                                clarifyIndex = 0,
+                                clarifyNotice = if (analysis == null) "已跳过澄清" else null,
+                            )
+                        }
+                        performSend(conversationId, text, null, drafts, snapshot, null)
+                        return@launch
+                    }
+
+                    val now = System.currentTimeMillis()
+                    val questions = analysis.result.questions
+                    val record = ClarificationEntity(
+                        id = UUID.randomUUID().toString(),
+                        conversationId = conversationId,
+                        sourceText = text,
+                        reason = analysis.result.reason.takeIf { it.isNotBlank() },
+                        questionsJson = ClarifyProtocol.encodeQuestions(questions),
+                        status = ClarifyStatus.AWAITING,
+                        providerId = analysis.providerId,
+                        modelId = analysis.modelId,
+                        createdAt = now,
+                        updatedAt = now,
+                    )
+                    analyzingSourceText = null
+                    if (!repository.insertClarification(record)) {
+                        _state.update { it.copy(clarifyPhase = ClarifyPhase.IDLE) }
+                        performSend(conversationId, text, null, drafts, snapshot, null)
+                        return@launch
+                    }
+                    _state.update {
+                        it.copy(
+                            clarifyPhase = ClarifyPhase.AWAITING,
+                            pendingClarification = PendingClarification(
+                                id = record.id,
+                                sourceText = text,
+                                reason = record.reason.orEmpty(),
+                                questions = questions,
+                                providerId = record.providerId,
+                                modelId = record.modelId,
+                            ),
+                            clarifyAnswers = emptyMap(),
+                            clarifyIndex = 0,
+                            clarifyNotice = null,
+                        )
+                    }
+                } catch (cancel: CancellationException) {
+                    throw cancel
+                } catch (error: Exception) {
+                    analyzingSourceText = null
+                    _state.update {
+                        it.copy(
+                            clarifyPhase = ClarifyPhase.IDLE,
+                            pendingClarification = null,
+                            clarifyAnswers = emptyMap(),
+                            clarifyIndex = 0,
+                            clarifyNotice = "已跳过澄清",
+                        )
+                    }
+                    performSend(conversationId, text, null, drafts, snapshot, null)
+                }
+            }
+            return
+        }
+
         _state.update {
             it.copy(
                 input = "",
@@ -934,18 +1078,50 @@ class ChatViewModel(
                 streamingContent = "",
                 streamingReasoning = "",
                 omittedMessages = 0,
+                clarifyPhase = ClarifyPhase.IDLE,
+                pendingClarification = null,
+                clarifyAnswers = emptyMap(),
+                clarifyIndex = 0,
             )
         }
 
         viewModelScope.launch {
-            var messageWritten = false
-            try {
-                val active = withContext(Dispatchers.IO) {
-                    providerRepository.resolveForSend(conversationId)
-                }
+            performSend(conversationId, text, editingId, drafts, snapshot, null)
+        }
+    }
+
+    private suspend fun performSend(
+        conversationId: String,
+        text: String,
+        editingId: String?,
+        drafts: List<DraftAttachment>,
+        snapshot: ChatUiState,
+        clarification: PendingClarification?,
+    ) {
+        var messageWritten = false
+        _state.update {
+            it.copy(
+                isStreaming = true,
+                isSearching = false,
+                error = null,
+                searchNotice = null,
+                streamingContent = "",
+                streamingReasoning = "",
+                omittedMessages = 0,
+                clarifyPhase = if (clarification != null) {
+                    ClarifyPhase.SUBMITTING
+                } else {
+                    it.clarifyPhase
+                },
+            )
+        }
+        try {
+            val active = withContext(Dispatchers.IO) {
+                providerRepository.resolveForSend(conversationId)
+            }
             if (active == null) {
-                restoreFailedSend(text, editingId, "请先在设置中添加并启用模型", drafts)
-                return@launch
+                restoreFailedSend(text, editingId, "请先在设置中添加并启用模型", drafts, clarification)
+                return
             }
             if (
                 drafts.any { AttachmentKind.isImage(it.kind) } &&
@@ -956,8 +1132,9 @@ class ChatViewModel(
                     editingId,
                     "当前模型不支持图片输入，请切换视觉模型",
                     drafts,
+                    clarification,
                 )
-                return@launch
+                return
             }
             if (
                 active.apiKey.isBlank() &&
@@ -967,95 +1144,112 @@ class ChatViewModel(
                     it.copy(
                         isStreaming = false,
                         isSearching = false,
-                        input = text,
-                        draftAttachments = drafts,
+                        input = if (clarification == null) text else it.input,
+                        draftAttachments = if (clarification == null) drafts else it.draftAttachments,
                         editingMessageId = editingId,
                         error = "请先在设置中填写 API Key",
                         activeProvider = active.provider,
                         activeModel = active.model,
                         activeServiceReady = isServiceReady(active),
+                        clarifyPhase = if (clarification != null) {
+                            ClarifyPhase.AWAITING
+                        } else {
+                            it.clarifyPhase
+                        },
                     )
                 }
-                return@launch
+                return
             }
 
             _state.update {
                 it.copy(
                     activeProvider = active.provider,
                     activeModel = active.model,
-                        activeServiceReady = isServiceReady(active),
+                    activeServiceReady = isServiceReady(active),
                 )
             }
 
+            var userMessage: MessageEntity? = null
             val history = if (editingId != null) {
-                    val all = repository.getMessages(conversationId)
-                    val index = all.indexOfFirst {
-                        it.id == editingId && it.role == MessageRole.USER
-                    }
-                    if (index < 0) {
-                        restoreFailedSend(text, editingId, "原消息不存在，无法编辑", drafts)
-                        return@launch
-                    }
-                    repository.addUserBranch(all[index], text)
-                    messageWritten = true
-                    _state.update { it.copy(editingMessageId = null) }
-                    repository.getMessages(conversationId)
-                } else {
-                    repository.addUserMessage(
-                        conversationId = conversationId,
-                        text = text,
-                        attachments = drafts,
-                        preview = text.ifBlank { previewOfDrafts(drafts) },
-                    )
-                    messageWritten = true
-                    if (
-                        snapshot.settings.autoTitleEnabled &&
-                        (
-                            snapshot.messages.isEmpty() ||
-                                snapshot.title == "新纸" ||
-                                snapshot.title.isBlank()
-                            )
-                    ) {
-                        val title = text.ifBlank { drafts.firstOrNull()?.fileName.orEmpty() }
-                        if (title.isNotBlank()) {
-                            repository.renameConversation(conversationId, title.take(40))
-                        }
-                    }
-                    repository.getMessages(conversationId)
+                val all = repository.getMessages(conversationId)
+                val index = all.indexOfFirst {
+                    it.id == editingId && it.role == MessageRole.USER
                 }
-
-                val assistant = repository.addAssistantPlaceholder(conversationId)
-
-                _state.update {
-                    it.copy(
-                        streamingMessageId = assistant.id,
-                        streamingContent = "",
-                        streamingReasoning = "",
-                        isStreaming = true,
-                    )
+                if (index < 0) {
+                    restoreFailedSend(text, editingId, "原消息不存在，无法编辑", drafts, clarification)
+                    return
                 }
-
-                startStream(
-                    active = active,
-                    assistantId = assistant.id,
+                repository.addUserBranch(all[index], text)
+                messageWritten = true
+                _state.update { it.copy(editingMessageId = null) }
+                repository.getMessages(conversationId)
+            } else {
+                userMessage = repository.addUserMessage(
                     conversationId = conversationId,
-                    history = history,
-                    settings = snapshot.settings,
-                    generationOverrides = snapshot.generationOverrides,
-                    mode = snapshot.searchMode,
-                    userQuestion = text,
+                    text = text,
+                    attachments = drafts,
+                    preview = text.ifBlank { previewOfDrafts(drafts) },
                 )
-            } catch (error: Exception) {
-                if (!messageWritten) {
-                    restoreFailedSend(text, editingId, error.message ?: "发送失败", drafts)
-                } else {
+                messageWritten = true
+                if (clarification != null) {
+                    repository.bindClarificationMessage(clarification.id, userMessage.id)
                     _state.update {
                         it.copy(
-                            isStreaming = false,
-                            isSearching = false,
-                            error = error.message ?: "发送失败",
+                            clarifyPhase = ClarifyPhase.IDLE,
+                            pendingClarification = null,
+                            clarifyAnswers = emptyMap(),
+                            clarifyIndex = 0,
+                            clarifyNotice = null,
                         )
                     }
+                }
+                if (
+                    snapshot.settings.autoTitleEnabled &&
+                    (
+                        snapshot.messages.isEmpty() ||
+                            snapshot.title == "新纸" ||
+                            snapshot.title.isBlank()
+                        )
+                ) {
+                    val title = text.ifBlank { drafts.firstOrNull()?.fileName.orEmpty() }
+                    if (title.isNotBlank()) {
+                        repository.renameConversation(conversationId, title.take(40))
+                    }
+                }
+                repository.getMessages(conversationId)
+            }
+
+            val assistant = repository.addAssistantPlaceholder(conversationId)
+
+            _state.update {
+                it.copy(
+                    streamingMessageId = assistant.id,
+                    streamingContent = "",
+                    streamingReasoning = "",
+                    isStreaming = true,
+                )
+            }
+
+            startStream(
+                active = active,
+                assistantId = assistant.id,
+                conversationId = conversationId,
+                history = history,
+                settings = snapshot.settings,
+                generationOverrides = snapshot.generationOverrides,
+                mode = snapshot.searchMode,
+                userQuestion = text,
+            )
+        } catch (error: Exception) {
+            if (!messageWritten) {
+                restoreFailedSend(text, editingId, error.message ?: "发送失败", drafts, clarification)
+            } else {
+                _state.update {
+                    it.copy(
+                        isStreaming = false,
+                        isSearching = false,
+                        error = error.message ?: "发送失败",
+                    )
                 }
             }
         }
@@ -1066,22 +1260,135 @@ class ChatViewModel(
         editingId: String?,
         message: String,
         drafts: List<DraftAttachment> = emptyList(),
+        clarification: PendingClarification? = null,
     ) {
         _state.update {
             it.copy(
                 isStreaming = false,
                 isSearching = false,
-                input = text,
-                draftAttachments = if (editingId == null) drafts else it.draftAttachments,
+                input = if (clarification == null) text else it.input,
+                draftAttachments = if (clarification == null && editingId == null) {
+                    drafts
+                } else {
+                    it.draftAttachments
+                },
                 editingMessageId = editingId,
                 error = message,
+                clarifyPhase = if (clarification != null) ClarifyPhase.AWAITING else it.clarifyPhase,
+                pendingClarification = clarification ?: it.pendingClarification,
             )
         }
     }
 
+    fun setClarifyIndex(index: Int) {
+        _state.update { it.copy(clarifyIndex = index.coerceAtLeast(0)) }
+    }
+
+    fun updateClarifyAnswer(questionId: String, answer: ClarifyAnswer) {
+        _state.update { it.copy(clarifyAnswers = it.clarifyAnswers + (questionId to answer)) }
+    }
+
+    fun submitClarification() {
+        val snapshot = _state.value
+        val pending = snapshot.pendingClarification ?: return
+        if (snapshot.clarifyPhase != ClarifyPhase.AWAITING) return
+        val conversationId = snapshot.conversationId ?: return
+        val answers = ClarifyProtocol.normalizeAnswers(pending.questions, snapshot.clarifyAnswers)
+        val answersJson = if (answers.isEmpty()) null else ClarifyProtocol.encodeAnswers(answers)
+        val answersText = ClarifyProtocol.answersText(pending.questions, answers)
+        val status = if (answers.isEmpty()) ClarifyStatus.SKIPPED else ClarifyStatus.ANSWERED
+        _state.update { it.copy(clarifyPhase = ClarifyPhase.SUBMITTING, clarifyNotice = null) }
+        viewModelScope.launch {
+            repository.updateClarificationAnswers(pending.id, answersJson, answersText, status)
+            performSend(
+                conversationId = conversationId,
+                text = pending.sourceText,
+                editingId = null,
+                drafts = emptyList(),
+                snapshot = snapshot,
+                clarification = pending,
+            )
+        }
+    }
+
+    fun skipClarification() {
+        val snapshot = _state.value
+        val pending = snapshot.pendingClarification ?: return
+        if (snapshot.clarifyPhase != ClarifyPhase.AWAITING) return
+        val conversationId = snapshot.conversationId ?: return
+        _state.update {
+            it.copy(
+                clarifyPhase = ClarifyPhase.SUBMITTING,
+                clarifyAnswers = emptyMap(),
+                clarifyNotice = null,
+            )
+        }
+        viewModelScope.launch {
+            repository.updateClarificationAnswers(pending.id, null, null, ClarifyStatus.SKIPPED)
+            performSend(
+                conversationId = conversationId,
+                text = pending.sourceText,
+                editingId = null,
+                drafts = emptyList(),
+                snapshot = snapshot,
+                clarification = pending,
+            )
+        }
+    }
+
+    fun cancelClarification() {
+        val snapshot = _state.value
+        when (snapshot.clarifyPhase) {
+            ClarifyPhase.ANALYZING -> {
+                val source = analyzingSourceText.orEmpty()
+                analyzingSourceText = null
+                clarifyJob?.cancel()
+                _state.update {
+                    it.copy(
+                        clarifyPhase = ClarifyPhase.IDLE,
+                        input = source,
+                        pendingClarification = null,
+                        clarifyAnswers = emptyMap(),
+                        clarifyIndex = 0,
+                        isStreaming = false,
+                        isSearching = false,
+                    )
+                }
+            }
+
+            ClarifyPhase.AWAITING -> {
+                val pending = snapshot.pendingClarification ?: return
+                _state.update {
+                    it.copy(
+                        clarifyPhase = ClarifyPhase.IDLE,
+                        input = pending.sourceText,
+                        pendingClarification = null,
+                        clarifyAnswers = emptyMap(),
+                        clarifyIndex = 0,
+                        clarifyNotice = null,
+                    )
+                }
+                viewModelScope.launch {
+                    repository.updateClarificationAnswers(
+                        pending.id,
+                        null,
+                        null,
+                        ClarifyStatus.DISMISSED,
+                    )
+                }
+            }
+
+            else -> Unit
+        }
+    }
+
+    fun clearClarifyNotice() {
+        _state.update { it.copy(clarifyNotice = null) }
+    }
+
     fun continueGeneration(assistantId: String) {
         val snapshot = _state.value
-        if (snapshot.isStreaming) return
+        if (snapshot.isStreaming || snapshot.clarifyPhase != ClarifyPhase.IDLE) return
         val conversationId = snapshot.conversationId ?: return
         val index = snapshot.messages.indexOfFirst { it.id == assistantId }
         if (index < 0 || index != snapshot.messages.lastIndex) return
@@ -1171,6 +1478,7 @@ class ChatViewModel(
     }
 
     fun startEdit(messageId: String) {
+        if (_state.value.clarifyPhase != ClarifyPhase.IDLE) return
         val message = _state.value.messages.firstOrNull { it.id == messageId } ?: return
         if (message.role != MessageRole.USER) return
         discardDraftFiles()
@@ -1565,6 +1873,9 @@ class ChatViewModel(
                 val messageAttachments = withContext(Dispatchers.IO) {
                     repository.getAttachments(conversationId).groupBy { it.messageId }
                 }
+                val clarificationBlocks = withContext(Dispatchers.IO) {
+                    clarificationBlocksFor(history)
+                }
                 val expert = withContext(Dispatchers.IO) {
                     repository.getConversation(conversationId)?.expertId
                         ?.let { expertRepository.getExpert(it) }
@@ -1583,6 +1894,7 @@ class ChatViewModel(
                     expert = expert,
                     capsules = repository.getContextCapsules(conversationId),
                     recentToKeep = settings.compactRecentMessages,
+                    clarificationBlocks = clarificationBlocks,
                 )
                 val candidates = built.compactCandidates
                 if (candidates.isNotEmpty() && settings.autoCompactEnabled && settings.contextBudgetEnabled) {
@@ -1610,6 +1922,7 @@ class ChatViewModel(
                             expert = expert,
                             capsules = repository.getContextCapsules(conversationId),
                             recentToKeep = settings.compactRecentMessages,
+                            clarificationBlocks = clarificationBlocks,
                         )
                         if (isVisibleStream()) {
                             _state.update { it.copy(compactNotice = "已压缩 ${candidates.size} 条消息") }
@@ -1750,6 +2063,7 @@ class ChatViewModel(
                                 expert = expert,
                                 capsules = repository.getContextCapsules(conversationId),
                                 recentToKeep = settings.compactRecentMessages,
+                                clarificationBlocks = clarificationBlocks,
                             )
                             apiMessages = retry.messages
                             if (isVisibleStream()) {
@@ -2015,9 +2329,11 @@ class ChatViewModel(
     fun stop() {
         streamJob?.cancel()
         compactJob?.cancel()
+        if (_state.value.clarifyPhase == ClarifyPhase.ANALYZING) clarifyJob?.cancel()
     }
 
     fun compactNow() {
+        if (_state.value.clarifyPhase != ClarifyPhase.IDLE) return
         startCompactJob(null)
     }
 
@@ -2041,6 +2357,7 @@ class ChatViewModel(
     private fun startCompactJob(existingCapsule: ContextCapsuleEntity?) {
         val snapshot = _state.value
         if (snapshot.isStreaming || snapshot.isCompacting) return
+        if (snapshot.clarifyPhase != ClarifyPhase.IDLE) return
         val conversationId = snapshot.conversationId ?: return
         compactJob = viewModelScope.launch {
             _state.update { it.copy(isCompacting = true, compactNotice = null) }
@@ -2097,7 +2414,7 @@ class ChatViewModel(
     }
 
     fun switchBranch(messageId: String) {
-        if (_state.value.isStreaming) return
+        if (_state.value.isStreaming || _state.value.clarifyPhase != ClarifyPhase.IDLE) return
         val conversationId = _state.value.conversationId ?: return
         viewModelScope.launch {
             repository.activateBranch(conversationId, messageId)
@@ -2106,7 +2423,7 @@ class ChatViewModel(
 
     fun regenerate(assistantId: String) {
         val snapshot = _state.value
-        if (snapshot.isStreaming) return
+        if (snapshot.isStreaming || snapshot.clarifyPhase != ClarifyPhase.IDLE) return
         val conversationId = snapshot.conversationId ?: return
 
         viewModelScope.launch {
@@ -2562,6 +2879,21 @@ class ChatViewModel(
         }
     }
 
+    private suspend fun clarificationBlocksFor(history: List<MessageEntity>): Map<String, String> {
+        val ids = history.filter { it.role == MessageRole.USER }.map { it.id }
+        if (ids.isEmpty()) return emptyMap()
+        return repository.getClarificationsForMessages(ids)
+            .filter { it.status == ClarifyStatus.ANSWERED && !it.answersJson.isNullOrBlank() }
+            .mapNotNull { record ->
+                val messageId = record.messageId ?: return@mapNotNull null
+                val questions = ClarifyProtocol.decodeQuestions(record.questionsJson)
+                val answers = ClarifyProtocol.decodeAnswers(record.answersJson)
+                ClarifyProtocol.formatBlock(questions, answers)
+                    ?.let { block -> messageId to block }
+            }
+            .toMap()
+    }
+
     private suspend fun buildApiMessages(
         history: List<MessageEntity>,
         mode: String,
@@ -2578,13 +2910,23 @@ class ChatViewModel(
         capsules: List<ContextCapsuleEntity> = emptyList(),
         recentToKeep: Int = 8,
         forceCompact: Boolean = false,
+        clarificationBlocks: Map<String, String> = emptyMap(),
     ): BuiltContext = withContext(Dispatchers.IO) {
         val turns = history.filter {
             (it.role == MessageRole.USER || it.role == MessageRole.ASSISTANT) &&
-                (it.content.isNotBlank() || !attachments[it.id].isNullOrEmpty())
+                (
+                    it.content.isNotBlank() ||
+                        !attachments[it.id].isNullOrEmpty() ||
+                        clarificationBlocks.containsKey(it.id)
+                    )
         }
         val searchActive = expertAllowsSearch(expert) && SearchMode.isOn(mode) && supportsTools
-        val system = SystemPromptBuilder.build(expert, continuation, searchActive)
+        val baseSystem = SystemPromptBuilder.build(expert, continuation, searchActive)
+        val system = if (clarificationBlocks.isNotEmpty()) {
+            "$baseSystem\n\n${ClarifyProtocol.ECHO_RULE}"
+        } else {
+            baseSystem
+        }
         val reserve = TokenEstimator.estimate(system) +
             maxOutputTokens.coerceAtLeast(1) +
             if (searchActive) TOOL_PROMPT_RESERVE_TOKENS else 0
@@ -2602,7 +2944,9 @@ class ChatViewModel(
             recentToKeep = recentToKeep,
             forceCompact = forceCompact,
             estimate = { message ->
-                TokenEstimator.estimate(message.content) +
+                TokenEstimator.estimate(
+                    message.content + clarificationBlocks[message.id]?.let { "\n\n$it" }.orEmpty(),
+                ) +
                     MESSAGE_OVERHEAD_TOKENS +
                     AttachmentBudget.tokens(attachments[message.id].orEmpty())
             },
@@ -2627,12 +2971,14 @@ class ChatViewModel(
                     }
                     val images = parts.filterIsInstance<PreparedAttachment.Image>()
                     val documents = parts.filterIsInstance<PreparedAttachment.Document>()
+                    val block = clarificationBlocks[message.id]
+                    val effectiveText = message.content + block?.let { "\n\n$it" }.orEmpty()
 
-                    if (message.role == MessageRole.USER && parts.isNotEmpty()) {
+                    if (message.role == MessageRole.USER && (parts.isNotEmpty() || block != null)) {
                         add(
                             ChatApiMessage.User(
                                 text = userContentWithDocuments(
-                                    text = message.content,
+                                    text = effectiveText,
                                     documents = documents,
                                     imageNames = if (supportsVision) {
                                         emptyList()
@@ -2647,8 +2993,8 @@ class ChatViewModel(
                                 },
                             ),
                         )
-                    } else if (message.content.isNotBlank()) {
-                        add(ChatApiMessage.Text(message.role, message.content))
+                    } else if (effectiveText.isNotBlank()) {
+                        add(ChatApiMessage.Text(message.role, effectiveText))
                     }
                 }
                 if (continuation) {

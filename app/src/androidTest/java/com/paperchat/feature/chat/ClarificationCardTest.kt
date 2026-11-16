@@ -1,0 +1,249 @@
+package com.paperchat.feature.chat
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.unit.height
+import com.google.common.truth.Truth.assertThat
+import com.paperchat.data.clarify.ClarifyAnswer
+import com.paperchat.data.clarify.ClarifyOption
+import com.paperchat.data.clarify.ClarifyQuestion
+import com.paperchat.ui.theme.PaperChatTheme
+import org.junit.Rule
+import org.junit.Test
+
+class ClarificationCardTest {
+
+    @get:Rule
+    val rule = createComposeRule()
+
+    @Test
+    fun singleChoiceUpdatesAnswerCountAndTabMark() {
+        var answers by mutableStateOf<Map<String, ClarifyAnswer>>(emptyMap())
+        rule.setContent {
+            PaperChatTheme(motionScale = 0f) {
+                ClarificationCard(
+                    pending = pending(questions3),
+                    answers = answers,
+                    index = 0,
+                    onIndexChange = {},
+                    onAnswerChange = { id, answer -> answers = answers + (id to answer) },
+                    onSubmit = {},
+                    onSkip = {},
+                )
+            }
+        }
+
+        rule.onNodeWithText("已回答 0/3").assertExists()
+        rule.onNodeWithText("增肌").performClick()
+        rule.waitForIdle()
+
+        rule.onNodeWithText("已回答 1/3").assertExists()
+        rule.onNodeWithText("1 ✓").assertExists()
+        rule.onNodeWithText("增肌").assertIsSelected()
+    }
+
+    @Test
+    fun multiSelectStacksAndSingleSelectDeselectsOnSecondTap() {
+        var answers by mutableStateOf<Map<String, ClarifyAnswer>>(emptyMap())
+        var index by mutableStateOf(1)
+        rule.setContent {
+            PaperChatTheme(motionScale = 0f) {
+                ClarificationCard(
+                    pending = pending(questions3),
+                    answers = answers,
+                    index = index,
+                    onIndexChange = { index = it },
+                    onAnswerChange = { id, answer -> answers = answers + (id to answer) },
+                    onSubmit = {},
+                    onSkip = {},
+                )
+            }
+        }
+
+        rule.onNodeWithText("已康复").performClick()
+        rule.onNodeWithText("仍有疼痛").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("已康复").assertIsSelected()
+        rule.onNodeWithText("仍有疼痛").assertIsSelected()
+        assertThat(answers.getValue("q2").selected).containsExactly("o1", "o2")
+
+        rule.onNodeWithText("已康复").performClick()
+        rule.waitForIdle()
+        assertThat(answers.getValue("q2").selected).containsExactly("o2")
+    }
+
+    @Test
+    fun customInputAndOptionsAreMutuallyExclusive() {
+        var answers by mutableStateOf<Map<String, ClarifyAnswer>>(emptyMap())
+        rule.setContent {
+            PaperChatTheme(motionScale = 0f) {
+                ClarificationCard(
+                    pending = pending(questions3),
+                    answers = answers,
+                    index = 0,
+                    onIndexChange = {},
+                    onAnswerChange = { id, answer -> answers = answers + (id to answer) },
+                    onSubmit = {},
+                    onSkip = {},
+                )
+            }
+        }
+
+        rule.onNodeWithText("增肌").performClick()
+        rule.onNodeWithText("其他").performClick()
+        rule.onNode(hasSetTextAction()).performTextInput("每周三次")
+        rule.waitForIdle()
+        assertThat(answers.getValue("q1").custom).isEqualTo("每周三次")
+        assertThat(answers.getValue("q1").selected).isEmpty()
+
+        rule.onNodeWithText("减脂").performClick()
+        rule.waitForIdle()
+        assertThat(answers.getValue("q1").selected).containsExactly("o2")
+        assertThat(answers.getValue("q1").custom).isEmpty()
+    }
+
+    @Test
+    fun tabsAndContinueMoveBetweenQuestions() {
+        var answers by mutableStateOf<Map<String, ClarifyAnswer>>(emptyMap())
+        var index by mutableStateOf(0)
+        rule.setContent {
+            PaperChatTheme(motionScale = 0f) {
+                ClarificationCard(
+                    pending = pending(questions3),
+                    answers = answers,
+                    index = index,
+                    onIndexChange = { index = it },
+                    onAnswerChange = { id, answer -> answers = answers + (id to answer) },
+                    onSubmit = {},
+                    onSkip = {},
+                )
+            }
+        }
+
+        rule.onNodeWithText("2").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("膝盖目前是什么状态？").assertExists()
+        assertThat(index).isEqualTo(1)
+
+        rule.onNodeWithText("继续").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("可用器械？").assertExists()
+        assertThat(index).isEqualTo(2)
+    }
+
+    @Test
+    fun lastQuestionButtonReadsDirectAnswerWhenNothingAnswered() {
+        var index by mutableStateOf(0)
+        rule.setContent {
+            PaperChatTheme(motionScale = 0f) {
+                ClarificationCard(
+                    pending = pending(questions3),
+                    answers = emptyMap(),
+                    index = index,
+                    onIndexChange = { index = it },
+                    onAnswerChange = { _, _ -> },
+                    onSubmit = {},
+                    onSkip = {},
+                )
+            }
+        }
+
+        rule.onNodeWithText("3").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("直接回答").assertExists()
+        rule.onNodeWithText("继续").assertDoesNotExist()
+    }
+
+    @Test
+    fun tenQuestionsKeepTheSameCardHeightAsOneQuestion() {
+        var pending by mutableStateOf(pending(listOf(questions3.first())))
+        rule.setContent {
+            PaperChatTheme(motionScale = 0f) {
+                ClarificationCard(
+                    pending = pending,
+                    answers = emptyMap(),
+                    index = 0,
+                    onIndexChange = {},
+                    onAnswerChange = { _, _ -> },
+                    onSubmit = {},
+                    onSkip = {},
+                )
+            }
+        }
+        rule.waitForIdle()
+        val oneHeight = rule.onNodeWithTag("clarification-card")
+            .getUnclippedBoundsInRoot().height
+
+        rule.runOnUiThread {
+            pending = pending(
+                List(10) { index ->
+                    ClarifyQuestion(
+                        id = "q$index",
+                        question = "训练目标？",
+                        options = listOf(
+                            ClarifyOption("o1", "增肌"),
+                            ClarifyOption("o2", "减脂"),
+                        ),
+                    )
+                },
+            )
+        }
+        rule.waitForIdle()
+        val tenHeight = rule.onNodeWithTag("clarification-card")
+            .getUnclippedBoundsInRoot().height
+
+        assertThat(kotlin.math.abs((tenHeight - oneHeight).value)).isLessThan(0.5f)
+    }
+
+    @Test
+    fun statusBarShowsWaitingTextAndCancel() {
+        var cancelled = false
+        rule.setContent {
+            PaperChatTheme(motionScale = 0f) {
+                ClarifyStatusBar(
+                    phase = ClarifyPhase.AWAITING,
+                    onCancel = { cancelled = true },
+                )
+            }
+        }
+
+        rule.onNodeWithText("等待你确认").assertExists()
+        rule.onNodeWithText("取消").performClick()
+        assertThat(cancelled).isTrue()
+    }
+
+    private fun pending(questions: List<ClarifyQuestion>) = PendingClarification(
+        id = "clarify-1",
+        sourceText = "原始问题",
+        reason = "训练目标与膝盖限制可能冲突",
+        questions = questions,
+    )
+
+    private val questions3 = listOf(
+        ClarifyQuestion(
+            id = "q1",
+            question = "训练目标？",
+            options = listOf(ClarifyOption("o1", "增肌"), ClarifyOption("o2", "减脂")),
+        ),
+        ClarifyQuestion(
+            id = "q2",
+            question = "膝盖目前是什么状态？",
+            multiSelect = true,
+            options = listOf(ClarifyOption("o1", "已康复"), ClarifyOption("o2", "仍有疼痛")),
+        ),
+        ClarifyQuestion(
+            id = "q3",
+            question = "可用器械？",
+            options = listOf(ClarifyOption("o1", "哑铃"), ClarifyOption("o2", "弹力带")),
+        ),
+    )
+}

@@ -20,6 +20,10 @@ import com.paperchat.data.SearchMode
 import com.paperchat.data.StorageManager
 import com.paperchat.data.attachments.AttachmentProcessor
 import com.paperchat.data.attachments.AttachmentStore
+import com.paperchat.data.clarify.ClarifyAnswer
+import com.paperchat.data.clarify.ClarifyMode
+import com.paperchat.data.clarify.ClarifyProtocol
+import com.paperchat.data.clarify.ClarifyStatus
 import com.paperchat.data.settings.GenerationParams
 import com.paperchat.data.settings.SecretStore
 import com.paperchat.data.settings.SettingsStore
@@ -73,6 +77,7 @@ class ChatViewModelTest {
         val settings = SettingsStore(context, secrets).apply {
             searchPrivacyAcknowledged = true
             searchDefaultMode = SearchMode.OFF
+            clarifyMode = ClarifyMode.OFF
         }
         repository = ConversationRepository(database.chatDao(), database, attachmentStore)
         expertRepository = ExpertRepository(
@@ -653,6 +658,217 @@ class ChatViewModelTest {
         assertThat(request.messageContents.last()).isEqualTo("latest")
     }
 
+    @Test
+    fun clarificationSubmissionInjectsBlockAndBindsMessage() = runBlocking {
+        enableClarification()
+        fakeClient.handler = {
+            if (fakeClient.requests.last().systemPrompt.contains("提问澄清助手")) {
+                flowOf(
+                    ChatStreamEvent.Delta(CLARIFY_JSON),
+                    ChatStreamEvent.Completed("stop"),
+                )
+            } else {
+                flowOf(
+                    ChatStreamEvent.Delta("answer"),
+                    ChatStreamEvent.Completed("stop"),
+                )
+            }
+        }
+
+        viewModel.updateInput("帮我做个训练计划")
+        viewModel.send()
+        awaitState { it.clarifyPhase == ClarifyPhase.AWAITING }
+        val analyzeRequest = fakeClient.requests.first()
+        assertThat(analyzeRequest.tools).isEmpty()
+        assertThat(analyzeRequest.generation!!.temperature).isEqualTo(0.2f)
+        assertThat(analyzeRequest.maxOutputTokens).isAtMost(1_200)
+        assertThat(analyzeRequest.messageCount).isEqualTo(2)
+        assertThat(viewModel.state.value.input).isEmpty()
+
+        viewModel.updateClarifyAnswer("q1", ClarifyAnswer(selected = listOf("o1")))
+        viewModel.submitClarification()
+        awaitState { it.messages.lastOrNull()?.content == "answer" && !it.isStreaming }
+
+        val finalRequest = fakeClient.requests.last()
+        assertThat(finalRequest.messageContents.any { content ->
+            content.contains("<clarification>") && content.contains("答：增肌")
+        }).isTrue()
+        assertThat(finalRequest.systemPrompt).contains(ClarifyProtocol.ECHO_RULE)
+        assertThat(viewModel.state.value.messages.first().content).isEqualTo("帮我做个训练计划")
+        val conversationId = viewModel.state.value.conversationId!!
+        val record = repository.getClarifications(conversationId).single()
+        assertThat(record.status).isEqualTo(ClarifyStatus.ANSWERED)
+        assertThat(record.messageId).isEqualTo(viewModel.state.value.messages.first().id)
+        assertThat(viewModel.state.value.clarifyPhase).isEqualTo(ClarifyPhase.IDLE)
+    }
+
+    @Test
+    fun skipClarificationSendsOriginalWithoutBlock() = runBlocking {
+        enableClarification()
+        fakeClient.handler = {
+            if (fakeClient.requests.last().systemPrompt.contains("提问澄清助手")) {
+                flowOf(
+                    ChatStreamEvent.Delta(CLARIFY_JSON),
+                    ChatStreamEvent.Completed("stop"),
+                )
+            } else {
+                flowOf(
+                    ChatStreamEvent.Delta("answer"),
+                    ChatStreamEvent.Completed("stop"),
+                )
+            }
+        }
+
+        viewModel.updateInput("帮我做个训练计划")
+        viewModel.send()
+        awaitState { it.clarifyPhase == ClarifyPhase.AWAITING }
+        viewModel.skipClarification()
+        awaitState { it.messages.lastOrNull()?.content == "answer" && !it.isStreaming }
+
+        val finalRequest = fakeClient.requests.last()
+        assertThat(finalRequest.messageContents.none { it.contains("<clarification>") }).isTrue()
+        assertThat(finalRequest.systemPrompt).doesNotContain(ClarifyProtocol.ECHO_RULE)
+        val record = repository.getClarifications(viewModel.state.value.conversationId!!).single()
+        assertThat(record.status).isEqualTo(ClarifyStatus.SKIPPED)
+        assertThat(viewModel.state.value.messages.first().content).isEqualTo("帮我做个训练计划")
+    }
+
+    @Test
+    fun cancellingAnalysisRestoresInputAndWritesNoRecord() = runBlocking {
+        enableClarification()
+        fakeClient.handler = {
+            flow {
+                delay(10_000)
+                emit(ChatStreamEvent.Completed("stop"))
+            }
+        }
+
+        viewModel.updateInput("帮我看看这段代码")
+        viewModel.send()
+        awaitState { it.clarifyPhase == ClarifyPhase.ANALYZING }
+        viewModel.cancelClarification()
+
+        awaitState { it.clarifyPhase == ClarifyPhase.IDLE }
+        assertThat(viewModel.state.value.input).isEqualTo("帮我看看这段代码")
+        assertThat(viewModel.state.value.messages).isEmpty()
+        assertThat(repository.getClarifications(viewModel.state.value.conversationId!!)).isEmpty()
+    }
+
+    @Test
+    fun analysisFailureDegradesToDirectAnswer() = runBlocking {
+        enableClarification()
+        fakeClient.handler = {
+            if (fakeClient.requests.last().systemPrompt.contains("提问澄清助手")) {
+                flowOf(ChatStreamEvent.Failed("network"))
+            } else {
+                flowOf(
+                    ChatStreamEvent.Delta("direct"),
+                    ChatStreamEvent.Completed("stop"),
+                )
+            }
+        }
+
+        viewModel.updateInput("帮我做个计划")
+        viewModel.send()
+        awaitState { it.messages.lastOrNull()?.content == "direct" && !it.isStreaming }
+
+        assertThat(viewModel.state.value.clarifyNotice).isEqualTo("已跳过澄清")
+        assertThat(fakeClient.requests).hasSize(2)
+        assertThat(repository.getClarifications(viewModel.state.value.conversationId!!)).isEmpty()
+    }
+
+    @Test
+    fun clarifyPromptAndLimitReachAnalyzeRequest() = runBlocking {
+        enableClarification(maxQuestions = 9)
+        viewModel.saveSettings(
+            viewModel.state.value.settings.copy(clarifyPrompt = "最多 __MAX__ 个问题"),
+        )
+        awaitState { it.settings.clarifyPrompt == "最多 __MAX__ 个问题" }
+        fakeClient.handler = {
+            flowOf(
+                ChatStreamEvent.Delta("""{"needClarification":false}"""),
+                ChatStreamEvent.Completed("stop"),
+            )
+        }
+
+        viewModel.updateInput("问题")
+        viewModel.send()
+        awaitState { it.messages.isNotEmpty() && !it.isStreaming }
+
+        val analyzeRequest = fakeClient.requests.first()
+        assertThat(analyzeRequest.systemPrompt).isEqualTo("最多 9 个问题")
+        assertThat(analyzeRequest.tools).isEmpty()
+        assertThat(analyzeRequest.generation!!.temperature).isEqualTo(0.2f)
+    }
+
+    @Test
+    fun expertWithoutClarifyRuleNeverAnalyzesEvenInAlwaysMode() = runBlocking {
+        val created = expertRepository.create(
+            ExpertDraft(
+                name = "无澄清专家",
+                description = "",
+                prompt = "直接回答。",
+                rules = "FORMAT,ACCURACY,ATTACHMENTS,SEARCH",
+            ),
+        )
+        val expertId = (created as ExpertResult.Success).expert.id
+        awaitState { state -> state.experts.any { it.id == expertId } }
+        viewModel.selectExpert(expertId)
+        awaitState { it.activeExpert?.id == expertId }
+        viewModel.saveSettings(
+            viewModel.state.value.settings.copy(clarifyMode = ClarifyMode.ALWAYS),
+        )
+        awaitState { it.settings.clarifyMode == ClarifyMode.ALWAYS }
+        fakeClient.respond("answer")
+
+        viewModel.updateInput("帮我做个计划")
+        viewModel.send()
+        awaitState { it.messages.lastOrNull()?.content == "answer" && !it.isStreaming }
+
+        assertThat(fakeClient.requests).hasSize(1)
+        assertThat(viewModel.state.value.clarifyPhase).isEqualTo(ClarifyPhase.IDLE)
+    }
+
+    @Test
+    fun awaitingClarificationBlocksConversationSwitchAndNewConversation() = runBlocking {
+        enableClarification()
+        fakeClient.handler = {
+            if (fakeClient.requests.last().systemPrompt.contains("提问澄清助手")) {
+                flowOf(
+                    ChatStreamEvent.Delta(CLARIFY_JSON),
+                    ChatStreamEvent.Completed("stop"),
+                )
+            } else {
+                flowOf(ChatStreamEvent.Completed("stop"))
+            }
+        }
+        viewModel.updateInput("帮我做个计划")
+        viewModel.send()
+        awaitState { it.clarifyPhase == ClarifyPhase.AWAITING }
+        val conversationId = viewModel.state.value.conversationId!!
+        val other = repository.createConversation()
+        awaitState { state -> state.conversations.any { it.id == other.id } }
+
+        viewModel.selectConversation(other.id)
+        viewModel.newConversation()
+
+        assertThat(viewModel.state.value.conversationId).isEqualTo(conversationId)
+        assertThat(viewModel.state.value.clarifyPhase).isEqualTo(ClarifyPhase.AWAITING)
+    }
+
+    private suspend fun enableClarification(maxQuestions: Int = 6) {
+        viewModel.saveSettings(
+            viewModel.state.value.settings.copy(
+                clarifyMode = ClarifyMode.SMART,
+                clarifyMaxQuestions = maxQuestions,
+            ),
+        )
+        awaitState {
+            it.settings.clarifyMode == ClarifyMode.SMART &&
+                it.settings.clarifyMaxQuestions == maxQuestions
+        }
+    }
+
     private suspend fun awaitState(
         timeoutMs: Long = 5_000,
         predicate: (ChatUiState) -> Boolean,
@@ -713,4 +929,11 @@ class ChatViewModelTest {
         val systemPrompt: String,
         val tools: List<String>,
     )
+
+    private companion object {
+        const val CLARIFY_JSON =
+            """{"needClarification":true,"reason":"缺少约束","questions":[""" +
+                """{"id":"q1","question":"训练目标？","allowCustom":true,"options":[""" +
+                """{"id":"o1","label":"增肌"},{"id":"o2","label":"减脂"}]}]}"""
+    }
 }
