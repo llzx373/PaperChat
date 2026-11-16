@@ -15,6 +15,7 @@ coil = "3.6.3"
 commonmark = "0.30.0"
 pdfbox = "2.0.27.0"
 ratex = "0.1.15"
+androidsvg = "1.4"
 haze = "1.7.3"
 junit = "4.13.2"
 truth = "1.4.4"
@@ -63,6 +64,7 @@ commonmark-ext-task-list-items = { module = "org.commonmark:commonmark-ext-task-
 
 pdfbox-android = { module = "com.tom-roush:pdfbox-android", version.ref = "pdfbox" }
 ratex-android = { module = "io.github.erweixin:ratex-android", version.ref = "ratex" }
+androidsvg = { module = "com.caverock:androidsvg-aar", version.ref = "androidsvg" }
 haze = { module = "dev.chrisbanes.haze:haze", version.ref = "haze" }
 
 junit = { module = "junit:junit", version.ref = "junit" }

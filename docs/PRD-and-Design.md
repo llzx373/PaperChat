@@ -358,6 +358,7 @@ v1.0 不实现。后续版本使用系统语音输入与 TTS，不申请后台�
 | 任务列表 | `[x]` | 只读勾选样式 |
 | 脚注 `[1]` | `[x]` | 引用上标可点击定位来源 |
 | 数学公式 | `[x]` | 四种常用定界符；RaTeX 原生离线渲染，行内基线对齐、块公式滚动与源码复制 |
+| Mermaid 图表 | `[x]` | `mermaid` 代码块；Merman 原生 Rust 渲染 SVG，AndroidSVG 栅格化；支持 flowchart / sequence / class / state / ER / gantt / mindmap 等家族，横向滚动、复制源码、失败回退 |
 | HTML 内联 | `[x]` | 常见标签映射为样式，其余按纯文本展示 |
 
 #### FR-RENDER-02 代码块 `[x]`
@@ -376,6 +377,16 @@ v1.0 不实现。后续版本使用系统语音输入与 TTS，不申请后台�
 
 - 回答中的 `[n]` 渲染为上标样式，点击滚动并高亮对应来源。
 - 来源统一展示在回答底部。
+
+#### FR-RENDER-05 Mermaid 图表 `[x]`
+
+- 回答中的 `mermaid` 围栏块通过 Merman Android AAR（Rust + JNI）离线渲染为 SVG，不引入 WebView 或 JavaScript 运行时。
+- SVG 使用 `resvg-safe` 管线（移除 `foreignObject`），再由 AndroidSVG 栅格化为位图，按屏幕密度缩放并支持横向滚动。
+- 渲染结果按源码、主题与缩放比例缓存；失败时回退为带语言标签的源码块，并在上方提示。
+- 流式输出中围栏未闭合时保持源码块显示，闭合后再切换为图表，避免反复重排。
+- 深色模式向 Merman 传入 `dark` 主题；图表卡片沿用纸面内容底色。
+- 已验证 flowchart、sequence、class、state、ER、pie、gantt、mindmap、timeline、journey、gitGraph、quadrantChart、xychart、sankey、requirement；其余族由 Merman 支持，失败时回退源码。
+- 仅打包 `arm64-v8a` 与 `x86_64` 两个 ABI。
 
 ### 3.5 搜索与搜索提供商
 

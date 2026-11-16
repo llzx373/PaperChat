@@ -46,6 +46,9 @@ android {
         versionName = "0.4.0-18"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         manifestPlaceholders["markdownBenchmarkExported"] = "false"
+        ndk {
+            abiFilters += listOf("arm64-v8a", "x86_64")
+        }
     }
 
     signingConfigs {
@@ -170,6 +173,8 @@ dependencies {
     implementation(libs.commonmark.ext.task.list.items)
     implementation(libs.pdfbox.android)
     implementation(libs.ratex.android)
+    implementation(files("libs/merman-android-v0.10.0.aar"))
+    implementation(libs.androidsvg)
     implementation(libs.haze)
     implementation(libs.androidx.profileinstaller)
 

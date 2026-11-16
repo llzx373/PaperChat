@@ -292,4 +292,23 @@ class MarkdownViewTest {
         compose.onNodeWithText("fun answer(): Int = 42", substring = true).assertExists()
         compose.onNodeWithContentDescription("复制代码").assertExists()
     }
+
+    @Test
+    fun rendersMermaidDiagramBlock() {
+        show(
+            """
+            ```mermaid
+            flowchart LR
+              A[开始] --> B[结束]
+            ```
+            """.trimIndent(),
+        )
+
+        compose.waitUntil(timeoutMillis = 10_000) {
+            compose.onAllNodesWithContentDescription("Mermaid 图表")
+                .fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithContentDescription("Mermaid 图表").assertExists()
+        compose.onNodeWithContentDescription("复制 Mermaid 源码").assertExists()
+    }
 }

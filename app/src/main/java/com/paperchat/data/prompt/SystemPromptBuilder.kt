@@ -7,7 +7,7 @@ import java.time.format.DateTimeFormatter
 
 object SystemPromptBuilder {
     const val BASE_IDENTITY = "你是 PaperChat 中的 AI 助手，运行在用户的手机上。"
-    const val FORMAT_RULE = "请用简洁、结构化的 Markdown 回答，代码块标注语言。"
+    const val FORMAT_RULE = "请用简洁、结构化的 Markdown 回答，代码块标注语言。需要画流程图、时序图、状态图或关系图时，使用 ```mermaid 代码块。"
     const val ACCURACY_RULE = "不要编造事实；不确定时直接说明。回答语言与用户一致。"
     const val ATTACHMENT_RULE = "用户可能发送图片或文件；文件内容会以 <document name=\"...\"> 包裹，请结合文件内容回答。"
     const val CONTINUATION_RULE = "你正在续写一条被中断的助手回复。请从断开处自然继续，不要重复已经输出的内容，也不要重新开头。"

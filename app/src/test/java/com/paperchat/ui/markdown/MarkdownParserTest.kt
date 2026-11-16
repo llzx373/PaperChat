@@ -57,6 +57,49 @@ class MarkdownParserTest {
     }
 
     @Test
+    fun parsesClosedMermaidFenceAsMermaidBlock() {
+        val blocks = MarkdownParser.parse(
+            """
+            ```mermaid
+            flowchart LR
+              A --> B
+            ```
+            """.trimIndent(),
+        )
+
+        val mermaid = blocks.single() as MdBlock.Mermaid
+        assertThat(mermaid.source).isEqualTo("flowchart LR\n  A --> B")
+    }
+
+    @Test
+    fun keepsUnclosedMermaidFenceAsCodeWhileStreaming() {
+        val blocks = MarkdownParser.parse(
+            """
+            ```mermaid
+            flowchart LR
+              A --> B
+            """.trimIndent(),
+        )
+
+        val code = blocks.single() as MdBlock.Code
+        assertThat(code.language).isEqualTo("mermaid")
+        assertThat(code.code).contains("flowchart LR")
+    }
+
+    @Test
+    fun detectsMermaidFenceClosureAfterIncrementalStreaming() {
+        val preamble = buildString {
+            repeat(12) { append("第 $it 段内容。\n\n") }
+        }
+        val partial = preamble + "```mermaid\nflowchart LR\n  A --> B\n"
+        val first = MarkdownParser.parseStreaming(null, partial)
+        assertThat(first.blocks.last()).isInstanceOf(MdBlock.Code::class.java)
+
+        val second = MarkdownParser.parseStreaming(first, "$partial```\n")
+        assertThat(second.blocks.last()).isInstanceOf(MdBlock.Mermaid::class.java)
+    }
+
+    @Test
     fun parsesTableColumnAlignments() {
         val table = MarkdownParser.parse(
             """

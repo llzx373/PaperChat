@@ -26,6 +26,7 @@
 - 服务商连接测试：显示延迟与可读错误
 - 自研块级 Markdown 渲染：标题、段落、列表与任务列表、引用、代码块（多语言高亮）、表格（对齐与自适应列宽）、块级与行内图片、裸链接、常见内联 HTML、引用上标与文本选择
 - Markdown / LaTeX 阅读：`$...$`、`$$...$$`、`\(...\)`、`\[...\]`，RaTeX 原生 Canvas 离线渲染；行内公式基线对齐，块公式支持横向滚动、复制源码、失败源码回退与 TalkBack 描述；代码、链接地址和货币不误解析
+- Mermaid 图表：`mermaid` 代码块由 Merman 原生 Rust 引擎离线渲染为 SVG，再由 AndroidSVG 栅格化；支持 flowchart、sequence、class、state、ER、gantt、mindmap、timeline、pie 等家族，横向滚动、复制源码、失败回退，流式未闭合时保持源码显示
 - 网页搜索：DeepSeek Search（默认）与 Bocha，可在输入栏长按 chip 切换
 - 搜索开关：开 / 关两态，按会话记忆；开启后由模型决定是否检索，不强制搜索
 - 搜索提供商面板：DeepSeek / Bocha 独立配置端点、Key、条目数、超时、正文抓取与 freshness，并支持启用 / 禁用与测试搜索

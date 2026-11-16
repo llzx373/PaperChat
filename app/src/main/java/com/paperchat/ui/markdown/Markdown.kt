@@ -135,6 +135,7 @@ sealed interface MdBlock {
     data class OrderedList(val start: Int, val items: List<MdListItem>) : MdBlock
     data class Quote(val children: List<MdBlock>) : MdBlock
     data class Code(val language: String?, val code: String) : MdBlock
+    data class Mermaid(val source: String) : MdBlock
     data class MathBlock(val latex: String) : MdBlock
     data class Image(val url: String, val alt: String) : MdBlock
     data class Table(
@@ -189,6 +190,8 @@ object MarkdownParser {
         .build()
 
     private val protectedMath = ThreadLocal<Map<String, ProtectedMath>>()
+    private val currentSource = ThreadLocal<String>()
+    private val currentSourceOffset = ThreadLocal<Int>()
 
     fun parse(markdown: String): List<MdBlock> = parseStreaming(null, markdown).blocks
 
@@ -197,9 +200,11 @@ object MarkdownParser {
         val protectedMarkdown = protectMath(markdown)
         val source = protectedMarkdown.markdown
         protectedMath.set(protectedMarkdown.formulas)
+        currentSource.set(source)
         return try {
             val reusableCount = reusableBlockCount(previous, source)
             val tailStart = previous?.blockEnds?.getOrNull(reusableCount - 1) ?: 0
+            currentSourceOffset.set(tailStart)
             val document = parser.parse(source.substring(tailStart)) as Document
             val tail = readBlocks(document, tailStart)
             ParsedMarkdown(
@@ -209,6 +214,8 @@ object MarkdownParser {
             )
         } finally {
             protectedMath.remove()
+            currentSource.remove()
+            currentSourceOffset.remove()
         }
     }
 
@@ -253,10 +260,7 @@ object MarkdownParser {
         is BulletList -> MdBlock.BulletList(listItems(node))
         is OrderedList -> MdBlock.OrderedList(node.markerStartNumber ?: 1, listItems(node))
         is BlockQuote -> MdBlock.Quote(toBlocks(node))
-        is FencedCodeBlock -> MdBlock.Code(
-            language = node.info?.trim()?.substringBefore(' ')?.takeIf { it.isNotBlank() },
-            code = node.literal.orEmpty(),
-        )
+        is FencedCodeBlock -> fencedBlock(node)
         is IndentedCodeBlock -> MdBlock.Code(null, node.literal.orEmpty())
         is ThematicBreak -> MdBlock.Rule
         is TableBlock -> tableBlock(node)
@@ -267,6 +271,33 @@ object MarkdownParser {
             val inlines = toInlines(node)
             if (inlines.isEmpty()) null else MdBlock.Paragraph(inlines)
         }
+    }
+
+    private fun fencedBlock(node: FencedCodeBlock): MdBlock {
+        val language = node.info?.trim()?.substringBefore(' ')?.takeIf { it.isNotBlank() }
+        val code = node.literal.orEmpty()
+        return if (language.equals("mermaid", ignoreCase = true) && isFenceClosed(node)) {
+            MdBlock.Mermaid(code.trimEnd())
+        } else {
+            MdBlock.Code(language, code)
+        }
+    }
+
+    private fun isFenceClosed(node: FencedCodeBlock): Boolean {
+        val source = currentSource.get() ?: return true
+        val offset = currentSourceOffset.get() ?: 0
+        val start = node.sourceSpans.minOfOrNull { it.inputIndex }?.plus(offset) ?: return true
+        val end = node.sourceSpans.maxOfOrNull { it.inputIndex + it.length }?.plus(offset) ?: return true
+        if (start < 0 || end > source.length || end <= start) return false
+        val closingLine = source.substring(start, end)
+            .lineSequence()
+            .lastOrNull { it.isNotBlank() }
+            ?: return false
+        val trimmed = closingLine.trimStart(' ')
+        if (closingLine.length - trimmed.length > 3) return false
+        if (trimmed.length < node.fenceLength) return false
+        val fence = trimmed.take(node.fenceLength)
+        return fence.all { it == node.fenceChar } && trimmed.drop(node.fenceLength).isBlank()
     }
 
     private fun paragraphBlock(node: Paragraph): MdBlock? {
@@ -736,6 +767,8 @@ private fun MarkdownBlockView(
 
         is MdBlock.Code -> CodeBlockView(block, decorated)
 
+        is MdBlock.Mermaid -> MermaidBlockView(block, decorated)
+
         is MdBlock.MathBlock -> MathBlockView(block, decorated)
 
         is MdBlock.Image -> MarkdownImageView(block, decorated)
@@ -847,7 +880,7 @@ private fun MarkdownImageView(block: MdBlock.Image, modifier: Modifier = Modifie
 }
 
 @Composable
-private fun CodeBlockView(block: MdBlock.Code, modifier: Modifier = Modifier) {
+internal fun CodeBlockView(block: MdBlock.Code, modifier: Modifier = Modifier) {
     val colors = PaperTheme.colors
     val clipboard = LocalClipboardManager.current
     var copied by remember { mutableStateOf(false) }

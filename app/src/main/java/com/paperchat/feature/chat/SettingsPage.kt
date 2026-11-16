@@ -837,8 +837,12 @@ fun SettingsPage(
                 "Coil · Apache 2.0\n" +
                 "commonmark-java · BSD 2-Clause\n" +
                 "RaTeX · MIT（KaTeX 字体 · SIL OFL 1.1）\n" +
+                "Merman · MIT / Apache 2.0（ELK · EPL 2.0）\n" +
+                "AndroidSVG · Apache 2.0\n" +
                 "Material Icons · Apache 2.0\n\n" +
-                LocalContext.current.assets.open("licenses/RaTeX.txt").bufferedReader().use { it.readText() },
+                LocalContext.current.assets.open("licenses/RaTeX.txt").bufferedReader().use { it.readText() } +
+                "\n\n" +
+                LocalContext.current.assets.open("licenses/Merman.txt").bufferedReader().use { it.readText() },
             onDismiss = { dialog = null },
         )
 
