@@ -330,9 +330,6 @@ class ConversationRepository(
         database.clarificationDao().delete(id)
     }
 
-    suspend fun countClarifications(status: String, start: Long, end: Long) =
-        database.clarificationDao().countByStatus(status, start, end)
-
     suspend fun getContextCapsule(id: String) = database.contextCapsuleDao().get(id)
 
     suspend fun insertContextCapsule(capsule: ContextCapsuleEntity) {
@@ -405,7 +402,8 @@ class ConversationRepository(
         val conversation = dao.getConversation(conversationId) ?: return null
         val messages = dao.getActiveMessages(conversationId)
         val citations = dao.getCitations(conversationId)
-        return ConversationMarkdown.build(conversation, messages, citations)
+        val clarifications = database.clarificationDao().getForConversation(conversationId)
+        return ConversationMarkdown.build(conversation, messages, citations, clarifications)
     }
 
     private suspend fun refreshPreview(conversationId: String, updatedAt: Long? = null) {

@@ -10,6 +10,7 @@ import com.google.common.truth.Truth.assertThat
 import com.paperchat.data.AttachmentEntity
 import com.paperchat.data.AttachmentKind
 import com.paperchat.data.CitationEntity
+import com.paperchat.data.ClarificationEntity
 import com.paperchat.data.ConversationEntity
 import com.paperchat.data.ExpertEntity
 import com.paperchat.data.MessageEntity
@@ -300,6 +301,51 @@ class BackupServiceTest {
         assertThat(restored.rules).isEqualTo("FORMAT,CLARIFY")
         assertThat(com.paperchat.data.ExpertRule.isEnabled(restored.rules, com.paperchat.data.ExpertRule.CLARIFY))
             .isTrue()
+    }
+
+    @Test
+    fun backupRestoresClarificationsAndMapsMessageIds() = runBlocking {
+        seedConversation()
+        database.backupDao().insertClarifications(
+            listOf(
+                ClarificationEntity(
+                    id = "cl1",
+                    conversationId = "c1",
+                    messageId = "u1",
+                    sourceText = "Question",
+                    reason = "缺少约束",
+                    questionsJson = "[]",
+                    answersJson = "{\"q1\":{\"selected\":[\"o1\"],\"custom\":\"\"}}",
+                    answersText = "训练目标？ —— 增肌",
+                    status = "ANSWERED",
+                    providerId = "p1",
+                    modelId = "m1",
+                    createdAt = 4,
+                    updatedAt = 4,
+                ),
+            ),
+        )
+        val archive = export()
+
+        service.restore(archive.inputStream(), BackupRestoreMode.REPLACE)
+
+        val replaced = database.backupDao().getClarifications().single()
+        assertThat(replaced.id).isEqualTo("cl1")
+        assertThat(replaced.conversationId).isEqualTo("c1")
+        assertThat(replaced.messageId).isEqualTo("u1")
+        assertThat(replaced.answersText).isEqualTo("训练目标？ —— 增肌")
+
+        service.restore(archive.inputStream(), BackupRestoreMode.MERGE)
+
+        val mergedConversation = database.backupDao().getConversations().single { it.id != "c1" }
+        val mergedMessages = database.chatDao().getActiveMessages(mergedConversation.id)
+        val mergedClarification = database.backupDao().getClarifications()
+            .single { it.conversationId == mergedConversation.id }
+        assertThat(mergedClarification.id).isNotEqualTo("cl1")
+        assertThat(mergedClarification.messageId).isEqualTo(mergedMessages.first().id)
+        assertThat(mergedClarification.answersText).isEqualTo("训练目标？ —— 增肌")
+        assertThat(mergedClarification.providerId).isEqualTo("p1")
+        assertThat(mergedClarification.modelId).isEqualTo("m1")
     }
 
     private suspend fun seedConversation() {

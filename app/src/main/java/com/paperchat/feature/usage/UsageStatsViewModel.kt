@@ -43,6 +43,8 @@ data class UsageStatsUiState(
     val summary: UsageSummary = UsageSummary(),
     val days: List<UsageDayStat> = emptyList(),
     val models: List<UsageModelStat> = emptyList(),
+    val clarificationAnswered: Int = 0,
+    val clarificationSkipped: Int = 0,
     val selectedDate: LocalDate = LocalDate.now(),
     val notice: String? = null,
 )
@@ -52,6 +54,8 @@ private data class UsageContent(
     val summary: UsageSummary = UsageSummary(),
     val days: List<UsageDayStat> = emptyList(),
     val models: List<UsageModelStat> = emptyList(),
+    val clarificationAnswered: Int = 0,
+    val clarificationSkipped: Int = 0,
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -75,7 +79,8 @@ class UsageStatsViewModel(
         combine(
             repository.observeDays(yearStart, end, kind),
             repository.observeModels(periodStartMs, end, kind),
-        ) { days, models ->
+            repository.observeClarificationCounts(periodStartMs, end),
+        ) { days, models, clarifications ->
             UsageContent(
                 ready = true,
                 summary = UsageSummary.from(
@@ -83,6 +88,8 @@ class UsageStatsViewModel(
                 ),
                 days = days,
                 models = models,
+                clarificationAnswered = clarifications.first,
+                clarificationSkipped = clarifications.second,
             )
         }
     }.catch { error ->
@@ -100,6 +107,8 @@ class UsageStatsViewModel(
                 summary = content.summary,
                 days = content.days,
                 models = content.models,
+                clarificationAnswered = content.clarificationAnswered,
+                clarificationSkipped = content.clarificationSkipped,
                 notice = null,
             )
         }
@@ -134,6 +143,7 @@ class UsageStatsViewModel(
         fun kindLabel(kind: String?): String = when (kind) {
             UsageKind.CHAT -> "对话"
             UsageKind.COMPACT -> "上下文压缩"
+            UsageKind.CLARIFY -> "澄清判定"
             UsageKind.CONNECTION_TEST -> "连接测试"
             else -> "全部用途"
         }

@@ -57,5 +57,5 @@ interface ClarificationDao {
         "SELECT COUNT(*) FROM clarifications WHERE status = :status " +
             "AND createdAt >= :start AND createdAt < :end",
     )
-    suspend fun countByStatus(status: String, start: Long, end: Long): Int
+    fun observeCountByStatus(status: String, start: Long, end: Long): Flow<Int>
 }

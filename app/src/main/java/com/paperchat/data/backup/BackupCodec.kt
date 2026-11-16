@@ -19,7 +19,7 @@ internal const val CHAT_BACKGROUND_ENTRY = "appearance/chat-background"
 class BackupException(message: String, cause: Throwable? = null) : IOException(message, cause)
 
 internal object BackupCodec {
-    const val FORMAT_VERSION = 1
+    const val FORMAT_VERSION = 2
     private const val MANIFEST_ENTRY = "manifest.json"
     private const val DATA_ENTRY = "data.json"
     private const val MAX_METADATA_BYTES = 64L * 1024 * 1024
@@ -71,6 +71,7 @@ internal object BackupCodec {
                     messageCount = data.messages.size,
                     attachmentCount = data.attachments.size,
                     files = fileManifest,
+                    clarificationCount = data.clarifications.size,
                 )
                 validate(manifest, data)
                 if (files.keys != fileManifest.map { it.entry }.toSet()) {
@@ -169,13 +170,14 @@ internal object BackupCodec {
     }
 
     private fun validate(manifest: BackupManifest, data: BackupData) {
-        if (manifest.formatVersion != FORMAT_VERSION) {
+        if (manifest.formatVersion !in 1..FORMAT_VERSION) {
             throw BackupException("不支持的备份格式版本：${manifest.formatVersion}")
         }
         if (manifest.databaseVersion <= 0) throw BackupException("备份数据库版本无效")
         if (manifest.conversationCount != data.conversations.size ||
             manifest.messageCount != data.messages.size ||
-            manifest.attachmentCount != data.attachments.size
+            manifest.attachmentCount != data.attachments.size ||
+            manifest.clarificationCount != data.clarifications.size
         ) {
             throw BackupException("备份条目计数不一致")
         }
@@ -188,6 +190,7 @@ internal object BackupCodec {
         data.experts.uniqueIds("专家")
         data.contextCapsules.uniqueIds("摘要")
         data.usageRecords.uniqueIds("统计记录")
+        data.clarifications.uniqueIds("澄清")
         if (data.providers.count { it.isLocked } > 1) {
             throw BackupException("备份包含多个锁定供应商")
         }
@@ -223,6 +226,17 @@ internal object BackupCodec {
         }
         if (data.attachments.any { it.messageId !in messages }) {
             throw BackupException("备份包含无效的消息附件")
+        }
+        data.clarifications.forEach { clarification ->
+            if (clarification.conversationId !in conversations) {
+                throw BackupException("备份包含无效的澄清会话")
+            }
+            val messageId = clarification.messageId ?: return@forEach
+            val message = messagesById[messageId]
+                ?: throw BackupException("备份澄清引用了不存在的消息")
+            if (message.conversationId != clarification.conversationId) {
+                throw BackupException("备份澄清消息属于其他会话")
+            }
         }
         data.contextCapsules.forEach { capsule ->
             if (capsule.conversationId !in conversations || capsule.summary.isBlank() ||
@@ -301,6 +315,7 @@ internal object BackupCodec {
                 is com.paperchat.data.ExpertEntity -> item.id
                 is com.paperchat.data.ContextCapsuleEntity -> item.id
                 is com.paperchat.data.usage.UsageRecordEntity -> item.id
+                is com.paperchat.data.ClarificationEntity -> item.id
                 else -> error("Unsupported backup entity")
             }
             if (id.isBlank()) throw BackupException("$label ID 为空")

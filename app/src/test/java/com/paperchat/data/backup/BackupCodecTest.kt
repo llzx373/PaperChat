@@ -2,6 +2,7 @@ package com.paperchat.data.backup
 
 import com.google.common.truth.Truth.assertThat
 import com.paperchat.data.CitationEntity
+import com.paperchat.data.ClarificationEntity
 import com.paperchat.data.ConversationEntity
 import com.paperchat.data.ExpertEntity
 import com.paperchat.data.MessageEntity
@@ -51,6 +52,63 @@ class BackupCodecTest {
     }
 
     @Test
+    fun roundTripPreservesClarificationRecords() {
+        val clarification = ClarificationEntity(
+            id = "cl1",
+            conversationId = "c1",
+            messageId = "u1",
+            sourceText = "帮我做个训练计划",
+            reason = "缺少约束",
+            questionsJson = "[]",
+            answersJson = "{}",
+            answersText = "训练目标？ —— 增肌",
+            status = "ANSWERED",
+            providerId = "p1",
+            modelId = "model1",
+            createdAt = 3,
+            updatedAt = 4,
+        )
+        val output = ByteArrayOutputStream()
+
+        BackupCodec.write(
+            output = output,
+            data = sampleData().copy(
+                clarifications = listOf(clarification),
+                attachments = emptyList(),
+            ),
+            files = emptyMap(),
+            appVersion = "1.2.3",
+            databaseVersion = 12,
+            exportedAt = 1234,
+        )
+        val restored = BackupCodec.read(ByteArrayInputStream(output.toByteArray()))
+
+        assertThat(restored.manifest.formatVersion).isEqualTo(2)
+        assertThat(restored.manifest.clarificationCount).isEqualTo(1)
+        assertThat(restored.data.clarifications.single().answersText)
+            .isEqualTo("训练目标？ —— 增肌")
+    }
+
+    @Test
+    fun acceptsVersion1BackupWithoutClarifications() {
+        val archive = transformZip(validArchive()) { name, bytes ->
+            if (name == "manifest.json") {
+                bytes.toString(Charsets.UTF_8)
+                    .replace("\"formatVersion\":2", "\"formatVersion\":1")
+                    .replace(",\"clarificationCount\":0", "")
+                    .toByteArray(Charsets.UTF_8)
+            } else {
+                bytes
+            }
+        }
+
+        val restored = BackupCodec.read(ByteArrayInputStream(archive))
+
+        assertThat(restored.manifest.formatVersion).isEqualTo(1)
+        assertThat(restored.data.clarifications).isEmpty()
+    }
+
+    @Test
     fun rejectsChecksumMismatch() {
         val archive = validArchive()
         val corrupted = transformZip(archive) { name, bytes ->
@@ -66,7 +124,7 @@ class BackupCodecTest {
     fun rejectsUnsupportedFormatVersion() {
         val archive = transformZip(validArchive()) { name, bytes ->
             if (name == "manifest.json") {
-                bytes.toString(Charsets.UTF_8).replace("\"formatVersion\":1", "\"formatVersion\":99")
+                bytes.toString(Charsets.UTF_8).replace("\"formatVersion\":2", "\"formatVersion\":99")
                     .toByteArray(Charsets.UTF_8)
             } else {
                 bytes

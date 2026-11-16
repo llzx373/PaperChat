@@ -13,8 +13,10 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.height
 import com.google.common.truth.Truth.assertThat
+import com.paperchat.data.ClarificationEntity
 import com.paperchat.data.clarify.ClarifyAnswer
 import com.paperchat.data.clarify.ClarifyOption
+import com.paperchat.data.clarify.ClarifyProtocol
 import com.paperchat.data.clarify.ClarifyQuestion
 import com.paperchat.ui.theme.PaperChatTheme
 import org.junit.Rule
@@ -202,6 +204,47 @@ class ClarificationCardTest {
             .getUnclippedBoundsInRoot().height
 
         assertThat(kotlin.math.abs((tenHeight - oneHeight).value)).isLessThan(0.5f)
+    }
+
+    @Test
+    fun recordViewExpandsAnsweredClarifications() {
+        val questions = listOf(
+            ClarifyQuestion(
+                id = "q1",
+                question = "目标？",
+                options = listOf(ClarifyOption("o1", "增肌")),
+            ),
+            ClarifyQuestion(id = "q2", question = "膝盖状态？"),
+        )
+        val record = ClarificationEntity(
+            id = "cl1",
+            conversationId = "c1",
+            messageId = "m1",
+            sourceText = "原始问题",
+            questionsJson = ClarifyProtocol.encodeQuestions(questions),
+            answersJson = ClarifyProtocol.encodeAnswers(
+                mapOf(
+                    "q1" to ClarifyAnswer(selected = listOf("o1")),
+                    "q2" to ClarifyAnswer(custom = "医生有限制"),
+                ),
+            ),
+            answersText = "目标？ —— 增肌\n膝盖状态？ —— 医生有限制",
+            status = "ANSWERED",
+            createdAt = 1,
+            updatedAt = 1,
+        )
+        rule.setContent {
+            PaperChatTheme(motionScale = 0f) {
+                ClarificationRecordView(records = listOf(record))
+            }
+        }
+
+        rule.onNodeWithText("澄清记录 · 2 问").assertExists()
+        rule.onNodeWithText("目标？ —— 增肌").assertDoesNotExist()
+        rule.onNodeWithText("澄清记录 · 2 问").performClick()
+        rule.waitForIdle()
+        rule.onNodeWithText("目标？ —— 增肌").assertExists()
+        rule.onNodeWithText("膝盖状态？ —— 医生有限制").assertExists()
     }
 
     @Test

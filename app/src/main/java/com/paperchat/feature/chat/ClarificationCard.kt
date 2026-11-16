@@ -37,8 +37,11 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import com.paperchat.data.ClarificationEntity
 import com.paperchat.data.clarify.ClarifyAnswer
+import com.paperchat.data.clarify.ClarifyProtocol
 import com.paperchat.data.clarify.ClarifyQuestion
+import com.paperchat.data.clarify.ClarifyStatus
 import com.paperchat.data.settings.MotionScale
 import com.paperchat.ui.component.PaperChoiceChip
 import com.paperchat.ui.component.PaperTextField
@@ -365,6 +368,66 @@ private fun QuestionPage(
                 singleLine = false,
                 minLines = 2,
             )
+        }
+    }
+}
+
+@Composable
+fun ClarificationRecordView(
+    records: List<ClarificationEntity>,
+    modifier: Modifier = Modifier,
+) {
+    val colors = PaperTheme.colors
+    val answered = records.filter {
+        it.status == ClarifyStatus.ANSWERED && !it.answersText.isNullOrBlank()
+    }
+    if (answered.isEmpty()) return
+    var expanded by remember(answered.map { it.id }) { mutableStateOf(false) }
+    val questionCount = answered.sumOf { ClarifyProtocol.decodeQuestions(it.questionsJson).size }
+    val description = "澄清记录，共 $questionCount 问，${if (expanded) "已展开" else "已收起"}"
+
+    Column(modifier = modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier
+                .minimumInteractiveComponentSize()
+                .clip(RoundedCornerShape(8.dp))
+                .clickable(role = Role.Button) { expanded = !expanded }
+                .semantics { contentDescription = description }
+                .padding(horizontal = 2.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "澄清记录 · $questionCount 问",
+                style = MaterialTheme.typography.labelMedium,
+                color = colors.inkTertiary,
+            )
+            Spacer(Modifier.width(4.dp))
+            Text(
+                text = if (expanded) "▴" else "▾",
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.inkTertiary,
+            )
+        }
+        if (expanded) {
+            Column(
+                modifier = Modifier.padding(start = 8.dp, top = 2.dp, bottom = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                answered.forEach { record ->
+                    val questions = ClarifyProtocol.decodeQuestions(record.questionsJson)
+                    val answers = ClarifyProtocol.decodeAnswers(record.answersJson)
+                    questions.forEach { question ->
+                        val answer = answers[question.id]
+                            ?.let { ClarifyProtocol.answerText(question, it) }
+                            ?: return@forEach
+                        Text(
+                            text = "${question.question} —— $answer",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.inkSecondary,
+                        )
+                    }
+                }
+            }
         }
     }
 }

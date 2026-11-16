@@ -55,7 +55,8 @@ class AppContainer(context: Context) {
         secrets = secretStore,
         settingsStore = settingsStore,
     )
-    val usageRepository: UsageRepository = UsageRepository(database.usageDao())
+    val usageRepository: UsageRepository =
+        UsageRepository(database.usageDao(), database.clarificationDao())
     val usageRecorder: UsageRecorder = UsageRecorder(database.usageDao())
     val llmClientFactory: LlmClientFactory = LlmClientFactory()
     val networkStatus: NetworkStatus = AndroidNetworkStatus(appContext)

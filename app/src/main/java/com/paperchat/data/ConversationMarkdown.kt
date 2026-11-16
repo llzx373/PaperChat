@@ -1,5 +1,6 @@
 package com.paperchat.data
 
+import com.paperchat.data.clarify.ClarifyStatus
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -16,9 +17,17 @@ object ConversationMarkdown {
         conversation: ConversationEntity,
         messages: List<MessageEntity>,
         citations: List<CitationEntity>,
+        clarifications: List<ClarificationEntity> = emptyList(),
         exportedAt: Long = System.currentTimeMillis(),
     ): ConversationExport {
         val citationsByMessage = citations.groupBy { it.messageId }
+        val clarificationsByMessage = clarifications
+            .filter {
+                it.status == ClarifyStatus.ANSWERED &&
+                    it.messageId != null &&
+                    !it.answersText.isNullOrBlank()
+            }
+            .groupBy { it.messageId.orEmpty() }
 
         val body = buildString {
             append("# ").append(conversation.title.ifBlank { "新纸" }).append("\n\n")
@@ -27,6 +36,17 @@ object ConversationMarkdown {
             messages.filter { it.content.isNotBlank() }.forEach { message ->
                 append("## ").append(roleLabel(message.role)).append("\n\n")
                 append(message.content.trim()).append("\n\n")
+
+                val messageClarifications = clarificationsByMessage[message.id].orEmpty()
+                if (messageClarifications.isNotEmpty()) {
+                    append("> **澄清记录**\n")
+                    messageClarifications.forEach { clarification ->
+                        clarification.answersText.orEmpty().lineSequence().forEach { line ->
+                            append("> ").append(line).append("\n")
+                        }
+                    }
+                    append("\n")
+                }
 
                 val messageCitations = citationsByMessage[message.id].orEmpty()
                 if (messageCitations.isNotEmpty()) {

@@ -61,6 +61,63 @@ class ConversationMarkdownTest {
     }
 
     @Test
+    fun includesAnsweredClarificationRecordsUnderUserMessage() {
+        val messages = listOf(
+            MessageEntity(
+                id = "user",
+                conversationId = conversation.id,
+                role = MessageRole.USER,
+                content = "帮我做个训练计划",
+                createdAt = 1_000,
+            ),
+            MessageEntity(
+                id = "assistant",
+                conversationId = conversation.id,
+                role = MessageRole.ASSISTANT,
+                content = "按你的增肌目标安排。",
+                createdAt = 2_000,
+            ),
+        )
+        val clarifications = listOf(
+            ClarificationEntity(
+                id = "cl1",
+                conversationId = conversation.id,
+                messageId = "user",
+                sourceText = "帮我做个训练计划",
+                questionsJson = "[]",
+                answersJson = "{}",
+                answersText = "训练目标？ —— 增肌\n膝盖状态？ —— 医生有限制",
+                status = "ANSWERED",
+                createdAt = 3,
+                updatedAt = 3,
+            ),
+            ClarificationEntity(
+                id = "cl2",
+                conversationId = conversation.id,
+                messageId = "user",
+                sourceText = "跳过",
+                questionsJson = "[]",
+                status = "SKIPPED",
+                createdAt = 4,
+                updatedAt = 4,
+            ),
+        )
+
+        val export = ConversationMarkdown.build(
+            conversation = conversation,
+            messages = messages,
+            citations = emptyList(),
+            clarifications = clarifications,
+            exportedAt = 0,
+        )
+
+        assertTrue(export.markdown.contains("> **澄清记录**"))
+        assertTrue(export.markdown.contains("> 训练目标？ —— 增肌"))
+        assertTrue(export.markdown.contains("> 膝盖状态？ —— 医生有限制"))
+        assertFalse(export.markdown.contains("跳过"))
+    }
+
+    @Test
     fun skipsEmptyPlaceholderMessages() {
         val messages = listOf(
             MessageEntity(

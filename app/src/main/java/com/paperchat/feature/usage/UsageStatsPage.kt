@@ -137,6 +137,7 @@ fun UsageStatsPage(
                         null to "全部用途",
                         UsageKind.CHAT to "对话",
                         UsageKind.COMPACT to "压缩",
+                        UsageKind.CLARIFY to "澄清",
                         UsageKind.CONNECTION_TEST to "连接测试",
                     ).forEach { (kind, label) ->
                         PaperChoiceChip(
@@ -160,6 +161,18 @@ fun UsageStatsPage(
                     style = MaterialTheme.typography.bodySmall,
                     color = colors.inkSecondary,
                 )
+                val clarificationTotal =
+                    state.clarificationAnswered + state.clarificationSkipped
+                if (clarificationTotal > 0) {
+                    Spacer(Modifier.height(8.dp))
+                    val skipRate = state.clarificationSkipped * 100 / clarificationTotal
+                    Text(
+                        text = "澄清：作答 ${state.clarificationAnswered} · " +
+                            "跳过 ${state.clarificationSkipped}（${skipRate}%）",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.inkTertiary,
+                    )
+                }
                 Spacer(Modifier.height(32.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     PaperSectionTitle("近一年")

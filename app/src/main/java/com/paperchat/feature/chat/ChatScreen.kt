@@ -79,6 +79,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.paperchat.data.AttachmentEntity
 import com.paperchat.data.AttachmentKind
 import com.paperchat.data.ExpertResult
+import com.paperchat.data.MessageRole
 import com.paperchat.data.settings.GenerationCapabilities
 import com.paperchat.data.settings.GenerationOverrides
 import com.paperchat.feature.experts.ExpertDetailPage
@@ -883,6 +884,11 @@ private fun ChatPage(
                         onSwitchBranch = viewModel::switchBranch,
                         modifier = if (shouldEmerge) Modifier.paperEmerge() else Modifier,
                     )
+                    if (message.role == MessageRole.USER) {
+                        ClarificationRecordView(
+                            records = state.clarificationRecords[message.id].orEmpty(),
+                        )
+                    }
                     activeCapsules[message.id]?.let { capsule ->
                         ContextCapsuleView(
                             capsule = capsule,

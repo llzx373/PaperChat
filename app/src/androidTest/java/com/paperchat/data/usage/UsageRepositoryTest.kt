@@ -71,6 +71,54 @@ class UsageRepositoryTest {
     }
 
     @Test
+    fun clarificationAnsweredAndSkippedCountsAreObservable() = runBlocking {
+        val conversation = com.paperchat.data.ConversationEntity(
+            id = "c1",
+            title = "会话",
+            createdAt = 1,
+            updatedAt = 1,
+        )
+        val message = com.paperchat.data.MessageEntity(
+            id = "m1",
+            conversationId = "c1",
+            role = com.paperchat.data.MessageRole.USER,
+            content = "问题",
+            createdAt = 1,
+        )
+        database.chatDao().insertConversation(conversation)
+        database.chatDao().insertMessage(message)
+        database.clarificationDao().upsert(
+            com.paperchat.data.ClarificationEntity(
+                id = "answered",
+                conversationId = "c1",
+                messageId = "m1",
+                sourceText = "问题",
+                questionsJson = "[]",
+                status = com.paperchat.data.clarify.ClarifyStatus.ANSWERED,
+                createdAt = 10,
+                updatedAt = 10,
+            ),
+        )
+        database.clarificationDao().upsert(
+            com.paperchat.data.ClarificationEntity(
+                id = "skipped",
+                conversationId = "c1",
+                sourceText = "问题",
+                questionsJson = "[]",
+                status = com.paperchat.data.clarify.ClarifyStatus.SKIPPED,
+                createdAt = 11,
+                updatedAt = 11,
+            ),
+        )
+        val repository = UsageRepository(dao, database.clarificationDao())
+
+        val counts = repository.observeClarificationCounts(0, Long.MAX_VALUE).first()
+
+        assertThat(counts).isEqualTo(1 to 1)
+        assertThat(repository.observeClarificationCounts(0, 10).first()).isEqualTo(0 to 0)
+    }
+
+    @Test
     fun staleRunningRecordsBecomeInterrupted() = runBlocking {
         recorder.start(request("model-a"))
 

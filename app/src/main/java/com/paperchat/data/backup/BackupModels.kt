@@ -2,6 +2,7 @@ package com.paperchat.data.backup
 
 import com.paperchat.data.AttachmentEntity
 import com.paperchat.data.CitationEntity
+import com.paperchat.data.ClarificationEntity
 import com.paperchat.data.ContextCapsuleEntity
 import com.paperchat.data.ConversationEntity
 import com.paperchat.data.ExpertEntity
@@ -89,6 +90,7 @@ data class BackupData(
     val experts: List<ExpertEntity> = emptyList(),
     val contextCapsules: List<ContextCapsuleEntity> = emptyList(),
     val usageRecords: List<com.paperchat.data.usage.UsageRecordEntity> = emptyList(),
+    val clarifications: List<ClarificationEntity> = emptyList(),
     val settings: BackupSettings = BackupSettings(),
 )
 
@@ -109,6 +111,7 @@ data class BackupManifest(
     val messageCount: Int,
     val attachmentCount: Int,
     val files: List<BackupFileManifest>,
+    val clarificationCount: Int = 0,
 )
 
 data class BackupPreview(

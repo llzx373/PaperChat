@@ -63,6 +63,12 @@ interface BackupDao {
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertContextCapsules(items: List<ContextCapsuleEntity>)
 
+    @Query("SELECT * FROM clarifications")
+    suspend fun getClarifications(): List<com.paperchat.data.ClarificationEntity>
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertClarifications(items: List<com.paperchat.data.ClarificationEntity>)
+
     @Query("SELECT * FROM usage_records")
     suspend fun getUsageRecords(): List<com.paperchat.data.usage.UsageRecordEntity>
 

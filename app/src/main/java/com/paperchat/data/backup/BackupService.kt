@@ -44,6 +44,7 @@ class BackupService(
                 experts = dao.getExperts(),
                 contextCapsules = dao.getContextCapsules(),
                 usageRecords = dao.getUsageRecords(),
+                clarifications = dao.getClarifications(),
             )
         }
         val files = mutableMapOf<String, File>()
@@ -82,6 +83,7 @@ class BackupService(
             experts = entities.experts,
             contextCapsules = entities.contextCapsules,
             usageRecords = entities.usageRecords,
+            clarifications = entities.clarifications,
             settings = settingsStore.exportBackup(),
         )
         val backgroundFile = if (data.settings.chatBackground) exportChatBackground() else null
@@ -92,7 +94,7 @@ class BackupService(
                 data = data,
                 files = files,
                 appVersion = appVersion,
-                databaseVersion = 11,
+                databaseVersion = 12,
                 exportedAt = System.currentTimeMillis(),
             )
         } finally {
@@ -132,6 +134,7 @@ class BackupService(
                     dao.insertCitations(restorePlan.citations)
                     dao.insertAttachments(restorePlan.attachments)
                     dao.insertUsageRecords(restorePlan.usageRecords)
+                    dao.insertClarifications(restorePlan.clarifications)
                     normalizeDefaults()
                 }
                 restorePlan.committed = true
@@ -278,6 +281,19 @@ class BackupService(
                 messageId = messageIds.getValue(imported.messageId),
             )
         }
+        val clarifications = data.clarifications.mapNotNull { imported ->
+            val conversationId = conversationIds[imported.conversationId]
+                ?: return@mapNotNull null
+            val messageId = imported.messageId?.let(messageIds::get)
+            if (imported.messageId != null && messageId == null) return@mapNotNull null
+            imported.copy(
+                id = if (replace) imported.id else UUID.randomUUID().toString(),
+                conversationId = conversationId,
+                messageId = messageId,
+                providerId = imported.providerId?.let(providerIds::get),
+                modelId = imported.modelId?.let(modelIds::get),
+            )
+        }
         val originalMessages = data.messages.associateBy { it.id }
         val attachments = mutableListOf<AttachmentEntity>()
         data.attachments.forEach { imported ->
@@ -354,6 +370,7 @@ class BackupService(
             citations = citations,
             attachments = attachments,
             usageRecords = usageRecords,
+            clarifications = clarifications,
             settings = data.settings.copy(expertDefaultId = defaultExpertId),
             chatBackgroundUri = chatBackgroundFile?.let { Uri.fromFile(it).toString() },
             newFiles = newFiles,
@@ -437,6 +454,7 @@ class BackupService(
         val experts: List<ExpertEntity>,
         val contextCapsules: List<com.paperchat.data.ContextCapsuleEntity>,
         val usageRecords: List<com.paperchat.data.usage.UsageRecordEntity>,
+        val clarifications: List<com.paperchat.data.ClarificationEntity>,
     )
 
     private class RestorePlan(
@@ -449,6 +467,7 @@ class BackupService(
         val citations: List<CitationEntity>,
         val attachments: List<AttachmentEntity>,
         val usageRecords: List<com.paperchat.data.usage.UsageRecordEntity>,
+        val clarifications: List<com.paperchat.data.ClarificationEntity>,
         val settings: BackupSettings,
         val chatBackgroundUri: String?,
         private val newFiles: List<File>,
