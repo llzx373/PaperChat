@@ -1052,6 +1052,7 @@ private fun ChatPage(
                     onSelectExpert = viewModel::selectExpert,
                     onManageExperts = onOpenExperts,
                     onOpenConversationSettings = { conversationSettingsOpen = true },
+                    opacity = state.settings.chatButtonOpacity,
                 )
             },
             end = {

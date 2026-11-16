@@ -70,9 +70,11 @@ fun ChatHeading(
     onSelectExpert: (String?) -> Unit = {},
     onManageExperts: () -> Unit = {},
     onOpenConversationSettings: () -> Unit = {},
+    opacity: Float = 1f,
     modifier: Modifier = Modifier,
 ) {
     val stacked = LocalDensity.current.fontScale >= STACKED_FONT_SCALE
+    val surfaceAlpha = opacity.coerceIn(0f, 1f)
 
     if (stacked) {
         Column(
@@ -83,6 +85,7 @@ fun ChatHeading(
             HeadingTitle(
                 title = title,
                 onClick = onOpenConversationSettings,
+                opacity = surfaceAlpha,
                 modifier = Modifier.fillMaxWidth(),
             )
             Spacer(Modifier.height(2.dp))
@@ -95,6 +98,7 @@ fun ChatHeading(
                     experts = experts,
                     onSelect = onSelectExpert,
                     onManage = onManageExperts,
+                    opacity = surfaceAlpha,
                 )
                 Spacer(Modifier.weight(1f))
                 ModelLabel(
@@ -105,6 +109,7 @@ fun ChatHeading(
                     reasoningEffort = reasoningEffort,
                     supportsReasoningEffort = supportsReasoningEffort,
                     onSelectReasoningEffort = onSelectReasoningEffort,
+                    opacity = surfaceAlpha,
                 )
             }
         }
@@ -118,6 +123,7 @@ fun ChatHeading(
             HeadingTitle(
                 title = title,
                 onClick = onOpenConversationSettings,
+                opacity = surfaceAlpha,
                 modifier = Modifier.weight(1f),
             )
             Spacer(Modifier.width(4.dp))
@@ -126,6 +132,7 @@ fun ChatHeading(
                 experts = experts,
                 onSelect = onSelectExpert,
                 onManage = onManageExperts,
+                opacity = surfaceAlpha,
             )
             Spacer(Modifier.width(2.dp))
             ModelLabel(
@@ -136,6 +143,7 @@ fun ChatHeading(
                 reasoningEffort = reasoningEffort,
                 supportsReasoningEffort = supportsReasoningEffort,
                 onSelectReasoningEffort = onSelectReasoningEffort,
+                opacity = surfaceAlpha,
             )
         }
     }
@@ -145,6 +153,7 @@ fun ChatHeading(
 private fun HeadingTitle(
     title: String,
     onClick: () -> Unit,
+    opacity: Float,
     modifier: Modifier = Modifier,
 ) {
     val shape = RoundedCornerShape(50)
@@ -160,7 +169,7 @@ private fun HeadingTitle(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = HEADING_CONTROL_HEIGHT)
-                .paperGlass(shape)
+                .paperGlass(shape, opacity)
                 .padding(horizontal = 10.dp, vertical = 5.dp),
             contentAlignment = Alignment.CenterStart,
         ) {
@@ -170,7 +179,7 @@ private fun HeadingTitle(
                     fontSize = 17.sp,
                     lineHeight = 22.sp,
                 ),
-                color = PaperTheme.colors.ink.copy(alpha = 0.88f),
+                color = PaperTheme.colors.ink.copy(alpha = 0.88f * opacity),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.fillMaxWidth(),
@@ -185,6 +194,7 @@ private fun ExpertLabel(
     experts: List<ExpertEntity>,
     onSelect: (String?) -> Unit,
     onManage: () -> Unit,
+    opacity: Float,
 ) {
     val colors = PaperTheme.colors
     var open by remember { mutableStateOf(false) }
@@ -202,14 +212,15 @@ private fun ExpertLabel(
             Row(
                 modifier = Modifier
                     .heightIn(min = HEADING_CONTROL_HEIGHT)
-                    .paperGlass(shape)
+                    .paperGlass(shape, opacity)
                     .padding(horizontal = 7.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
                     text = activeExpert?.name ?: "专家",
                     style = MaterialTheme.typography.labelMedium,
-                    color = if (activeExpert == null) colors.inkTertiary else colors.inkSecondary,
+                    color = (if (activeExpert == null) colors.inkTertiary else colors.inkSecondary)
+                        .copy(alpha = opacity),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.widthIn(
@@ -220,7 +231,7 @@ private fun ExpertLabel(
                 Text(
                     text = "▾",
                     style = MaterialTheme.typography.labelMedium.copy(fontSize = 9.sp),
-                    color = colors.inkTertiary,
+                    color = colors.inkTertiary.copy(alpha = opacity),
                 )
             }
         }
@@ -306,6 +317,7 @@ private fun ModelLabel(
     reasoningEffort: String?,
     supportsReasoningEffort: Boolean,
     onSelectReasoningEffort: (String?) -> Unit,
+    opacity: Float,
 ) {
     val colors = PaperTheme.colors
     var open by remember { mutableStateOf(false) }
@@ -326,14 +338,14 @@ private fun ModelLabel(
             Row(
                 modifier = Modifier
                     .heightIn(min = HEADING_CONTROL_HEIGHT)
-                    .paperGlass(shape)
+                    .paperGlass(shape, opacity)
                     .padding(horizontal = 7.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
                     text = activeModelName.ifBlank { "选择模型" },
                     style = MaterialTheme.typography.labelMedium,
-                    color = colors.inkSecondary,
+                    color = colors.inkSecondary.copy(alpha = opacity),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.widthIn(
@@ -344,7 +356,7 @@ private fun ModelLabel(
                 Text(
                     text = "▾",
                     style = MaterialTheme.typography.labelMedium.copy(fontSize = 9.sp),
-                    color = colors.inkTertiary,
+                    color = colors.inkTertiary.copy(alpha = opacity),
                 )
             }
         }
