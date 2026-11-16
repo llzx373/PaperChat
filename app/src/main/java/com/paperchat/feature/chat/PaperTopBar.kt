@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.size
@@ -38,7 +37,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import com.paperchat.ui.component.LocalPaperPageWidth
-import com.paperchat.ui.component.paperPageInset
 import com.paperchat.ui.theme.PaperTheme
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeEffect
@@ -61,9 +59,7 @@ fun PaperTopBar(
     val fullWidthModifier = if (pageWidth == null) {
         Modifier
     } else {
-        Modifier
-            .offset(x = -paperPageInset(pageWidth))
-            .requiredWidth(pageWidth)
+        Modifier.requiredWidth(pageWidth)
     }
 
     CompositionLocalProvider(LocalPaperHazeState provides hazeState) {

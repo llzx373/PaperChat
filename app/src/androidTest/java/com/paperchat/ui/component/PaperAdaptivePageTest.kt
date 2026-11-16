@@ -2,6 +2,7 @@ package com.paperchat.ui.component
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.ui.Modifier
@@ -26,19 +27,23 @@ class PaperAdaptivePageTest {
     fun widePageTopBarStaysFlushWithScreenEdges() {
         compose.setContent {
             Box(Modifier.requiredWidth(900.dp).height(200.dp)) {
-                PaperAdaptivePage {
+                PaperAdaptivePage(modifier = Modifier.testTag("adaptive")) {
                     PaperTopBar(
                         modifier = Modifier.testTag("top-bar"),
                         start = {},
+                        center = {
+                            Box(Modifier.fillMaxWidth().testTag("top-bar-center"))
+                        },
                         end = {},
                     )
                 }
             }
         }
 
-        val topBar = compose.onNodeWithTag("top-bar").getUnclippedBoundsInRoot()
-        assertThat(topBar.left.value).isEqualTo(0f)
-        assertThat(topBar.right.value).isEqualTo(900f)
+        val adaptive = compose.onNodeWithTag("adaptive").getUnclippedBoundsInRoot()
+        val center = compose.onNodeWithTag("top-bar-center").getUnclippedBoundsInRoot()
+        assertThat(center.left.value).isWithin(0.5f).of(adaptive.left.value + 6f)
+        assertThat(center.right.value).isWithin(0.5f).of(adaptive.right.value - 6f)
     }
 
     @Test
