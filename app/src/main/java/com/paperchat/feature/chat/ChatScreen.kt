@@ -162,7 +162,6 @@ fun ChatScreen(
     LaunchedEffect(
         state.conversationId,
         state.messages.lastOrNull()?.id,
-        state.pendingClarification?.id,
     ) {
         val headerCount = (if (state.messages.isEmpty()) 1 else 0) +
             (if (state.omittedMessages > 0 && state.messages.isNotEmpty()) 1 else 0) +
@@ -720,6 +719,17 @@ private fun ChatPage(
         if (composerFocused) listState.animateScrollToItem(latestIndex)
     }
 
+    LaunchedEffect(pendingClarification?.id) {
+        if (pendingClarification != null) {
+            if (nearBottom) {
+                androidx.compose.runtime.withFrameNanos { }
+                listState.animateScrollToItem(latestIndex)
+            } else {
+                unreadCount += 1
+            }
+        }
+    }
+
     LaunchedEffect(state.clarifyNotice) {
         if (state.clarifyNotice != null) {
             kotlinx.coroutines.delay(3_000)
@@ -910,6 +920,7 @@ private fun ChatPage(
                             onAnswerChange = viewModel::updateClarifyAnswer,
                             onSubmit = viewModel::submitClarification,
                             onSkip = viewModel::skipClarification,
+                            onCancel = viewModel::cancelClarification,
                         )
                     }
                 }
@@ -1142,6 +1153,7 @@ private fun ChatPage(
                     onClick = onOpenSettings,
                     glass = true,
                     opacity = state.settings.chatButtonOpacity,
+                    enabled = !clarifyBusy,
                 )
             },
             hazeState = hazeState,

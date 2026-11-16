@@ -1,5 +1,6 @@
 package com.paperchat.ui.component
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -151,20 +152,35 @@ fun PaperChoiceChip(
 ) {
     val colors = PaperTheme.colors
     val shape = RoundedCornerShape(50)
-    Text(
-        text = label,
-        style = MaterialTheme.typography.labelMedium,
-        color = when {
+    val background by animateColorAsState(
+        targetValue = if (selected && enabled) colors.accent else Color.Transparent,
+        animationSpec = tween(120),
+        label = "chipBackground",
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (selected) colors.accent else colors.rule,
+        animationSpec = tween(120),
+        label = "chipBorder",
+    )
+    val textColor by animateColorAsState(
+        targetValue = when {
             selected && enabled -> colors.paper
             selected -> colors.accent
             !enabled -> colors.inkTertiary
             else -> colors.inkSecondary
         },
+        animationSpec = tween(120),
+        label = "chipText",
+    )
+    Text(
+        text = label,
+        style = MaterialTheme.typography.labelMedium,
+        color = textColor,
         modifier = modifier
             .minimumInteractiveComponentSize()
             .clip(shape)
-            .background(if (selected && enabled) colors.accent else Color.Transparent)
-            .border(1.dp, if (selected) colors.accent else colors.rule, shape)
+            .background(background)
+            .border(1.dp, borderColor, shape)
             .selectable(
                 selected = selected,
                 enabled = enabled,
