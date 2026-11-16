@@ -832,6 +832,6 @@ B1 / B5 / B6 / B8 / B13 已并入第一版；B2 / B3 / B9 / B16 / B17 留作第�
 
 验证记录：
 
-- 单元测试覆盖 `ClarifyProtocol`、`ExpertRule.withClarifyDefaults`、Markdown 导出与备份 v1/v2 编解码。
-- 模拟器仪器测试通过：`ClarificationCardTest`、`ChatViewModelTest`、`SettingsPageTest`、`ExpertDetailPageTest`、`DatabaseMigrationTest`、`BackupServiceTest`、`UsageRepositoryTest`、`UsageStatsPageTest`、`ChatDaoTest`。
-- 未执行：真机 `connectedDebugAndroidTest` 全量与 §15.6 三条典型输入的实机验收（当前环境只有模拟器）。
+- 全量单元测试与 `:app:assembleDebug` 通过。
+- 模拟器全量 `connectedDebugAndroidTest` 通过：155 项，0 失败；覆盖 `ClarifyProtocol`、卡片 tab / 一题一屏 / 记录回看、判定状态机、专家澄清规则、Room 1→12 迁移、备份 v1/v2 与澄清 ID 映射、使用统计计数、DAO 搜索与分支定位。
+- 未执行：§15.6 真机验收与真实模型请求验收（当前环境只有模拟器）。
