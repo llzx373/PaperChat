@@ -9,6 +9,8 @@ import com.paperchat.data.MessageEntity
 import com.paperchat.data.ModelEntity
 import com.paperchat.data.ProviderEntity
 import com.paperchat.data.SearchMode
+import com.paperchat.data.clarify.ClarifyMode
+import com.paperchat.data.clarify.ClarifyProtocol
 import com.paperchat.data.settings.DarkMode
 import com.paperchat.data.settings.FontScale
 import com.paperchat.data.settings.GenerationOverrides
@@ -48,6 +50,11 @@ data class BackupSettings(
     val compactPrompt: String = SettingsStore.DEFAULT_COMPACT_PROMPT,
     val compactProviderId: String = "",
     val compactModelId: String = "",
+    val clarifyMode: String = ClarifyMode.SMART,
+    val clarifyMaxQuestions: Int = ClarifyProtocol.DEFAULT_QUESTIONS,
+    val clarifyPrompt: String = ClarifyProtocol.DEFAULT_PROMPT,
+    val clarifyProviderId: String = "",
+    val clarifyModelId: String = "",
     val generation: GenerationOverrides = GenerationOverrides(),
     val onboardingDone: Boolean = true,
     val expertDefaultId: String = "",

@@ -16,25 +16,31 @@ class DatabaseMigrationTest {
     private val context = ApplicationProvider.getApplicationContext<Context>()
 
     @Test
-    fun migratesFromVersion1To11() = verifyMigration(startVersion = 1)
+    fun migratesFromVersion1To12() = verifyMigration(startVersion = 1)
 
     @Test
-    fun migratesFromVersion2To11() = verifyMigration(startVersion = 2)
+    fun migratesFromVersion2To12() = verifyMigration(startVersion = 2)
 
     @Test
-    fun migratesFromVersion3To11() = verifyMigration(startVersion = 3)
+    fun migratesFromVersion3To12() = verifyMigration(startVersion = 3)
 
     @Test
-    fun migratesFromVersion4To11() = verifyMigration(startVersion = 4)
+    fun migratesFromVersion4To12() = verifyMigration(startVersion = 4)
 
     @Test
-    fun migratesFromVersion5To11() = verifyMigration(startVersion = 5)
+    fun migratesFromVersion5To12() = verifyMigration(startVersion = 5)
 
     @Test
-    fun migratesFromVersion6To11() = verifyMigration(startVersion = 6)
+    fun migratesFromVersion6To12() = verifyMigration(startVersion = 6)
 
     @Test
-    fun migratesFromVersion7To11() = verifyMigration(startVersion = 7)
+    fun migratesFromVersion7To12() = verifyMigration(startVersion = 7)
+
+    @Test
+    fun migratesFromVersion10To12() = verifyMigration(startVersion = 10)
+
+    @Test
+    fun migratesFromVersion11To12() = verifyMigration(startVersion = 11)
 
     private fun verifyMigration(startVersion: Int) = runBlocking {
         val name = "migration-$startVersion.db"
@@ -147,7 +153,32 @@ class DatabaseMigrationTest {
                 ),
             )
             assertThat(room.usageDao().getAll().single().providerName).isEqualTo("迁移供应商")
-            assertThat(room.openHelper.writableDatabase.version).isEqualTo(11)
+            if (startVersion >= 7) {
+                LEGACY_EXPERTS.forEach { (id, expected) ->
+                    val migrated = expertDao.getExpert(id)
+                    assertThat(migrated).isNotNull()
+                    assertThat(migrated!!.rules).isEqualTo(expected)
+                    assertThat(ExpertRule.isEnabled(migrated.rules, ExpertRule.CLARIFY)).isTrue()
+                }
+            }
+            room.clarificationDao().upsert(
+                ClarificationEntity(
+                    id = "migration-clarification",
+                    conversationId = CONVERSATION_ID,
+                    messageId = MESSAGE_ID,
+                    sourceText = "迁移后的问题",
+                    reason = "缺少前提",
+                    questionsJson = "[]",
+                    answersJson = null,
+                    answersText = null,
+                    status = "AWAITING",
+                    createdAt = 10,
+                    updatedAt = 10,
+                ),
+            )
+            assertThat(room.clarificationDao().get("migration-clarification")?.status)
+                .isEqualTo("AWAITING")
+            assertThat(room.openHelper.writableDatabase.version).isEqualTo(12)
         } finally {
             room.close()
             context.deleteDatabase(name)
@@ -327,6 +358,88 @@ class DatabaseMigrationTest {
             )
             db.execSQL("ALTER TABLE conversations ADD COLUMN expertId TEXT")
         }
+        if (version >= 8) {
+            db.execSQL("ALTER TABLE messages ADD COLUMN parentId TEXT")
+            db.execSQL("ALTER TABLE conversations ADD COLUMN activeLeafMessageId TEXT")
+            db.execSQL("CREATE INDEX `index_messages_parentId` ON `messages` (`parentId`)")
+        }
+        if (version >= 9) {
+            db.execSQL(
+                """
+                CREATE TABLE `context_capsules` (
+                    `id` TEXT NOT NULL,
+                    `conversationId` TEXT NOT NULL,
+                    `startMessageId` TEXT NOT NULL,
+                    `anchorMessageId` TEXT NOT NULL,
+                    `summary` TEXT NOT NULL,
+                    `sourceMessageCount` INTEGER NOT NULL,
+                    `providerId` TEXT,
+                    `modelId` TEXT,
+                    `promptVersion` INTEGER NOT NULL DEFAULT 1,
+                    `createdAt` INTEGER NOT NULL,
+                    PRIMARY KEY(`id`),
+                    FOREIGN KEY(`conversationId`) REFERENCES `conversations`(`id`)
+                        ON UPDATE NO ACTION ON DELETE CASCADE,
+                    FOREIGN KEY(`startMessageId`) REFERENCES `messages`(`id`)
+                        ON UPDATE NO ACTION ON DELETE CASCADE,
+                    FOREIGN KEY(`anchorMessageId`) REFERENCES `messages`(`id`)
+                        ON UPDATE NO ACTION ON DELETE CASCADE
+                )
+                """.trimIndent(),
+            )
+            db.execSQL(
+                "CREATE INDEX `index_context_capsules_conversationId` " +
+                    "ON `context_capsules` (`conversationId`)",
+            )
+            db.execSQL(
+                "CREATE INDEX `index_context_capsules_startMessageId` " +
+                    "ON `context_capsules` (`startMessageId`)",
+            )
+            db.execSQL(
+                "CREATE INDEX `index_context_capsules_anchorMessageId` " +
+                    "ON `context_capsules` (`anchorMessageId`)",
+            )
+        }
+        if (version >= 10) {
+            db.execSQL("ALTER TABLE conversations ADD COLUMN generationOverridesJson TEXT")
+        }
+        if (version >= 11) {
+            db.execSQL(
+                """
+                CREATE TABLE `usage_records` (
+                    `id` TEXT NOT NULL,
+                    `createdAt` INTEGER NOT NULL,
+                    `completedAt` INTEGER,
+                    `conversationId` TEXT,
+                    `messageId` TEXT,
+                    `providerId` TEXT,
+                    `providerName` TEXT NOT NULL,
+                    `modelId` TEXT,
+                    `modelApiName` TEXT NOT NULL,
+                    `modelDisplayName` TEXT NOT NULL,
+                    `protocol` TEXT NOT NULL,
+                    `requestKind` TEXT NOT NULL,
+                    `status` TEXT NOT NULL,
+                    `inputTokens` INTEGER,
+                    `outputTokens` INTEGER,
+                    `totalTokens` INTEGER,
+                    `finishReason` TEXT,
+                    `errorKind` TEXT,
+                    PRIMARY KEY(`id`)
+                )
+                """.trimIndent(),
+            )
+            db.execSQL(
+                "CREATE INDEX `index_usage_records_createdAt` ON `usage_records` (`createdAt`)",
+            )
+            db.execSQL(
+                "CREATE INDEX `index_usage_records_providerId_modelId` " +
+                    "ON `usage_records` (`providerId`, `modelId`)",
+            )
+            db.execSQL(
+                "CREATE INDEX `index_usage_records_messageId` ON `usage_records` (`messageId`)",
+            )
+        }
     }
 
     private fun seedData(db: SQLiteDatabase, version: Int) {
@@ -448,6 +561,39 @@ class DatabaseMigrationTest {
                 arrayOf<Any?>("迁移前的预览", CONVERSATION_ID),
             )
         }
+        if (version >= 7) {
+            LEGACY_EXPERT_RULES.forEach { (id, rules) ->
+                db.execSQL(
+                    """
+                    INSERT INTO experts (
+                        id, name, description, prompt, rules, builtIn,
+                        sortOrder, createdAt, updatedAt
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """.trimIndent(),
+                    arrayOf<Any?>(
+                        id,
+                        "旧专家 $id",
+                        "",
+                        "旧提示词",
+                        rules,
+                        0,
+                        0,
+                        1L,
+                        1L,
+                    ),
+                )
+            }
+        }
+        if (version >= 8) {
+            db.execSQL(
+                "UPDATE messages SET parentId = ? WHERE id = ?",
+                arrayOf<Any?>(MESSAGE_ID, ASSISTANT_MESSAGE_ID),
+            )
+            db.execSQL(
+                "UPDATE conversations SET activeLeafMessageId = ? WHERE id = ?",
+                arrayOf<Any?>(ASSISTANT_MESSAGE_ID, CONVERSATION_ID),
+            )
+        }
     }
 
     private companion object {
@@ -456,5 +602,17 @@ class DatabaseMigrationTest {
         const val ASSISTANT_MESSAGE_ID = "assistant-message-1"
         const val PROVIDER_ID = "provider-1"
         const val MODEL_ID = "model-1"
+        val LEGACY_EXPERTS = linkedMapOf(
+            "legacy-empty" to "CLARIFY",
+            "legacy-single" to "FORMAT,CLARIFY",
+            "legacy-clarify" to "FORMAT,CLARIFY",
+            "legacy-unknown" to "FORMAT,CLARIFY",
+        )
+        val LEGACY_EXPERT_RULES = linkedMapOf(
+            "legacy-empty" to "",
+            "legacy-single" to "FORMAT",
+            "legacy-clarify" to "FORMAT,CLARIFY",
+            "legacy-unknown" to "FORMAT,UNKNOWN",
+        )
     }
 }

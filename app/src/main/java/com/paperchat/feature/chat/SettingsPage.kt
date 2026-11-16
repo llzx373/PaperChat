@@ -63,6 +63,8 @@ import com.paperchat.data.ModelEntity
 import com.paperchat.data.ProviderEntity
 import com.paperchat.data.SearchMode
 import com.paperchat.data.StorageUsage
+import com.paperchat.data.clarify.ClarifyMode
+import com.paperchat.data.clarify.ClarifyProtocol
 import com.paperchat.data.settings.DarkMode
 import com.paperchat.data.settings.FontScale
 import com.paperchat.data.settings.MotionScale
@@ -84,6 +86,7 @@ private enum class SettingsDialog {
     Licenses,
     Feedback,
     CompactModel,
+    ClarifyModel,
 }
 
 @Composable
@@ -597,6 +600,94 @@ fun SettingsPage(
                 singleLine = false,
                 minLines = 3,
             )
+            Spacer(Modifier.height(26.dp))
+            PaperFieldLabel("澄清模式")
+            Spacer(Modifier.height(9.dp))
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                listOf(
+                    "关闭" to ClarifyMode.OFF,
+                    "智能判断" to ClarifyMode.SMART,
+                    "每轮必问" to ClarifyMode.ALWAYS,
+                ).forEach { (label, mode) ->
+                    PaperChoiceChip(
+                        label = label,
+                        selected = ClarifyMode.normalize(draft.clarifyMode) == mode,
+                        onClick = { draft = draft.copy(clarifyMode = mode) },
+                    )
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = "仅对开启澄清规则的专家生效；专家关闭后，这里无法覆盖。",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.inkTertiary,
+            )
+            Spacer(Modifier.height(18.dp))
+            PaperFieldLabel("每轮问题上限")
+            Spacer(Modifier.height(7.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                StepButton(
+                    label = "−",
+                    enabled = draft.clarifyMaxQuestions > ClarifyProtocol.MIN_QUESTIONS,
+                    onClick = {
+                        draft = draft.copy(
+                            clarifyMaxQuestions = (draft.clarifyMaxQuestions - 1)
+                                .coerceAtLeast(ClarifyProtocol.MIN_QUESTIONS),
+                        )
+                    },
+                )
+                Text(
+                    text = "${draft.clarifyMaxQuestions} 题",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = colors.ink,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.width(64.dp),
+                )
+                StepButton(
+                    label = "+",
+                    enabled = draft.clarifyMaxQuestions < ClarifyProtocol.MAX_QUESTIONS,
+                    onClick = {
+                        draft = draft.copy(
+                            clarifyMaxQuestions = (draft.clarifyMaxQuestions + 1)
+                                .coerceAtMost(ClarifyProtocol.MAX_QUESTIONS),
+                        )
+                    },
+                )
+                Spacer(Modifier.weight(1f))
+                Text(
+                    text = "${ClarifyProtocol.MIN_QUESTIONS}–${ClarifyProtocol.MAX_QUESTIONS} 题",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.inkTertiary,
+                )
+            }
+            Spacer(Modifier.height(18.dp))
+            NavigationRow(
+                title = "判定模型",
+                subtitle = if (draft.clarifyModelId.isBlank()) {
+                    "跟随当前会话模型"
+                } else {
+                    enabledModels.firstOrNull { it.model.id == draft.clarifyModelId }
+                        ?.let { "${it.providerName} · ${it.model.displayName}" }
+                        ?: "专用模型不可用，判定时将跟随当前会话"
+                },
+                onClick = { dialog = SettingsDialog.ClarifyModel },
+            )
+            Spacer(Modifier.height(18.dp))
+            PaperFieldLabel("澄清提示词")
+            Spacer(Modifier.height(7.dp))
+            PaperTextField(
+                value = draft.clarifyPrompt,
+                onValueChange = { draft = draft.copy(clarifyPrompt = it) },
+                singleLine = false,
+                minLines = 4,
+            )
+
             Spacer(Modifier.height(20.dp))
             SwitchRow(
                 title = "自动生成标题",
@@ -804,6 +895,7 @@ fun SettingsPage(
 
     when (dialog) {
         SettingsDialog.CompactModel -> CompactModelDialog(
+            title = "选择压缩模型",
             models = enabledModels,
             selectedProviderId = draft.compactProviderId,
             selectedModelId = draft.compactModelId,
@@ -811,6 +903,21 @@ fun SettingsPage(
                 draft = draft.copy(
                     compactProviderId = providerId,
                     compactModelId = modelId,
+                )
+                dialog = null
+            },
+            onDismiss = { dialog = null },
+        )
+
+        SettingsDialog.ClarifyModel -> CompactModelDialog(
+            title = "选择判定模型",
+            models = enabledModels,
+            selectedProviderId = draft.clarifyProviderId,
+            selectedModelId = draft.clarifyModelId,
+            onSelect = { providerId, modelId ->
+                draft = draft.copy(
+                    clarifyProviderId = providerId,
+                    clarifyModelId = modelId,
                 )
                 dialog = null
             },
@@ -866,6 +973,7 @@ fun SettingsPage(
 
 @Composable
 private fun CompactModelDialog(
+    title: String,
     models: List<EnabledModel>,
     selectedProviderId: String,
     selectedModelId: String,
@@ -878,7 +986,7 @@ private fun CompactModelDialog(
         containerColor = colors.paperElevated,
         titleContentColor = colors.ink,
         textContentColor = colors.inkSecondary,
-        title = { Text("选择压缩模型", style = MaterialTheme.typography.titleMedium) },
+        title = { Text(title, style = MaterialTheme.typography.titleMedium) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 PaperChoiceChip(

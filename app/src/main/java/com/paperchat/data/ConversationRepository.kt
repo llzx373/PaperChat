@@ -281,6 +281,58 @@ class ConversationRepository(
     suspend fun getContextCapsules(conversationId: String) =
         database.contextCapsuleDao().getForConversation(conversationId)
 
+    fun observeClarifications(conversationId: String) =
+        database.clarificationDao().observeForConversation(conversationId)
+
+    suspend fun getClarifications(conversationId: String) =
+        database.clarificationDao().getForConversation(conversationId)
+
+    suspend fun getClarification(id: String) = database.clarificationDao().get(id)
+
+    suspend fun insertClarification(item: ClarificationEntity): Boolean = runCatching {
+        database.clarificationDao().upsert(item)
+    }.isSuccess
+
+    suspend fun updateClarificationAnswers(
+        id: String,
+        answersJson: String?,
+        answersText: String?,
+        status: String,
+    ) {
+        database.clarificationDao().updateAnswers(
+            id = id,
+            answersJson = answersJson,
+            answersText = answersText,
+            status = status,
+            updatedAt = System.currentTimeMillis(),
+        )
+    }
+
+    suspend fun bindClarificationMessage(id: String, messageId: String) {
+        database.clarificationDao().bindMessage(
+            id = id,
+            messageId = messageId,
+            updatedAt = System.currentTimeMillis(),
+        )
+    }
+
+    suspend fun getPendingClarification(conversationId: String) =
+        database.clarificationDao().getPending(conversationId)
+
+    suspend fun getClarificationsForMessages(messageIds: List<String>) =
+        if (messageIds.isEmpty()) {
+            emptyList()
+        } else {
+            database.clarificationDao().getForMessages(messageIds)
+        }
+
+    suspend fun deleteClarification(id: String) {
+        database.clarificationDao().delete(id)
+    }
+
+    suspend fun countClarifications(status: String, start: Long, end: Long) =
+        database.clarificationDao().countByStatus(status, start, end)
+
     suspend fun getContextCapsule(id: String) = database.contextCapsuleDao().get(id)
 
     suspend fun insertContextCapsule(capsule: ContextCapsuleEntity) {

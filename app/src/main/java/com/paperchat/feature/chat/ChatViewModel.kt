@@ -13,6 +13,7 @@ import com.paperchat.data.ActiveProvider
 import com.paperchat.data.AttachmentEntity
 import com.paperchat.data.AttachmentKind
 import com.paperchat.data.CitationEntity
+import com.paperchat.data.ClarificationEntity
 import com.paperchat.data.ContextCapsuleEntity
 import com.paperchat.data.ConversationRepository
 import com.paperchat.data.EnabledModel
@@ -35,6 +36,11 @@ import com.paperchat.data.attachments.AttachmentBudget
 import com.paperchat.data.attachments.AttachmentProcessor
 import com.paperchat.data.attachments.DraftAttachment
 import com.paperchat.data.attachments.ImportOutcome
+import com.paperchat.data.clarify.ClarifyAnswer
+import com.paperchat.data.clarify.ClarifyMode
+import com.paperchat.data.clarify.ClarifyProtocol
+import com.paperchat.data.clarify.ClarifyResult
+import com.paperchat.data.clarify.ClarifyStatus
 import com.paperchat.data.context.ContextBudget
 import com.paperchat.data.context.ContextComposer
 import com.paperchat.data.context.ContextOverflow
@@ -71,6 +77,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancelAndJoin
@@ -85,6 +92,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
@@ -124,6 +132,8 @@ class ChatViewModel(
     private var conversationSearchJob: Job? = null
     private var capsulesJob: Job? = null
     private var compactJob: Job? = null
+    private var clarifyJob: Job? = null
+    private var clarificationsJob: Job? = null
     private var clearingConversations = false
 
     private val json = Json {
@@ -249,6 +259,11 @@ class ChatViewModel(
         compactPrompt = settingsStore.compactPrompt,
         compactProviderId = settingsStore.compactProviderId,
         compactModelId = settingsStore.compactModelId,
+        clarifyMode = settingsStore.clarifyMode,
+        clarifyMaxQuestions = settingsStore.clarifyMaxQuestions,
+        clarifyProviderId = settingsStore.clarifyProviderId,
+        clarifyModelId = settingsStore.clarifyModelId,
+        clarifyPrompt = settingsStore.clarifyPrompt,
         defaultExpertId = settingsStore.expertDefaultId,
     )
 
@@ -385,6 +400,7 @@ class ChatViewModel(
         if (currentConversationId == conversationId) return
         streamJob?.cancel()
         compactJob?.cancel()
+        clarifyJob?.cancel()
         discardDraftFiles()
         currentConversationId = conversationId
         messageLimit = INITIAL_MESSAGE_LIMIT
@@ -393,6 +409,7 @@ class ChatViewModel(
         citationsJob?.cancel()
         attachmentsJob?.cancel()
         capsulesJob?.cancel()
+        clarificationsJob?.cancel()
 
         val conversation = _state.value.conversations.firstOrNull { it.id == conversationId }
         val generationOverrides = decodeGenerationOverrides(conversation?.generationOverridesJson)
@@ -425,10 +442,28 @@ class ChatViewModel(
                 streamingMessageId = null,
                 streamingContent = "",
                 streamingReasoning = "",
+                clarifyPhase = ClarifyPhase.IDLE,
+                pendingClarification = null,
+                clarifyAnswers = emptyMap(),
+                clarifyNotice = null,
+                clarifyIndex = 0,
+                clarificationRecords = emptyMap(),
             )
         }
 
         observeMessagesWindow(conversationId)
+
+        clarificationsJob = viewModelScope.launch {
+            repository.observeClarifications(conversationId).collect { records ->
+                _state.update {
+                    it.copy(
+                        clarificationRecords = records
+                            .filter { record -> record.messageId != null }
+                            .groupBy { record -> record.messageId.orEmpty() },
+                    )
+                }
+            }
+        }
 
         capsulesJob = viewModelScope.launch {
             repository.observeContextCapsules(conversationId).collect { capsules ->
@@ -1323,6 +1358,157 @@ class ChatViewModel(
         repository.insertContextCapsule(capsule)
         existingCapsule?.let { repository.deleteContextCapsule(it.id) }
         return capsule
+    }
+
+    private suspend fun performClarifyAnalyze(
+        conversationId: String,
+        question: String,
+        history: List<MessageEntity>,
+        attachments: Map<String, List<AttachmentEntity>>,
+        settings: ChatSettings,
+    ): ClarifyAnalysis? {
+        val active = withContext(Dispatchers.IO) {
+            val dedicated = if (
+                settings.clarifyProviderId.isNotBlank() && settings.clarifyModelId.isNotBlank()
+            ) {
+                providerRepository.resolveActive(settings.clarifyProviderId, settings.clarifyModelId)
+            } else {
+                null
+            }
+            dedicated ?: providerRepository.resolveForSend(conversationId)
+        } ?: return null
+        if (
+            active.apiKey.isBlank() &&
+            ProviderProtocol.fromId(active.provider.protocol) != ProviderProtocol.OPENAI
+        ) {
+            return null
+        }
+        if (
+            NetworkSecurity.validateEndpoint(
+                baseUrl = active.provider.baseUrl,
+                allowCleartext = active.provider.allowCleartext,
+            ) != null
+        ) {
+            return null
+        }
+
+        val maxQuestions = settings.clarifyMaxQuestions.coerceIn(
+            ClarifyProtocol.MIN_QUESTIONS,
+            ClarifyProtocol.MAX_QUESTIONS,
+        )
+        val prompt = buildString {
+            append(ClarifyProtocol.buildPrompt(settings.clarifyPrompt, maxQuestions))
+            if (ClarifyMode.normalize(settings.clarifyMode) == ClarifyMode.ALWAYS) {
+                append("\n\n")
+                append(ClarifyProtocol.ALWAYS_DIRECTIVE)
+            }
+        }
+        val maxOutputTokens = active.model.maxOutputTokens.coerceAtLeast(1)
+            .coerceAtMost(CLARIFY_MAX_OUTPUT_TOKENS)
+        val generation = GenerationParams(
+            temperature = 0.2f,
+            maxOutputTokens = maxOutputTokens,
+        )
+        val usageSession = usageRecorder?.start(
+            UsageRequest(
+                conversationId = conversationId,
+                providerId = active.provider.id,
+                providerName = active.provider.name,
+                modelId = active.model.id,
+                modelApiName = active.model.apiName,
+                modelDisplayName = active.model.displayName,
+                protocol = active.provider.protocol,
+                requestKind = UsageKind.CLARIFY,
+            ),
+        )
+        val output = StringBuilder()
+        var failure: String? = null
+        var completion: ChatStreamEvent.Completed? = null
+        try {
+            withTimeout(CLARIFY_TIMEOUT_MS) {
+                clientFactory.clientFor(
+                    ProviderProtocol.fromId(active.provider.protocol),
+                    active.provider.allowInsecureTls,
+                ).streamChat(
+                    apiKey = active.apiKey,
+                    baseUrl = active.provider.baseUrl,
+                    model = active.model.apiName,
+                    messages = listOf(
+                        ChatApiMessage.Text("system", prompt),
+                        ChatApiMessage.Text(
+                            "user",
+                            buildClarifyInput(history, attachments, question),
+                        ),
+                    ),
+                    tools = emptyList(),
+                    maxOutputTokens = maxOutputTokens,
+                    streaming = active.model.supportsStreaming,
+                    generation = generation,
+                ).collect { event ->
+                    when (event) {
+                        is ChatStreamEvent.Delta -> output.append(event.text)
+                        is ChatStreamEvent.Failed -> failure = event.message
+                        is ChatStreamEvent.Completed -> completion = event
+                        else -> Unit
+                    }
+                }
+            }
+        } catch (timeout: TimeoutCancellationException) {
+            usageRecorder?.fail(usageSession, "TIMEOUT")
+            return null
+        } catch (cancel: CancellationException) {
+            usageRecorder?.stop(usageSession)
+            throw cancel
+        } catch (error: Exception) {
+            usageRecorder?.fail(usageSession, "REQUEST_EXCEPTION")
+            return null
+        }
+        if (failure != null) {
+            usageRecorder?.fail(usageSession, "REQUEST_FAILED")
+            return null
+        }
+        usageRecorder?.complete(usageSession, completion?.usage, completion?.finishReason)
+        val raw = output.toString().trim()
+        if (raw.isBlank()) return null
+        return ClarifyAnalysis(
+            result = ClarifyProtocol.parse(raw, maxQuestions),
+            providerId = active.provider.id,
+            modelId = active.model.id,
+        )
+    }
+
+    private fun buildClarifyInput(
+        history: List<MessageEntity>,
+        attachments: Map<String, List<AttachmentEntity>>,
+        question: String,
+    ): String {
+        val recent = history
+            .filter { it.role == MessageRole.USER || it.role == MessageRole.ASSISTANT }
+            .takeLast(CLARIFY_CONTEXT_MESSAGES)
+        return buildString {
+            if (recent.isNotEmpty()) {
+                append("最近对话（仅作判断依据，不要回答）：\n")
+                recent.forEach { message ->
+                    append(if (message.role == MessageRole.USER) "用户：" else "助手：")
+                    append(message.content.trim().take(CLARIFY_CONTEXT_CLIP))
+                    attachments[message.id].orEmpty().forEach { attachment ->
+                        if (AttachmentKind.isImage(attachment.kind)) {
+                            append("\n[图片：").append(attachment.fileName).append(']')
+                        } else {
+                            append("\n[文件：").append(attachment.fileName).append(']')
+                            attachment.extractedText
+                                ?.take(CLARIFY_ATTACHMENT_CLIP)
+                                ?.takeIf { it.isNotBlank() }
+                                ?.let { append('\n').append(it) }
+                        }
+                    }
+                    append('\n')
+                }
+                append('\n')
+            }
+            append("用户最新问题：\n")
+            append(question)
+        }
     }
 
     private class CompactException(message: String) : IllegalStateException(message)
@@ -2235,6 +2421,13 @@ class ChatViewModel(
             chatButtonOpacity = updated.chatButtonOpacity.coerceIn(0f, 1f),
             chatBackgroundBlur = updated.chatBackgroundBlur.coerceIn(0f, 30f),
             motionScale = MotionScale.normalize(updated.motionScale),
+            clarifyMode = ClarifyMode.normalize(updated.clarifyMode),
+            clarifyMaxQuestions = updated.clarifyMaxQuestions.coerceIn(
+                ClarifyProtocol.MIN_QUESTIONS,
+                ClarifyProtocol.MAX_QUESTIONS,
+            ),
+            clarifyPrompt = updated.clarifyPrompt.trim()
+                .ifBlank { ClarifyProtocol.DEFAULT_PROMPT },
         )
 
         viewModelScope.launch {
@@ -2274,6 +2467,13 @@ class ChatViewModel(
                     prompt = normalized.compactPrompt,
                     providerId = normalized.compactProviderId,
                     modelId = normalized.compactModelId,
+                )
+                settingsStore.saveClarify(
+                    mode = normalized.clarifyMode,
+                    maxQuestions = normalized.clarifyMaxQuestions,
+                    prompt = normalized.clarifyPrompt,
+                    providerId = normalized.clarifyProviderId,
+                    modelId = normalized.clarifyModelId,
                 )
             }
             _state.update { it.copy(settings = normalized, error = null) }
@@ -2520,6 +2720,12 @@ class ChatViewModel(
         }
     }
 
+    private data class ClarifyAnalysis(
+        val result: ClarifyResult,
+        val providerId: String,
+        val modelId: String,
+    )
+
     private data class BuiltContext(
         val messages: MutableList<ChatApiMessage>,
         val omitted: Int,
@@ -2562,6 +2768,11 @@ class ChatViewModel(
         private const val QUOTE_MAX_LINES = 12
         private const val STREAM_PERSIST_INTERVAL_MS = 5_000L
         private const val STREAM_UI_INTERVAL_MS = 50L
+        private const val CLARIFY_TIMEOUT_MS = 8_000L
+        private const val CLARIFY_MAX_OUTPUT_TOKENS = 1_200
+        private const val CLARIFY_CONTEXT_MESSAGES = 4
+        private const val CLARIFY_CONTEXT_CLIP = 800
+        private const val CLARIFY_ATTACHMENT_CLIP = 1_200
 
         fun factory(container: AppContainer): ViewModelProvider.Factory = viewModelFactory {
             initializer {

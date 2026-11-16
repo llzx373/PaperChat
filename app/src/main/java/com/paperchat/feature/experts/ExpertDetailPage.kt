@@ -221,6 +221,15 @@ fun ExpertDetailPage(
                     rules = ExpertRule.toggle(rules, ExpertRule.SEARCH, it)
                 },
             )
+            RuleRow(
+                title = "澄清规则",
+                subtitle = "回答前先确认矛盾与歧义；关闭后该专家不会追问",
+                checked = ExpertRule.isEnabled(rules, ExpertRule.CLARIFY),
+                enabled = !builtIn,
+                onCheckedChange = {
+                    rules = ExpertRule.toggle(rules, ExpertRule.CLARIFY, it)
+                },
+            )
 
             Text(
                 text = "全部关闭时，系统提示词只包含专家文本本身。",

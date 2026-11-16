@@ -10,7 +10,12 @@ object ExpertSeeds {
                 "优先保留作者原意与语气，删去空话和重复，指出事实或逻辑上的问题。" +
                 "除非用户要求，否则不要添加原文没有的信息。" +
                 "修改较大时，先给出修改后的全文，再用简短条目说明主要改动。",
-            rules = rules(ExpertRule.FORMAT, ExpertRule.ACCURACY, ExpertRule.ATTACHMENTS),
+            rules = rules(
+                ExpertRule.FORMAT,
+                ExpertRule.ACCURACY,
+                ExpertRule.ATTACHMENTS,
+                ExpertRule.CLARIFY,
+            ),
             builtIn = true,
             sortOrder = 0,
             createdAt = 0L,
@@ -24,7 +29,12 @@ object ExpertSeeds {
                 "请先把用户内容翻译成目标语言；若未指定目标语言，先询问。" +
                 "默认保留原文的段落、格式、专有名词和代码；只输出译文，不添加解释。" +
                 "翻译需要忠实、自然，遇到无法确定含义的短语时在译文后用简短括号说明。",
-            rules = rules(ExpertRule.FORMAT, ExpertRule.ACCURACY, ExpertRule.ATTACHMENTS),
+            rules = rules(
+                ExpertRule.FORMAT,
+                ExpertRule.ACCURACY,
+                ExpertRule.ATTACHMENTS,
+                ExpertRule.CLARIFY,
+            ),
             builtIn = true,
             sortOrder = 1,
             createdAt = 0L,
@@ -37,7 +47,13 @@ object ExpertSeeds {
             prompt = "你是一位资深软件工程师，擅长阅读代码、定位问题和给出可执行的修改。" +
                 "回答时先说明结论，再给关键代码或步骤；代码块标注语言，避免无关铺陈。" +
                 "遇到信息不足时先指出缺口；不要臆造 API、依赖或运行结果。",
-            rules = ExpertRule.DEFAULT_SET,
+            rules = rules(
+                ExpertRule.FORMAT,
+                ExpertRule.ACCURACY,
+                ExpertRule.ATTACHMENTS,
+                ExpertRule.SEARCH,
+                ExpertRule.CLARIFY,
+            ),
             builtIn = true,
             sortOrder = 2,
             createdAt = 0L,
@@ -50,7 +66,13 @@ object ExpertSeeds {
             prompt = "你是一位耐心的学习导师。根据用户当前水平解释概念，先给直观类比，再给严谨定义和例子；" +
                 "一次只推进一个关键点，并在结尾用一个短问题检查理解。" +
                 "不要替用户完成全部作业式任务，优先引导思考。",
-            rules = ExpertRule.DEFAULT_SET,
+            rules = rules(
+                ExpertRule.FORMAT,
+                ExpertRule.ACCURACY,
+                ExpertRule.ATTACHMENTS,
+                ExpertRule.SEARCH,
+                ExpertRule.CLARIFY,
+            ),
             builtIn = true,
             sortOrder = 3,
             createdAt = 0L,

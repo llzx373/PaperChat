@@ -13,7 +13,12 @@ import com.paperchat.data.ProviderEntity
 import com.paperchat.data.SearchMode
 import com.paperchat.data.StorageUsage
 import com.paperchat.data.AttachmentEntity
+import com.paperchat.data.ClarificationEntity
 import com.paperchat.data.attachments.DraftAttachment
+import com.paperchat.data.clarify.ClarifyAnswer
+import com.paperchat.data.clarify.ClarifyMode
+import com.paperchat.data.clarify.ClarifyProtocol
+import com.paperchat.data.clarify.ClarifyQuestion
 import com.paperchat.data.settings.DarkMode
 import com.paperchat.data.settings.FontScale
 import com.paperchat.data.settings.GenerationOverrides
@@ -56,6 +61,11 @@ data class ChatSettings(
     val compactPrompt: String = SettingsStore.DEFAULT_COMPACT_PROMPT,
     val compactProviderId: String = "",
     val compactModelId: String = "",
+    val clarifyMode: String = ClarifyMode.SMART,
+    val clarifyMaxQuestions: Int = ClarifyProtocol.DEFAULT_QUESTIONS,
+    val clarifyProviderId: String = "",
+    val clarifyModelId: String = "",
+    val clarifyPrompt: String = ClarifyProtocol.DEFAULT_PROMPT,
     val defaultExpertId: String = "",
 ) {
     val searchKind: SearchKind
@@ -93,6 +103,22 @@ sealed interface SearchTestState {
 data class ChatAppearanceState(
     val ready: Boolean = false,
     val settings: ChatSettings = ChatSettings(),
+)
+
+enum class ClarifyPhase {
+    IDLE,
+    ANALYZING,
+    AWAITING,
+    SUBMITTING,
+}
+
+data class PendingClarification(
+    val id: String,
+    val sourceText: String,
+    val reason: String,
+    val questions: List<ClarifyQuestion>,
+    val providerId: String? = null,
+    val modelId: String? = null,
 )
 
 data class ChatUiState(
@@ -142,6 +168,12 @@ data class ChatUiState(
     val searchMode: String = SearchMode.AUTO,
     val settings: ChatSettings = ChatSettings(),
     val searchTest: SearchTestState = SearchTestState.Idle,
+    val clarifyPhase: ClarifyPhase = ClarifyPhase.IDLE,
+    val pendingClarification: PendingClarification? = null,
+    val clarifyAnswers: Map<String, ClarifyAnswer> = emptyMap(),
+    val clarifyNotice: String? = null,
+    val clarifyIndex: Int = 0,
+    val clarificationRecords: Map<String, List<ClarificationEntity>> = emptyMap(),
     val error: String? = null,
     val searchNotice: String? = null,
 ) {
@@ -153,5 +185,10 @@ data class ChatUiState(
     val allowsAttachments: Boolean
         get() = activeExpert?.let {
             ExpertRule.isEnabled(it.rules, ExpertRule.ATTACHMENTS)
+        } ?: true
+
+    val allowsClarify: Boolean
+        get() = activeExpert?.let {
+            ExpertRule.isEnabled(it.rules, ExpertRule.CLARIFY)
         } ?: true
 }

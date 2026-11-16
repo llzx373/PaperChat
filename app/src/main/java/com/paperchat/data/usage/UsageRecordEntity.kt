@@ -39,6 +39,7 @@ object UsageKind {
     const val CHAT = "CHAT"
     const val CONTINUE = "CONTINUE"
     const val COMPACT = "COMPACT"
+    const val CLARIFY = "CLARIFY"
     const val CONNECTION_TEST = "CONNECTION_TEST"
 }
 

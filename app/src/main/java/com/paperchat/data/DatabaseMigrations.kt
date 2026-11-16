@@ -302,6 +302,54 @@ object DatabaseMigrations {
         }
     }
 
+    val MIGRATION_11_12 = object : Migration(11, 12) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `clarifications` (
+                    `id` TEXT NOT NULL,
+                    `conversationId` TEXT NOT NULL,
+                    `messageId` TEXT,
+                    `sourceText` TEXT NOT NULL,
+                    `reason` TEXT,
+                    `questionsJson` TEXT NOT NULL,
+                    `answersJson` TEXT,
+                    `answersText` TEXT,
+                    `status` TEXT NOT NULL,
+                    `providerId` TEXT,
+                    `modelId` TEXT,
+                    `createdAt` INTEGER NOT NULL,
+                    `updatedAt` INTEGER NOT NULL,
+                    PRIMARY KEY(`id`),
+                    FOREIGN KEY(`conversationId`) REFERENCES `conversations`(`id`)
+                        ON UPDATE NO ACTION ON DELETE CASCADE
+                )
+                """.trimIndent(),
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_clarifications_conversationId` " +
+                    "ON `clarifications` (`conversationId`)",
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_clarifications_messageId` " +
+                    "ON `clarifications` (`messageId`)",
+            )
+
+            val experts = mutableListOf<Pair<String, String?>>()
+            db.query("SELECT id, rules FROM experts").use { cursor ->
+                while (cursor.moveToNext()) {
+                    experts += cursor.getString(0) to if (cursor.isNull(1)) null else cursor.getString(1)
+                }
+            }
+            experts.forEach { (id, rules) ->
+                db.execSQL(
+                    "UPDATE experts SET rules = ? WHERE id = ?",
+                    arrayOf<Any?>(ExpertRule.withClarifyDefaults(rules), id),
+                )
+            }
+        }
+    }
+
     val ALL = arrayOf(
         MIGRATION_1_2,
         MIGRATION_2_3,
@@ -313,5 +361,6 @@ object DatabaseMigrations {
         MIGRATION_8_9,
         MIGRATION_9_10,
         MIGRATION_10_11,
+        MIGRATION_11_12,
     )
 }

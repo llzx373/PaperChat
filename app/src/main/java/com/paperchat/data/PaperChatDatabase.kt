@@ -17,8 +17,9 @@ import com.paperchat.data.usage.UsageRecordEntity
         ExpertEntity::class,
         ContextCapsuleEntity::class,
         UsageRecordEntity::class,
+        ClarificationEntity::class,
     ],
-    version = 11,
+    version = 12,
     exportSchema = true,
 )
 abstract class PaperChatDatabase : RoomDatabase() {
@@ -28,4 +29,5 @@ abstract class PaperChatDatabase : RoomDatabase() {
     abstract fun backupDao(): BackupDao
     abstract fun contextCapsuleDao(): ContextCapsuleDao
     abstract fun usageDao(): UsageDao
+    abstract fun clarificationDao(): ClarificationDao
 }

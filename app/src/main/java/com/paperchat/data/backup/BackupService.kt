@@ -232,7 +232,12 @@ class BackupService(
             val existing = if (replace) null else existingExperts.firstOrNull { it.id == imported.id }
             val targetId = existing?.id ?: imported.id
             expertIds[imported.id] = targetId
-            if (existing == null) experts += imported.copy(id = targetId)
+            if (existing == null) {
+                experts += imported.copy(
+                    id = targetId,
+                    rules = com.paperchat.data.ExpertRule.withClarifyDefaults(imported.rules),
+                )
+            }
         }
 
         val conversationIds = data.conversations.associate { imported ->

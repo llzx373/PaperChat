@@ -2,6 +2,8 @@ package com.paperchat.data.settings
 
 import android.content.Context
 import com.paperchat.data.SearchMode
+import com.paperchat.data.clarify.ClarifyMode
+import com.paperchat.data.clarify.ClarifyProtocol
 import com.paperchat.network.search.SearchKind
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
@@ -146,6 +148,38 @@ class SettingsStore(
         get() = prefs.getString(KEY_COMPACT_MODEL, "") ?: ""
         set(value) = prefs.edit().putString(KEY_COMPACT_MODEL, value).apply()
 
+    var clarifyMode: String
+        get() = ClarifyMode.normalize(prefs.getString(KEY_CLARIFY_MODE, ClarifyMode.SMART))
+        set(value) = prefs.edit().putString(KEY_CLARIFY_MODE, ClarifyMode.normalize(value)).apply()
+
+    var clarifyMaxQuestions: Int
+        get() = prefs.getInt(KEY_CLARIFY_MAX_QUESTIONS, DEFAULT_CLARIFY_MAX_QUESTIONS)
+            .coerceIn(ClarifyProtocol.MIN_QUESTIONS, ClarifyProtocol.MAX_QUESTIONS)
+        set(value) = prefs.edit()
+            .putInt(
+                KEY_CLARIFY_MAX_QUESTIONS,
+                value.coerceIn(ClarifyProtocol.MIN_QUESTIONS, ClarifyProtocol.MAX_QUESTIONS),
+            )
+            .apply()
+
+    var clarifyProviderId: String
+        get() = prefs.getString(KEY_CLARIFY_PROVIDER, "") ?: ""
+        set(value) = prefs.edit().putString(KEY_CLARIFY_PROVIDER, value).apply()
+
+    var clarifyModelId: String
+        get() = prefs.getString(KEY_CLARIFY_MODEL, "") ?: ""
+        set(value) = prefs.edit().putString(KEY_CLARIFY_MODEL, value).apply()
+
+    var clarifyPrompt: String
+        get() = prefs.getString(KEY_CLARIFY_PROMPT, ClarifyProtocol.DEFAULT_PROMPT)
+            ?: ClarifyProtocol.DEFAULT_PROMPT
+        set(value) = prefs.edit()
+            .putString(
+                KEY_CLARIFY_PROMPT,
+                value.trim().ifBlank { ClarifyProtocol.DEFAULT_PROMPT },
+            )
+            .apply()
+
     var generationOverrides: GenerationOverrides
         get() = runCatching {
             generationJson.decodeFromString<GenerationOverrides>(
@@ -232,6 +266,20 @@ class SettingsStore(
 
     fun saveGeneration(overrides: GenerationOverrides) {
         generationOverrides = overrides
+    }
+
+    fun saveClarify(
+        mode: String,
+        maxQuestions: Int,
+        prompt: String,
+        providerId: String,
+        modelId: String,
+    ) {
+        clarifyMode = mode
+        clarifyMaxQuestions = maxQuestions
+        clarifyPrompt = prompt
+        clarifyProviderId = providerId
+        clarifyModelId = modelId
     }
 
     fun saveSearch(
@@ -323,6 +371,11 @@ class SettingsStore(
         compactPrompt = compactPrompt,
         compactProviderId = compactProviderId,
         compactModelId = compactModelId,
+        clarifyMode = clarifyMode,
+        clarifyMaxQuestions = clarifyMaxQuestions,
+        clarifyPrompt = clarifyPrompt,
+        clarifyProviderId = clarifyProviderId,
+        clarifyModelId = clarifyModelId,
         generation = generationOverrides,
         onboardingDone = onboardingDone,
         expertDefaultId = expertDefaultId,
@@ -360,6 +413,11 @@ class SettingsStore(
         compactPrompt = settings.compactPrompt
         compactProviderId = settings.compactProviderId
         compactModelId = settings.compactModelId
+        clarifyMode = settings.clarifyMode
+        clarifyMaxQuestions = settings.clarifyMaxQuestions
+        clarifyPrompt = settings.clarifyPrompt
+        clarifyProviderId = settings.clarifyProviderId
+        clarifyModelId = settings.clarifyModelId
         generationOverrides = settings.generation
         onboardingDone = if (replace) settings.onboardingDone else onboardingDone || settings.onboardingDone
         expertDefaultId = settings.expertDefaultId
@@ -374,6 +432,8 @@ class SettingsStore(
         const val MAX_SEARCH_TIMEOUT_MS = 30_000
         const val DEFAULT_FRESHNESS = "noLimit"
         const val DEFAULT_COMPACT_PROMPT = "请总结这段对话，保留用户目标、关键事实、决定、待办事项、重要附件与来源信息。只输出简洁摘要，不要回答问题或添加新事实。"
+        const val DEFAULT_CLARIFY_MAX_QUESTIONS = ClarifyProtocol.DEFAULT_QUESTIONS
+        const val DEFAULT_CLARIFY_PROMPT = ClarifyProtocol.DEFAULT_PROMPT
 
         private const val KEY_LEGACY_MODEL = "model"
         private const val KEY_LEGACY_BASE_URL = "base_url"
@@ -405,6 +465,11 @@ class SettingsStore(
         private const val KEY_COMPACT_PROMPT = "compact_prompt"
         private const val KEY_COMPACT_PROVIDER = "compact_provider_id"
         private const val KEY_COMPACT_MODEL = "compact_model_id"
+        private const val KEY_CLARIFY_MODE = "clarify_mode"
+        private const val KEY_CLARIFY_MAX_QUESTIONS = "clarify_max_questions"
+        private const val KEY_CLARIFY_PROVIDER = "clarify_provider_id"
+        private const val KEY_CLARIFY_MODEL = "clarify_model_id"
+        private const val KEY_CLARIFY_PROMPT = "clarify_prompt"
         private const val KEY_GENERATION_OVERRIDES = "generation_overrides"
         private const val KEY_AUTO_TITLE = "auto_title_enabled"
         private const val KEY_KEEP_KEYBOARD = "keep_keyboard_enabled"

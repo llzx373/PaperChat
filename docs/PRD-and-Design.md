@@ -959,7 +959,7 @@ InkPageTransition(
 
 ### 5.3 数据模型
 
-#### 当前 Room 表（version 11）
+#### 当前 Room 表（version 12）
 
 ```sql
 conversations(
@@ -982,7 +982,7 @@ experts(
   name TEXT NOT NULL,
   description TEXT NOT NULL,
   prompt TEXT NOT NULL,
-  rules TEXT NOT NULL,               -- FORMAT,ACCURACY,ATTACHMENTS,SEARCH
+  rules TEXT NOT NULL,               -- FORMAT,ACCURACY,ATTACHMENTS,SEARCH,CLARIFY
   builtIn INTEGER NOT NULL,
   sortOrder INTEGER NOT NULL,
   createdAt INTEGER NOT NULL,
@@ -999,6 +999,22 @@ messages(
   createdAt INTEGER NOT NULL,
   error TEXT,
   parentId TEXT
+)
+
+clarifications(
+  id TEXT PRIMARY KEY,
+  conversationId TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+  messageId TEXT,
+  sourceText TEXT NOT NULL,
+  reason TEXT,
+  questionsJson TEXT NOT NULL,
+  answersJson TEXT,
+  answersText TEXT,
+  status TEXT NOT NULL,              -- AWAITING,ANSWERED,SKIPPED,DISMISSED
+  providerId TEXT,
+  modelId TEXT,
+  createdAt INTEGER NOT NULL,
+  updatedAt INTEGER NOT NULL
 )
 
 context_capsules(

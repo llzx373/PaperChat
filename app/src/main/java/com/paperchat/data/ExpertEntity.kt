@@ -24,9 +24,16 @@ object ExpertRule {
     const val ACCURACY = "ACCURACY"
     const val ATTACHMENTS = "ATTACHMENTS"
     const val SEARCH = "SEARCH"
+    const val CLARIFY = "CLARIFY"
 
-    val all = listOf(FORMAT, ACCURACY, ATTACHMENTS, SEARCH)
-    const val DEFAULT_SET = "FORMAT,ACCURACY,ATTACHMENTS,SEARCH"
+    val all = listOf(FORMAT, ACCURACY, ATTACHMENTS, SEARCH, CLARIFY)
+    const val DEFAULT_SET = "FORMAT,ACCURACY,ATTACHMENTS,SEARCH,CLARIFY"
+
+    fun withClarifyDefaults(raw: String?): String {
+        val value = raw.orEmpty()
+        if (isEnabled(value, CLARIFY)) return normalize(value)
+        return normalize(if (value.isBlank()) CLARIFY else "$value,$CLARIFY")
+    }
 
     fun parse(raw: String): Set<String> = raw
         .split(',')

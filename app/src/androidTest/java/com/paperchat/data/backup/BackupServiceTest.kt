@@ -278,6 +278,30 @@ class BackupServiceTest {
         assertThat(mergedCapsule.summary).isEqualTo("Summary")
     }
 
+    @Test
+    fun restoreAddsClarifyRuleToLegacyExperts() = runBlocking {
+        database.backupDao().insertExperts(
+            listOf(
+                ExpertEntity(
+                    id = "legacy",
+                    name = "Legacy",
+                    prompt = "Prompt",
+                    rules = "FORMAT",
+                    createdAt = 1,
+                    updatedAt = 1,
+                ),
+            ),
+        )
+        val archive = export()
+
+        service.restore(archive.inputStream(), BackupRestoreMode.REPLACE)
+
+        val restored = database.backupDao().getExperts().single { it.id == "legacy" }
+        assertThat(restored.rules).isEqualTo("FORMAT,CLARIFY")
+        assertThat(com.paperchat.data.ExpertRule.isEnabled(restored.rules, com.paperchat.data.ExpertRule.CLARIFY))
+            .isTrue()
+    }
+
     private suspend fun seedConversation() {
         val local = attachmentStore.newFile("c1", "txt").apply { writeText("original") }
         val send = attachmentStore.newFile("c1", "txt").apply { writeText("compressed") }
