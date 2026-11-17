@@ -97,6 +97,7 @@ fun MessageItem(
     branchSwitchEnabled: Boolean = true,
     onSwitchBranch: (String) -> Unit = {},
     animateEntrance: Boolean = true,
+    actionsEnabled: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     val content = streamingContent ?: message.content
@@ -122,6 +123,7 @@ fun MessageItem(
                 onContinue = onContinue,
                 onQuote = onQuote,
                 animateEntrance = animateEntrance,
+                actionsEnabled = actionsEnabled,
                 modifier = Modifier,
             )
         } else {
@@ -131,6 +133,7 @@ fun MessageItem(
                 onOpenAttachment = onOpenAttachment,
                 onQuote = onQuote,
                 onEdit = onEdit,
+                actionsEnabled = actionsEnabled,
                 modifier = Modifier,
             )
         }
@@ -184,6 +187,7 @@ private fun UserMessage(
     onOpenAttachment: (AttachmentEntity) -> Unit,
     onQuote: () -> Unit,
     onEdit: () -> Unit,
+    actionsEnabled: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val colors = PaperTheme.colors
@@ -199,6 +203,7 @@ private fun UserMessage(
                 .clip(RoundedCornerShape(14.dp))
                 .background(colors.washContent)
                 .combinedClickable(
+                    enabled = actionsEnabled,
                     onClick = { menuOpen = true },
                     onLongClick = {
                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -270,6 +275,7 @@ private fun AssistantMessage(
     onContinue: () -> Unit,
     onQuote: () -> Unit,
     animateEntrance: Boolean,
+    actionsEnabled: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val colors = PaperTheme.colors
@@ -409,6 +415,7 @@ private fun AssistantMessage(
                         content = content,
                         onRegenerate = onRegenerate,
                         onQuote = onQuote,
+                        actionsEnabled = actionsEnabled,
                     )
                     Text(
                         text = "内容由 AI 生成，请自行核实",
@@ -431,7 +438,11 @@ private fun AssistantMessage(
                                 color = colors.accent,
                                 modifier = Modifier
                                     .minimumInteractiveComponentSize()
-                                    .clickable(role = Role.Button, onClick = onContinue)
+                                    .clickable(
+                                        enabled = actionsEnabled,
+                                        role = Role.Button,
+                                        onClick = onContinue,
+                                    )
                                     .padding(vertical = 4.dp),
                             )
                         }
@@ -441,7 +452,11 @@ private fun AssistantMessage(
                             color = colors.accent,
                             modifier = Modifier
                                 .minimumInteractiveComponentSize()
-                                .clickable(role = Role.Button, onClick = onRegenerate)
+                                .clickable(
+                                    enabled = actionsEnabled,
+                                    role = Role.Button,
+                                    onClick = onRegenerate,
+                                )
                                 .padding(vertical = 4.dp),
                         )
                     }
@@ -664,6 +679,7 @@ private fun AssistantFooter(
     content: String,
     onRegenerate: () -> Unit,
     onQuote: () -> Unit,
+    actionsEnabled: Boolean,
 ) {
     val colors = PaperTheme.colors
     val clipboard = LocalClipboardManager.current
@@ -692,11 +708,13 @@ private fun AssistantFooter(
         FooterAction(
             label = "引用",
             icon = Icons.Rounded.FormatQuote,
+            enabled = actionsEnabled,
             onClick = onQuote,
         )
         FooterAction(
             label = "重写",
             icon = Icons.Rounded.Refresh,
+            enabled = actionsEnabled,
             onClick = onRegenerate,
         )
     }
@@ -706,27 +724,28 @@ private fun AssistantFooter(
 private fun FooterAction(
     label: String,
     icon: androidx.compose.ui.graphics.vector.ImageVector,
+    enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
     val colors = PaperTheme.colors
     Row(
         modifier = Modifier
             .minimumInteractiveComponentSize()
-            .clickable(role = Role.Button, onClick = onClick)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = colors.inkTertiary,
+            tint = colors.inkTertiary.copy(alpha = if (enabled) 1f else 0.4f),
             modifier = Modifier.size(12.dp),
         )
         Spacer(Modifier.width(4.dp))
         Text(
             text = label,
             style = MaterialTheme.typography.labelMedium.copy(fontSize = 11.sp),
-            color = colors.inkTertiary,
+            color = colors.inkTertiary.copy(alpha = if (enabled) 1f else 0.4f),
         )
     }
 }

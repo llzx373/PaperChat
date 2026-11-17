@@ -70,6 +70,7 @@ fun ChatHeading(
     onSelectExpert: (String?) -> Unit = {},
     onManageExperts: () -> Unit = {},
     onOpenConversationSettings: () -> Unit = {},
+    enabled: Boolean = true,
     opacity: Float = 1f,
     modifier: Modifier = Modifier,
 ) {
@@ -85,6 +86,7 @@ fun ChatHeading(
             HeadingTitle(
                 title = title,
                 onClick = onOpenConversationSettings,
+                enabled = enabled,
                 opacity = surfaceAlpha,
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -98,6 +100,7 @@ fun ChatHeading(
                     experts = experts,
                     onSelect = onSelectExpert,
                     onManage = onManageExperts,
+                    enabled = enabled,
                     opacity = surfaceAlpha,
                 )
                 Spacer(Modifier.weight(1f))
@@ -109,6 +112,7 @@ fun ChatHeading(
                     reasoningEffort = reasoningEffort,
                     supportsReasoningEffort = supportsReasoningEffort,
                     onSelectReasoningEffort = onSelectReasoningEffort,
+                    enabled = enabled,
                     opacity = surfaceAlpha,
                 )
             }
@@ -123,6 +127,7 @@ fun ChatHeading(
             HeadingTitle(
                 title = title,
                 onClick = onOpenConversationSettings,
+                enabled = enabled,
                 opacity = surfaceAlpha,
                 modifier = Modifier.weight(1f),
             )
@@ -132,6 +137,7 @@ fun ChatHeading(
                 experts = experts,
                 onSelect = onSelectExpert,
                 onManage = onManageExperts,
+                enabled = enabled,
                 opacity = surfaceAlpha,
             )
             Spacer(Modifier.width(2.dp))
@@ -143,6 +149,7 @@ fun ChatHeading(
                 reasoningEffort = reasoningEffort,
                 supportsReasoningEffort = supportsReasoningEffort,
                 onSelectReasoningEffort = onSelectReasoningEffort,
+                enabled = enabled,
                 opacity = surfaceAlpha,
             )
         }
@@ -153,15 +160,17 @@ fun ChatHeading(
 private fun HeadingTitle(
     title: String,
     onClick: () -> Unit,
+    enabled: Boolean,
     opacity: Float,
     modifier: Modifier = Modifier,
 ) {
     val shape = RoundedCornerShape(50)
+    val contentAlpha = opacity * if (enabled) 1f else 0.45f
     Box(
         modifier = modifier
             .minimumInteractiveComponentSize()
             .clip(shape)
-            .clickable(role = Role.Button, onClick = onClick)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .semantics { contentDescription = "对话设置" },
         contentAlignment = Alignment.CenterStart,
     ) {
@@ -179,7 +188,7 @@ private fun HeadingTitle(
                     fontSize = 17.sp,
                     lineHeight = 22.sp,
                 ),
-                color = PaperTheme.colors.ink.copy(alpha = 0.88f * opacity),
+                color = PaperTheme.colors.ink.copy(alpha = 0.88f * contentAlpha),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.fillMaxWidth(),
@@ -194,11 +203,13 @@ private fun ExpertLabel(
     experts: List<ExpertEntity>,
     onSelect: (String?) -> Unit,
     onManage: () -> Unit,
+    enabled: Boolean,
     opacity: Float,
 ) {
     val colors = PaperTheme.colors
     var open by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(50)
+    val labelAlpha = opacity * if (enabled) 1f else 0.45f
 
     Box {
         Row(
@@ -206,7 +217,7 @@ private fun ExpertLabel(
                 .minimumInteractiveComponentSize()
                 .clip(shape)
                 .semantics { contentDescription = "选择专家" }
-                .clickable(role = Role.Button) { open = true },
+                .clickable(enabled = enabled, role = Role.Button) { open = true },
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Row(
@@ -220,7 +231,7 @@ private fun ExpertLabel(
                     text = activeExpert?.name ?: "专家",
                     style = MaterialTheme.typography.labelMedium,
                     color = (if (activeExpert == null) colors.inkTertiary else colors.inkSecondary)
-                        .copy(alpha = opacity),
+                        .copy(alpha = labelAlpha),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.widthIn(
@@ -231,7 +242,7 @@ private fun ExpertLabel(
                 Text(
                     text = "▾",
                     style = MaterialTheme.typography.labelMedium.copy(fontSize = 9.sp),
-                    color = colors.inkTertiary.copy(alpha = opacity),
+                    color = colors.inkTertiary.copy(alpha = labelAlpha),
                 )
             }
         }
@@ -317,19 +328,21 @@ private fun ModelLabel(
     reasoningEffort: String?,
     supportsReasoningEffort: Boolean,
     onSelectReasoningEffort: (String?) -> Unit,
+    enabled: Boolean,
     opacity: Float,
 ) {
     val colors = PaperTheme.colors
     var open by remember { mutableStateOf(false) }
     var reasoningOpen by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(50)
+    val labelAlpha = opacity * if (enabled) 1f else 0.45f
 
     Box {
         Row(
             modifier = Modifier
                 .minimumInteractiveComponentSize()
                 .clip(shape)
-                .clickable(role = Role.Button) {
+                .clickable(enabled = enabled, role = Role.Button) {
                     reasoningOpen = false
                     open = true
                 },
@@ -345,7 +358,7 @@ private fun ModelLabel(
                 Text(
                     text = activeModelName.ifBlank { "选择模型" },
                     style = MaterialTheme.typography.labelMedium,
-                    color = colors.inkSecondary.copy(alpha = opacity),
+                    color = colors.inkSecondary.copy(alpha = labelAlpha),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.widthIn(
@@ -356,7 +369,7 @@ private fun ModelLabel(
                 Text(
                     text = "▾",
                     style = MaterialTheme.typography.labelMedium.copy(fontSize = 9.sp),
-                    color = colors.inkTertiary.copy(alpha = opacity),
+                    color = colors.inkTertiary.copy(alpha = labelAlpha),
                 )
             }
         }

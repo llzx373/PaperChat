@@ -846,7 +846,7 @@ private fun ChatPage(
                     item(key = "context-compact") {
                         ContextCompactBar(
                             compacting = state.isCompacting,
-                            enabled = !state.isCompacting && !state.isStreaming,
+                            enabled = !state.isCompacting && !state.isStreaming && !clarifyBusy,
                             compactedMessages = state.compactedMessages,
                             notice = state.compactNotice,
                             onCompact = viewModel::compactNow,
@@ -903,8 +903,9 @@ private fun ChatPage(
                             }
                         },
                         branchInfo = state.branchInfos[message.id],
-                        branchSwitchEnabled = !state.isStreaming,
+                        branchSwitchEnabled = !state.isStreaming && !clarifyBusy,
                         onSwitchBranch = viewModel::switchBranch,
+                        actionsEnabled = !clarifyBusy,
                         modifier = if (shouldEmerge) Modifier.paperEmerge() else Modifier,
                     )
                     if (message.role == MessageRole.USER) {
@@ -916,7 +917,7 @@ private fun ChatPage(
                         ContextCapsuleView(
                             capsule = capsule,
                             recompacting = state.isCompacting,
-                            enabled = !state.isCompacting && !state.isStreaming,
+                            enabled = !state.isCompacting && !state.isStreaming && !clarifyBusy,
                             onRecompact = { viewModel.recompactCapsule(capsule.id) },
                             onDelete = { viewModel.deleteContextCapsule(capsule.id) },
                         )
@@ -957,6 +958,7 @@ private fun ChatPage(
                         state.error?.let { error ->
                             ErrorBanner(
                                 message = error,
+                                actionsEnabled = !clarifyBusy,
                                 onDismiss = viewModel::clearError,
                                 onRetry = viewModel::retryLast,
                                 onOpenSettings = {
@@ -1128,6 +1130,7 @@ private fun ChatPage(
                     onSelectExpert = viewModel::selectExpert,
                     onManageExperts = onOpenExperts,
                     onOpenConversationSettings = { conversationSettingsOpen = true },
+                    enabled = !clarifyBusy,
                     opacity = state.settings.chatButtonOpacity,
                 )
             },
@@ -1395,6 +1398,7 @@ private fun KeyPrompt(message: String, onClick: () -> Unit) {
 @Composable
 private fun ErrorBanner(
     message: String,
+    actionsEnabled: Boolean,
     onDismiss: () -> Unit,
     onRetry: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -1438,6 +1442,7 @@ private fun ErrorBanner(
                     onClick = onOpenSettings,
                     color = colors.accent,
                     style = MaterialTheme.typography.labelMedium,
+                    enabled = actionsEnabled,
                 )
             }
             PaperTextButton(
@@ -1445,6 +1450,7 @@ private fun ErrorBanner(
                 onClick = onRetry,
                 color = colors.accent,
                 style = MaterialTheme.typography.labelMedium,
+                enabled = actionsEnabled,
             )
         }
     }

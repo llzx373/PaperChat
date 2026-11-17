@@ -140,6 +140,28 @@ class ChatHeaderTest {
     }
 
     @Test
+    fun disabledHeadingDoesNotOpenExpertOrModelMenus() {
+        compose.setContent {
+            PaperChatTheme(motionScale = 0f) {
+                ChatHeading(
+                    title = "论文阅读",
+                    activeModelName = "deepseek-flash",
+                    activeModelId = "model",
+                    modelOptions = emptyList(),
+                    onSelectModel = { _, _ -> },
+                    enabled = false,
+                )
+            }
+        }
+
+        compose.onNodeWithText("专家").performClick()
+        compose.onNodeWithText("管理专家…").assertDoesNotExist()
+
+        compose.onNodeWithText("deepseek-flash").performClick()
+        compose.onNodeWithText("还没有启用模型").assertDoesNotExist()
+    }
+
+    @Test
     fun searchSettingsUseSwitchToToggleSearch() {
         var toggled = false
         compose.setContent {

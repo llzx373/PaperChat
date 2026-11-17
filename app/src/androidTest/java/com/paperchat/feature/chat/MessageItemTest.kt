@@ -1,5 +1,6 @@
 package com.paperchat.feature.chat
 
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -211,6 +212,77 @@ class MessageItemTest {
         compose.onNodeWithTag("reasoning-toggle").performClick()
 
         compose.onNodeWithText("先读题，再作答。").assertExists()
+    }
+
+    @Test
+    fun disabledActionsBlockUserMessageMenu() {
+        val message = MessageEntity(
+            id = "user-actions",
+            conversationId = "c",
+            role = MessageRole.USER,
+            content = "问题",
+            status = MessageStatus.COMPLETED,
+            createdAt = 1,
+        )
+        compose.setContent {
+            PaperChatTheme(motionScale = 0f) {
+                MessageItem(
+                    message = message,
+                    streamingContent = null,
+                    streamingReasoning = null,
+                    isStreaming = false,
+                    citations = emptyList(),
+                    attachments = emptyList(),
+                    isSearching = false,
+                    canContinue = false,
+                    onRegenerate = {},
+                    onContinue = {},
+                    onQuote = {},
+                    onEdit = {},
+                    onOpenAttachment = {},
+                    actionsEnabled = false,
+                )
+            }
+        }
+
+        compose.onNodeWithText("问题").performClick()
+        compose.onNodeWithText("编辑并重发").assertDoesNotExist()
+    }
+
+    @Test
+    fun disabledActionsDimAssistantQuoteAndRewrite() {
+        val message = MessageEntity(
+            id = "assistant-actions",
+            conversationId = "c",
+            role = MessageRole.ASSISTANT,
+            content = "回答",
+            status = MessageStatus.COMPLETED,
+            createdAt = 1,
+        )
+        compose.setContent {
+            PaperChatTheme(motionScale = 0f) {
+                MessageItem(
+                    message = message,
+                    streamingContent = null,
+                    streamingReasoning = null,
+                    isStreaming = false,
+                    citations = emptyList(),
+                    attachments = emptyList(),
+                    isSearching = false,
+                    canContinue = false,
+                    onRegenerate = {},
+                    onContinue = {},
+                    onQuote = {},
+                    onEdit = {},
+                    onOpenAttachment = {},
+                    actionsEnabled = false,
+                )
+            }
+        }
+
+        compose.onNodeWithText("复制").assertIsEnabled()
+        compose.onNodeWithText("引用").assertIsNotEnabled()
+        compose.onNodeWithText("重写").assertIsNotEnabled()
     }
 
     @Test
