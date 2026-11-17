@@ -283,6 +283,7 @@ fun ChatScreen(
                         } else {
                             state.conversationSearchResults
                         },
+                        snippets = state.conversationSearchSnippets,
                         currentId = state.conversationId,
                         query = state.conversationQuery,
                         onQueryChange = viewModel::setConversationQuery,

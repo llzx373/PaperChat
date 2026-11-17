@@ -103,9 +103,17 @@ class ChatDaoTest {
                 message("m1", "c2").copy(content = "关于量子计算的笔记"),
             )
 
-            assertThat(dao.searchConversations("论文").first().map { it.id }).containsExactly("c1")
-            assertThat(dao.searchConversations("量子").first().map { it.id }).containsExactly("c2")
-            assertThat(dao.searchConversations("天气").first().map { it.id }).containsExactly("c2")
+            val titleHit = dao.searchConversations("论文", "论文").first().single()
+            assertThat(titleHit.conversation.id).isEqualTo("c1")
+            assertThat(titleHit.snippet).isNull()
+
+            val messageHit = dao.searchConversations("量子", "量子").first().single()
+            assertThat(messageHit.conversation.id).isEqualTo("c2")
+            assertThat(messageHit.snippet).isEqualTo("关于量子计算的笔记")
+
+            val previewHit = dao.searchConversations("天气", "天气").first().single()
+            assertThat(previewHit.conversation.id).isEqualTo("c2")
+            assertThat(previewHit.snippet).isNull()
         }
     }
 
@@ -136,8 +144,10 @@ class ChatDaoTest {
                 ),
             )
 
-            assertThat(dao.searchConversations("膝盖").first().map { it.id })
-                .containsExactly("c1")
+            val hit = dao.searchConversations("膝盖", "膝盖").first().single()
+            assertThat(hit.conversation.id).isEqualTo("c1")
+            assertThat(hit.snippet).startsWith("澄清 · ")
+            assertThat(hit.snippet).contains("膝盖状态")
             assertThat(dao.findBranchTargets("膝盖"))
                 .containsExactly(ConversationBranchTarget("c1", "m1"))
             assertThat(dao.findBranchTargets("增肌").single().conversationId).isEqualTo("c1")
@@ -182,11 +192,11 @@ class ChatDaoTest {
                 ),
             )
 
-            assertThat(dao.searchConversations("\\%").first().map { it.id })
+            assertThat(dao.searchConversations("\\%", "%").first().map { it.conversation.id })
                 .containsExactly("c1")
             assertThat(dao.findBranchTargets("\\%").map { it.conversationId })
                 .containsExactly("c1")
-            assertThat(dao.searchConversations("100%").first().map { it.id })
+            assertThat(dao.searchConversations("100%", "100%").first().map { it.conversation.id })
                 .containsExactly("c1")
             assertThat(dao.findBranchTargets("完成度")).hasSize(1)
         }
@@ -237,9 +247,9 @@ class ChatDaoTest {
             dao.insertConversation(conversation("percent").copy(title = "100% 完成"))
             dao.insertConversation(conversation("plain").copy(title = "100 完成"))
 
-            assertThat(dao.searchConversations("\\%").first().map { it.id })
+            assertThat(dao.searchConversations("\\%", "%").first().map { it.conversation.id })
                 .containsExactly("percent")
-            assertThat(dao.searchConversations("\\_").first()).isEmpty()
+            assertThat(dao.searchConversations("\\_", "_").first()).isEmpty()
         }
     }
 

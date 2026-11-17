@@ -136,6 +136,7 @@ data class ChatUiState(
     val conversations: List<ConversationEntity> = emptyList(),
     val conversationQuery: String = "",
     val conversationSearchResults: List<ConversationEntity> = emptyList(),
+    val conversationSearchSnippets: Map<String, String> = emptyMap(),
     val conversationSearchTargets: Map<String, String> = emptyMap(),
     val messages: List<MessageEntity> = emptyList(),
     val generationOverrides: GenerationOverrides? = null,

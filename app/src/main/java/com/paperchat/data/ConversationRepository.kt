@@ -23,7 +23,8 @@ class ConversationRepository(
     fun observeConversations() = dao.observeConversations()
 
     fun observeSearchConversations(query: String) = dao.searchConversations(
-        query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_"),
+        query = query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_"),
+        rawQuery = query,
     )
 
     fun observeMessages(conversationId: String, limit: Int? = null) = if (limit == null) {

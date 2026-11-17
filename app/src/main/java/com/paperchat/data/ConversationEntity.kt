@@ -1,6 +1,7 @@
 package com.paperchat.data
 
 import androidx.room.ColumnInfo
+import androidx.room.Embedded
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
@@ -82,4 +83,9 @@ data class MessageBranchInfo(
 data class ConversationBranchTarget(
     val conversationId: String,
     val messageId: String,
+)
+
+data class ConversationSearchHit(
+    @Embedded val conversation: ConversationEntity,
+    val snippet: String?,
 )

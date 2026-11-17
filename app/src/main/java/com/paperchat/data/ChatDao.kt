@@ -13,7 +13,29 @@ interface ChatDao {
     fun observeConversations(): Flow<List<ConversationEntity>>
 
     @Query(
-        "SELECT DISTINCT c.* FROM conversations c " +
+        "SELECT DISTINCT c.*, COALESCE(" +
+            "(" +
+            "SELECT substr(" +
+            "replace(replace(msg.content, char(10), ' '), char(13), ' '), " +
+            "max(1, instr(msg.content, :rawQuery) - 12), 60" +
+            ") " +
+            "FROM messages msg " +
+            "WHERE msg.conversationId = c.id " +
+            "AND msg.content LIKE '%' || :query || '%' ESCAPE '\\' " +
+            "ORDER BY msg.createdAt ASC, msg.rowid ASC LIMIT 1" +
+            "), " +
+            "(" +
+            "SELECT '澄清 · ' || substr(" +
+            "replace(replace(cl.answersText, char(10), ' '), char(13), ' '), " +
+            "max(1, instr(cl.answersText, :rawQuery) - 12), 60" +
+            ") " +
+            "FROM clarifications cl " +
+            "WHERE cl.conversationId = c.id AND cl.status = 'ANSWERED' " +
+            "AND cl.answersText LIKE '%' || :query || '%' ESCAPE '\\' " +
+            "ORDER BY cl.createdAt ASC, cl.rowid ASC LIMIT 1" +
+            ")" +
+            ") AS snippet " +
+            "FROM conversations c " +
             "LEFT JOIN messages m ON m.conversationId = c.id " +
             "WHERE c.title LIKE '%' || :query || '%' ESCAPE '\\' " +
             "OR IFNULL(c.preview, '') LIKE '%' || :query || '%' ESCAPE '\\' " +
@@ -25,7 +47,7 @@ interface ChatDao {
             ") " +
             "ORDER BY c.pinned DESC, c.updatedAt DESC",
     )
-    fun searchConversations(query: String): Flow<List<ConversationEntity>>
+    fun searchConversations(query: String, rawQuery: String): Flow<List<ConversationSearchHit>>
 
     @Query("SELECT * FROM messages WHERE conversationId = :conversationId ORDER BY createdAt ASC, rowid ASC")
     fun observeMessages(conversationId: String): Flow<List<MessageEntity>>

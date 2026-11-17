@@ -68,6 +68,7 @@ import java.util.Locale
 @Composable
 fun ConversationsPage(
     conversations: List<ConversationEntity>,
+    snippets: Map<String, String> = emptyMap(),
     currentId: String?,
     query: String,
     onQueryChange: (String) -> Unit,
@@ -171,6 +172,7 @@ fun ConversationsPage(
                 ) { conversation ->
                     ConversationRow(
                         conversation = conversation,
+                        snippet = snippets[conversation.id],
                         selected = conversation.id == currentId,
                         onSelect = { onSelect(conversation.id) },
                         onRename = { renaming = conversation },
@@ -316,6 +318,7 @@ fun ConversationsPage(
 @Composable
 private fun ConversationRow(
     conversation: ConversationEntity,
+    snippet: String?,
     selected: Boolean,
     onSelect: () -> Unit,
     onRename: () -> Unit,
@@ -377,9 +380,9 @@ private fun ConversationRow(
                 }
                 val preview = conversation.preview?.takeIf { it.isNotBlank() }
                 Text(
-                    text = preview ?: "还没有消息",
+                    text = snippet ?: preview ?: "还没有消息",
                     style = MaterialTheme.typography.bodySmall,
-                    color = colors.inkTertiary,
+                    color = if (snippet != null) colors.inkSecondary else colors.inkTertiary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(top = 2.dp),

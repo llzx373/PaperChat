@@ -625,18 +625,28 @@ class ChatViewModel(
         conversationSearchJob?.cancel()
         if (query.isBlank()) {
             _state.update {
-                it.copy(conversationSearchResults = emptyList(), conversationSearchTargets = emptyMap())
+                it.copy(
+                    conversationSearchResults = emptyList(),
+                    conversationSearchSnippets = emptyMap(),
+                    conversationSearchTargets = emptyMap(),
+                )
             }
             return
         }
         conversationSearchJob = viewModelScope.launch {
             delay(CONVERSATION_SEARCH_DEBOUNCE_MS)
-            repository.observeSearchConversations(query.trim()).collect { results ->
+            repository.observeSearchConversations(query.trim()).collect { hits ->
                 val targets = withContext(Dispatchers.IO) {
                     repository.getBranchTargets(query.trim())
                 }
                 _state.update {
-                    it.copy(conversationSearchResults = results, conversationSearchTargets = targets)
+                    it.copy(
+                        conversationSearchResults = hits.map { hit -> hit.conversation },
+                        conversationSearchSnippets = hits.mapNotNull { hit ->
+                            hit.snippet?.let { snippet -> hit.conversation.id to snippet }
+                        }.toMap(),
+                        conversationSearchTargets = targets,
+                    )
                 }
             }
         }
@@ -688,6 +698,7 @@ class ChatViewModel(
                     it.copy(
                         conversationQuery = "",
                         conversationSearchResults = emptyList(),
+                        conversationSearchSnippets = emptyMap(),
                         conversationSearchTargets = emptyMap(),
                         isStreaming = false,
                         isSearching = false,
