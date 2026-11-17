@@ -163,9 +163,12 @@ fun ChatScreen(
         state.conversationId,
         state.messages.lastOrNull()?.id,
     ) {
-        val headerCount = (if (state.messages.isEmpty()) 1 else 0) +
+        val emptyHeaderVisible = state.messages.isEmpty() &&
+            state.clarifyPhase == ClarifyPhase.IDLE
+        val headerCount = (if (emptyHeaderVisible) 1 else 0) +
             (if (state.omittedMessages > 0 && state.messages.isNotEmpty()) 1 else 0) +
-            (if (state.historyOmittedMessages > 0 && state.messages.isNotEmpty()) 1 else 0)
+            (if (state.historyOmittedMessages > 0 && state.messages.isNotEmpty()) 1 else 0) +
+            (if (state.messages.size >= 2) 1 else 0)
         listState.scrollToItem(headerCount + state.messages.size)
     }
 
@@ -613,13 +616,14 @@ private fun ChatPage(
     val messages = state.messages
     val hasOmitted = state.omittedMessages > 0 && messages.isNotEmpty()
     val hasHistoryOmitted = state.historyOmittedMessages > 0 && messages.isNotEmpty()
+    val clarifyBusy = state.clarifyPhase != ClarifyPhase.IDLE
     val hasCompactControls = messages.size >= 2
-    val headerCount = (if (messages.isEmpty()) 1 else 0) +
+    val showEmptyHeader = messages.isEmpty() && !clarifyBusy
+    val headerCount = (if (showEmptyHeader) 1 else 0) +
         (if (hasOmitted) 1 else 0) + (if (hasHistoryOmitted) 1 else 0) +
         (if (hasCompactControls) 1 else 0)
     val pendingClarification = state.pendingClarification
         ?.takeIf { state.clarifyPhase == ClarifyPhase.AWAITING }
-    val clarifyBusy = state.clarifyPhase != ClarifyPhase.IDLE
     BackHandler(enabled = clarifyBusy) {
         viewModel.cancelClarification()
     }
@@ -730,7 +734,8 @@ private fun ChatPage(
         if (pendingClarification != null) {
             if (revealClarification) {
                 androidx.compose.runtime.withFrameNanos { }
-                listState.animateScrollToItem(latestIndex)
+                val target = if (state.error != null) composerIndex else latestIndex
+                listState.animateScrollToItem(target)
             } else {
                 unreadCount += 1
             }
@@ -802,7 +807,7 @@ private fun ChatPage(
                 ),
                 verticalArrangement = Arrangement.spacedBy(18.dp),
             ) {
-                if (messages.isEmpty()) {
+                if (showEmptyHeader) {
                     item(key = "empty") {
                         Box(Modifier.onSizeChanged { emptyHeaderHeight = it.height }) {
                             EmptyChatHeader(

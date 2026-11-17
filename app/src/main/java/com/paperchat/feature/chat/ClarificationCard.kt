@@ -46,6 +46,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.paperchat.data.ClarificationEntity
 import com.paperchat.data.clarify.ClarifyAnswer
@@ -145,6 +146,14 @@ fun ClarificationCard(
                 color = colors.inkSecondary,
             )
         }
+        Spacer(Modifier.height(5.dp))
+        Text(
+            text = "你的问题：${pending.sourceText}",
+            style = MaterialTheme.typography.bodySmall,
+            color = colors.inkTertiary,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
 
         Spacer(Modifier.height(11.dp))
         if (questions.size <= 5) {

@@ -59,6 +59,25 @@ class ClarificationCardTest {
     }
 
     @Test
+    fun cardShowsOriginalQuestion() {
+        rule.setContent {
+            PaperChatTheme(motionScale = 0f) {
+                ClarificationCard(
+                    pending = pending(questions3),
+                    answers = emptyMap(),
+                    index = 0,
+                    onIndexChange = {},
+                    onAnswerChange = { _, _ -> },
+                    onSubmit = {},
+                    onSkip = {},
+                )
+            }
+        }
+
+        rule.onNodeWithText("你的问题：原始问题").assertExists()
+    }
+
+    @Test
     fun cardAnnouncesItselfAsLiveRegion() {
         rule.setContent {
             PaperChatTheme(motionScale = 0f) {
