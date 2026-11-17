@@ -64,9 +64,11 @@ Android 17 需要 Espresso 3.7.0：Compose BOM 2026.09 仍传递 3.5.0，`InputM
 
 仍需补强：
 
-- 搜索 FTS 索引与更多异常迁移路径
+- 更多异常迁移路径
 - TalkBack 完整朗读顺序：`0.4.0-21` 明确不验证；HyperOS 上 Compose 测试类启动卡住
 - Macrobenchmark 定期复跑（Android 17 真机基线已建立）
+
+搜索 FTS 已完成可行性验证，结论为不实施（Android SQLite 无 FTS5、FTS4 不支持中文子串），详见 `docs/archive/Fts-Spike.md`。
 
 ## 4. Baseline Profile
 
