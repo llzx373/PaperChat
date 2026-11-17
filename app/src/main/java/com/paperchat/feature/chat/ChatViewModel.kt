@@ -83,6 +83,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
@@ -1053,8 +1054,10 @@ class ChatViewModel(
                         attachments = attachments,
                         settings = snapshot.settings,
                     )
+                    coroutineContext.ensureActive()
                     if (currentConversationId != conversationId) return@launch
                     if (analysis == null || !analysis.result.needClarification) {
+                        coroutineContext.ensureActive()
                         analyzingSourceText = null
                         _state.update {
                             it.copy(
@@ -1085,10 +1088,12 @@ class ChatViewModel(
                     )
                     analyzingSourceText = null
                     if (!repository.insertClarification(record)) {
+                        coroutineContext.ensureActive()
                         _state.update { it.copy(clarifyPhase = ClarifyPhase.IDLE) }
                         performSend(conversationId, text, null, drafts, snapshot, null)
                         return@launch
                     }
+                    coroutineContext.ensureActive()
                     _state.update {
                         it.copy(
                             clarifyPhase = ClarifyPhase.AWAITING,
@@ -1108,6 +1113,7 @@ class ChatViewModel(
                 } catch (cancel: CancellationException) {
                     throw cancel
                 } catch (error: Exception) {
+                    coroutineContext.ensureActive()
                     analyzingSourceText = null
                     _state.update {
                         it.copy(
@@ -1228,7 +1234,6 @@ class ChatViewModel(
                 )
             }
 
-            var userMessage: MessageEntity? = null
             val history = if (editingId != null) {
                 val all = repository.getMessages(conversationId)
                 val index = all.indexOfFirst {
@@ -1243,15 +1248,15 @@ class ChatViewModel(
                 _state.update { it.copy(editingMessageId = null) }
                 repository.getMessages(conversationId)
             } else {
-                userMessage = repository.addUserMessage(
+                repository.addUserMessage(
                     conversationId = conversationId,
                     text = text,
                     attachments = drafts,
                     preview = text.ifBlank { previewOfDrafts(drafts) },
+                    clarificationId = clarification?.id,
                 )
                 messageWritten = true
                 if (clarification != null) {
-                    repository.bindClarificationMessage(clarification.id, userMessage.id)
                     _state.update {
                         it.copy(
                             clarifyPhase = ClarifyPhase.IDLE,
@@ -1300,6 +1305,7 @@ class ChatViewModel(
                 userQuestion = text,
             )
         } catch (error: Exception) {
+            if (error is CancellationException) throw error
             if (!messageWritten) {
                 restoreFailedSend(text, editingId, error.message ?: "发送失败", drafts, clarification)
             } else {
@@ -1358,7 +1364,19 @@ class ChatViewModel(
         val status = if (answers.isEmpty()) ClarifyStatus.SKIPPED else ClarifyStatus.ANSWERED
         _state.update { it.copy(clarifyPhase = ClarifyPhase.SUBMITTING, clarifyNotice = null) }
         viewModelScope.launch {
-            repository.updateClarificationAnswers(pending.id, answersJson, answersText, status)
+            try {
+                repository.updateClarificationAnswers(pending.id, answersJson, answersText, status)
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (error: Exception) {
+                _state.update {
+                    it.copy(
+                        clarifyPhase = ClarifyPhase.AWAITING,
+                        error = error.message ?: "澄清答案保存失败，请重试",
+                    )
+                }
+                return@launch
+            }
             performSend(
                 conversationId = conversationId,
                 text = pending.sourceText,
@@ -1383,7 +1401,19 @@ class ChatViewModel(
             )
         }
         viewModelScope.launch {
-            repository.updateClarificationAnswers(pending.id, null, null, ClarifyStatus.SKIPPED)
+            try {
+                repository.updateClarificationAnswers(pending.id, null, null, ClarifyStatus.SKIPPED)
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (error: Exception) {
+                _state.update {
+                    it.copy(
+                        clarifyPhase = ClarifyPhase.AWAITING,
+                        error = error.message ?: "澄清答案保存失败，请重试",
+                    )
+                }
+                return@launch
+            }
             performSend(
                 conversationId = conversationId,
                 text = pending.sourceText,
@@ -1400,6 +1430,9 @@ class ChatViewModel(
         when (snapshot.clarifyPhase) {
             ClarifyPhase.ANALYZING -> {
                 val source = analyzingSourceText.orEmpty()
+                val conversationId = snapshot.conversationId
+                val canceledJob = clarifyJob
+                val canceledAt = System.currentTimeMillis()
                 analyzingSourceText = null
                 clarifyJob?.cancel()
                 _state.update {
@@ -1412,6 +1445,30 @@ class ChatViewModel(
                         isStreaming = false,
                         isSearching = false,
                     )
+                }
+                if (conversationId != null && source.isNotBlank()) {
+                    viewModelScope.launch {
+                        canceledJob?.cancelAndJoin()
+                        try {
+                            val record = repository.getPendingClarification(conversationId)
+                            if (
+                                record != null &&
+                                record.sourceText == source &&
+                                record.createdAt <= canceledAt
+                            ) {
+                                repository.updateClarificationAnswers(
+                                    record.id,
+                                    null,
+                                    null,
+                                    ClarifyStatus.DISMISSED,
+                                )
+                            }
+                        } catch (cancel: CancellationException) {
+                            throw cancel
+                        } catch (_: Exception) {
+                            // The next conversation load also cleans up stale rows.
+                        }
+                    }
                 }
             }
 
@@ -2389,7 +2446,9 @@ class ChatViewModel(
     fun stop() {
         streamJob?.cancel()
         compactJob?.cancel()
-        if (_state.value.clarifyPhase == ClarifyPhase.ANALYZING) clarifyJob?.cancel()
+        if (_state.value.clarifyPhase == ClarifyPhase.ANALYZING) {
+            cancelClarification()
+        }
     }
 
     fun compactNow() {

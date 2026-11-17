@@ -5,6 +5,7 @@ import com.paperchat.data.attachments.AttachmentStore
 import com.paperchat.data.attachments.DraftAttachment
 import com.paperchat.data.clarify.ClarifyStatus
 import com.paperchat.data.settings.GenerationOverrides
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.decodeFromString
@@ -111,6 +112,7 @@ class ConversationRepository(
         attachments: List<DraftAttachment> = emptyList(),
         preview: String? = null,
         parentId: String? = null,
+        clarificationId: String? = null,
     ): MessageEntity {
         val now = System.currentTimeMillis()
         val conversation = dao.getConversation(conversationId)
@@ -126,6 +128,9 @@ class ConversationRepository(
         database.withTransaction {
             dao.insertMessage(message)
             dao.updateActiveLeaf(conversationId, message.id)
+            if (clarificationId != null) {
+                database.clarificationDao().bindMessage(clarificationId, message.id, now)
+            }
             if (attachments.isNotEmpty()) {
                 dao.insertAttachments(
                     attachments.mapIndexed { index, draft ->
@@ -290,9 +295,14 @@ class ConversationRepository(
 
     suspend fun getClarification(id: String) = database.clarificationDao().get(id)
 
-    suspend fun insertClarification(item: ClarificationEntity): Boolean = runCatching {
+    suspend fun insertClarification(item: ClarificationEntity): Boolean = try {
         database.clarificationDao().upsert(item)
-    }.isSuccess
+        true
+    } catch (cancel: CancellationException) {
+        throw cancel
+    } catch (_: Exception) {
+        false
+    }
 
     suspend fun updateClarificationAnswers(
         id: String,
@@ -305,14 +315,6 @@ class ConversationRepository(
             answersJson = answersJson,
             answersText = answersText,
             status = status,
-            updatedAt = System.currentTimeMillis(),
-        )
-    }
-
-    suspend fun bindClarificationMessage(id: String, messageId: String) {
-        database.clarificationDao().bindMessage(
-            id = id,
-            messageId = messageId,
             updatedAt = System.currentTimeMillis(),
         )
     }

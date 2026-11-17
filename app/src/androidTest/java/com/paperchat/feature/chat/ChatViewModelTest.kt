@@ -963,6 +963,41 @@ class ChatViewModelTest {
         }
     }
 
+    @Test
+    fun failedSendAfterClarificationRestoresCardAndAnswers() = runBlocking {
+        enableClarification()
+        fakeClient.handler = {
+            if (fakeClient.requests.last().systemPrompt.contains("提问澄清助手")) {
+                flowOf(
+                    ChatStreamEvent.Delta(CLARIFY_JSON),
+                    ChatStreamEvent.Completed("stop"),
+                )
+            } else {
+                flowOf(ChatStreamEvent.Completed("stop"))
+            }
+        }
+        viewModel.updateInput("帮我做个计划")
+        viewModel.send()
+        awaitState { it.clarifyPhase == ClarifyPhase.AWAITING }
+
+        viewModel.updateClarifyAnswer("q1", ClarifyAnswer(selected = listOf("o1")))
+        database.providerDao().getProviders().forEach { provider ->
+            database.providerDao().getModels(provider.id).forEach { model ->
+                providerRepository.setModelEnabled(model.id, false)
+            }
+        }
+
+        viewModel.submitClarification()
+        awaitState {
+            it.clarifyPhase == ClarifyPhase.AWAITING && it.error != null && !it.isStreaming
+        }
+
+        assertThat(viewModel.state.value.pendingClarification).isNotNull()
+        assertThat(viewModel.state.value.clarifyAnswers.getValue("q1").selected)
+            .containsExactly("o1")
+        assertThat(viewModel.state.value.error).contains("模型")
+    }
+
     private suspend fun enableClarification(maxQuestions: Int = 6) {
         viewModel.saveSettings(
             viewModel.state.value.settings.copy(
