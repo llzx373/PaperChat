@@ -239,6 +239,26 @@ class ClarificationCardTest {
     }
 
     @Test
+    fun lastQuestionWithAnswersShowsSubmit() {
+        rule.setContent {
+            PaperChatTheme(motionScale = 0f) {
+                ClarificationCard(
+                    pending = pending(questions3),
+                    answers = mapOf("q1" to ClarifyAnswer(selected = listOf("o1"))),
+                    index = 2,
+                    onIndexChange = {},
+                    onAnswerChange = { _, _ -> },
+                    onSubmit = {},
+                    onSkip = {},
+                )
+            }
+        }
+
+        rule.onNodeWithText("提交").assertExists()
+        rule.onNodeWithText("继续").assertDoesNotExist()
+    }
+
+    @Test
     fun tenTabsKeepTheSameCardHeightAsOneQuestion() {
         var pending by mutableStateOf(pending(listOf(questions3.first())))
         rule.setContent {

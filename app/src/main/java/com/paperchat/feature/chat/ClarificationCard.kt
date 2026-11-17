@@ -234,10 +234,10 @@ fun ClarificationCard(
                 )
                 Spacer(Modifier.width(4.dp))
             }
-            val submitLabel = if (safeIndex == questions.lastIndex && answeredCount == 0) {
-                "直接回答"
-            } else {
-                "继续"
+            val submitLabel = when {
+                safeIndex != questions.lastIndex -> "继续"
+                answeredCount == 0 -> "直接回答"
+                else -> "提交"
             }
             PaperTextButton(
                 text = submitLabel,
