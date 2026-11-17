@@ -66,7 +66,7 @@ Android 17 需要 Espresso 3.7.0：Compose BOM 2026.09 仍传递 3.5.0，`InputM
 
 - 搜索 FTS 索引与更多异常迁移路径
 - 完整 TalkBack 朗读顺序；HyperOS 上 Compose 测试类启动卡住
-- Macrobenchmark 真机基线；Baseline Profile 已在 Android 17 真机生成
+- Macrobenchmark 定期复跑（Android 17 真机基线已建立）
 
 ## 4. Baseline Profile
 
@@ -100,6 +100,23 @@ app/src/release/generated/baselineProfiles/startup-prof.txt
 .\gradlew.bat ":baselineprofile:connectedBenchmarkReleaseAndroidTest" `
   "-Pandroid.testInstrumentationRunnerArguments.class=com.paperchat.baselineprofile.MarkdownStreamBenchmark"
 ```
+
+### 5.1 真机参考基线（0.4.0-21）
+
+设备：`25053RP5CC`，Android 17（API 37），arm64；每项 5 次迭代，日常机非实验室环境，仅用于回归对比。
+
+| 场景 | 指标 | 中位 | P90 | P95 | P99 |
+| --- | --- | --- | --- | --- | --- |
+| 冷启动 | `timeToInitialDisplayMs` | 124.7ms | — | — | — |
+| 冷启动 | `timeToFullDisplayMs` | 177.1ms | — | — | — |
+| 设置页滚动 | `frameDurationCpuMs` | 2.5ms | 3.3ms | 3.6ms | 4.2ms |
+| 设置页滚动 | `frameOverrunMs` | -8.7ms | -7.5ms | -6.5ms | -5.4ms |
+| 流式 Markdown | `frameDurationCpuMs` | 8.4ms | 26.3ms | 28.4ms | 32.1ms |
+| 流式 Markdown | `frameOverrunMs` | 6.4ms | 14.8ms | 16.7ms | 20.3ms |
+| 流式 Markdown + 公式 + 滚动 | `frameDurationCpuMs` | 4.4ms | 21.4ms | 24.6ms | 28.1ms |
+| 流式 Markdown + 公式 + 滚动 | `frameOverrunMs` | -2.3ms | 10.3ms | 13.2ms | 17.2ms |
+
+冷启动为 5 次的中位值；其余为 5 次迭代合并后的百分位。流式场景 P90 以上仍有少量超帧，作为后续优化参考。
 
 解析层微基准不需要设备：
 

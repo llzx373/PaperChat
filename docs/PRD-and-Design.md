@@ -1374,7 +1374,7 @@ class SearchService {
 | --- | --- | --- |
 | 数据库 | Room in-memory + MigrationTestHelper | FTS 索引、更多异常迁移路径 |
 | UI | Compose UI Test | 完整 TalkBack 朗读顺序；Android 17 + HyperOS 上 Compose 测试类仍可能卡住 |
-| 性能 | Macrobenchmark + Baseline Profile | Macrobenchmark 真机基线；Baseline Profile 已在 Android 17 真机生成（含启动规则） |
+| 性能 | Macrobenchmark + Baseline Profile | 定期复跑；Android 17 真机基线已建立（冷启动 / 滚动 / 流式），Baseline Profile 含启动规则 |
 | 真机 | 手动验收 | Android 15 / 16 真机、弱网与证书场景；Android 17 主要路径已验收 |
 
 ---
@@ -1562,7 +1562,7 @@ docs/
 - 会话列表、搜索、置顶、重命名、删除、清空、导出。
 - 本地使用统计与年度热力图、`.paperchat` v2 备份与恢复。
 - 首次启动说明、搜索隐私提示、AI 内容标识、Keystore 加密。
-- Android 17 真机（API 37）完成 Release RC 验收：启动、真实模型对话、澄清全流程、搜索与来源、200% 字号、移除动画。
+- Android 17 真机（API 37）完成 Release RC 验收：启动、真实模型对话、澄清全流程、搜索与来源、200% 字号、移除动画、冷启动 / 滚动 / 流式 Macrobenchmark。
 - 单元 / 网络 / Room / Compose 测试、R8、Baseline Profile、Macrobenchmark、arm64 Release 构建、Debug 签名 RC 与 Gitea 手动发布流程。
 
 ### 7.2 已知限制
@@ -1578,9 +1578,9 @@ docs/
 - 相机依赖系统相机应用（FileProvider 临时文件），未声明 CAMERA 权限。
 - 「清理缓存」只删除临时缓存与相机临时文件，不删除已发送附件。
 - 图片列表缩略图由 Coil 即时解码，未单独生成缩略图文件。
-- Baseline Profile 已在 Android 17 真机重新生成，并包含启动规则；Macrobenchmark 尚未在真机跑完整套。
+- Baseline Profile 已在 Android 17 真机重新生成，并包含启动规则。
 - Release 签名依赖本地 `keystore.properties` 或 CI secrets；未配置时只产出未签名 APK。
-- Macrobenchmark 需 arm64 真机；x86_64 模拟器无法安装 `benchmarkRelease`，真机基线尚未跑完整套。
+- Macrobenchmark 已在 Android 17 真机跑完冷启动、设置页滚动与流式 Markdown（每项 5 次迭代）；数值为日常机参考基线，流式场景 P90 以上仍有少量超帧。
 - 200% 字号已在 Android 17 真机验证空会话、设置页与弹窗；已滚动的长对话在透明悬浮顶栏下仍会有内容透出，属于现有视觉设计。
 - 完整 TalkBack 朗读顺序与 48dp 触控仍建议真机复核。
 - Android 17 + HyperOS 上 Compose 仪器测试类仍可能卡在测试 Activity 启动；API 36 模拟器 167 项全过，Android 17 真机非 UI 测试通过。
@@ -1594,7 +1594,7 @@ docs/
 - 语音输入与朗读。
 - 定时备份、跨设备同步。
 - 应用内检查更新。
-- 更完整的 TalkBack 朗读回归与 Macrobenchmark 真机基线。
+- 更完整的 TalkBack 朗读回归与性能定期复跑。
 - 正式 Release 签名、Android 15 / 16 真机回归与发布流程演练。
 
 ---
