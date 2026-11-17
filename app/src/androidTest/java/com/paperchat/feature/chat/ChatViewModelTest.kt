@@ -856,6 +856,37 @@ class ChatViewModelTest {
         assertThat(viewModel.state.value.clarifyPhase).isEqualTo(ClarifyPhase.AWAITING)
     }
 
+    @Test
+    fun quoteIgnoredWhileClarificationIsPending() = runBlocking {
+        fakeClient.respond("previous answer")
+        viewModel.updateInput("previous question")
+        viewModel.send()
+        awaitState { state ->
+            state.messages.lastOrNull()?.content == "previous answer" && !state.isStreaming
+        }
+        val quotedId = viewModel.state.value.messages.last().id
+
+        enableClarification()
+        fakeClient.handler = {
+            if (fakeClient.requests.last().systemPrompt.contains("提问澄清助手")) {
+                flowOf(
+                    ChatStreamEvent.Delta(CLARIFY_JSON),
+                    ChatStreamEvent.Completed("stop"),
+                )
+            } else {
+                flowOf(ChatStreamEvent.Completed("stop"))
+            }
+        }
+        viewModel.updateInput("帮我做个计划")
+        viewModel.send()
+        awaitState { it.clarifyPhase == ClarifyPhase.AWAITING }
+
+        viewModel.quoteMessage(quotedId)
+
+        assertThat(viewModel.state.value.input).isEmpty()
+        assertThat(viewModel.state.value.clarifyPhase).isEqualTo(ClarifyPhase.AWAITING)
+    }
+
     private suspend fun enableClarification(maxQuestions: Int = 6) {
         viewModel.saveSettings(
             viewModel.state.value.settings.copy(

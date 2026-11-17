@@ -1457,6 +1457,7 @@ class ChatViewModel(
     }
 
     fun quoteMessage(messageId: String) {
+        if (_state.value.clarifyPhase != ClarifyPhase.IDLE) return
         val message = _state.value.messages.firstOrNull { it.id == messageId } ?: return
         val raw = message.content.trim()
         if (raw.isBlank()) return

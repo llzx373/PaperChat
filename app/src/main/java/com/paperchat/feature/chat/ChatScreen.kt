@@ -805,9 +805,11 @@ private fun ChatPage(
                             EmptyChatHeader(
                                 animateEntrance = animateEmptyEntrance,
                                 onSuggestion = { suggestion ->
-                                    viewModel.updateInput(suggestion)
-                                    focusRequester.requestFocus()
-                                    keyboard?.show()
+                                    if (!clarifyBusy) {
+                                        viewModel.updateInput(suggestion)
+                                        focusRequester.requestFocus()
+                                        keyboard?.show()
+                                    }
                                 },
                             )
                         }
@@ -876,14 +878,18 @@ private fun ChatPage(
                         onRegenerate = { viewModel.regenerate(message.id) },
                         onContinue = { viewModel.continueGeneration(message.id) },
                         onQuote = {
-                            viewModel.quoteMessage(message.id)
-                            focusRequester.requestFocus()
-                            keyboard?.show()
+                            if (!clarifyBusy) {
+                                viewModel.quoteMessage(message.id)
+                                focusRequester.requestFocus()
+                                keyboard?.show()
+                            }
                         },
                         onEdit = {
-                            viewModel.startEdit(message.id)
-                            focusRequester.requestFocus()
-                            keyboard?.show()
+                            if (!clarifyBusy) {
+                                viewModel.startEdit(message.id)
+                                focusRequester.requestFocus()
+                                keyboard?.show()
+                            }
                         },
                         onOpenAttachment = { attachment ->
                             viewerAttachment = attachment
