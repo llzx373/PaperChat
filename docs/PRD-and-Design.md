@@ -11,7 +11,7 @@
 | 当前版本 | `0.4.0-21`（仅 Debug） |
 | 目标版本 | `1.0.0` |
 | SDK | minSdk 35 / targetSdk 36 / compileSdk 37 |
-| 数据库 | Room v12 |
+| 数据库 | Room v13 |
 | 备份格式 | `.paperchat` v2 |
 
 状态标记：`[x]` 当前已实现；`[~]` 已实现但仍有后续收尾；`[ ]` 当前版本未包含。
@@ -508,6 +508,7 @@ URL: https://...
 - 首页即当前会话；左上角入口打开会话列表。
 - 列表按「置顶 → 最近更新」排序；显示标题、最后消息预览、时间与置顶标记。
 - 搜索使用 SQL LIKE，覆盖标题、预览、消息正文与已作答澄清答案；结果项在消息或澄清命中时显示命中片段；输入防抖 250ms。
+- 搜索框为空时显示最近 10 条有结果的搜索词；点击复用，「清除」清空历史。
 - 从搜索结果进入时激活命中消息所在分支。
 - 支持重命名、置顶、归档、删除、清空全部；删除与清空需二次确认。归档会话从主列表隐藏，通过「已归档（N）」展开。
 - 单会话可导出 Markdown 或含附件的会话包 zip：活动分支、来源列表、澄清记录；不包含 Key。
@@ -784,7 +785,7 @@ InkPageTransition(
 #### 4.5.4 会话列表
 
 - 顶部：返回、标题「会话」、新建。
-- 搜索框「搜索会话或消息…」。
+- 搜索框「搜索会话或消息…」；为空时显示最近搜索词与「清除」。
 - 条目：标题、摘要（搜索时优先显示命中片段）、时间与置顶标记；长按或更多操作打开重命名 / 置顶 / 归档 / 导出 / 删除。
 - 归档会话从主列表隐藏，列表底部「已归档（N）」展开查看；搜索仍覆盖归档会话并显示「已归档」标记。
 - 底部「清空全部会话」。
@@ -1347,33 +1348,33 @@ class SearchService {
 
 ### 5.11 测试现状
 
-当前共有 35 个单元测试文件与 28 个仪器测试文件，覆盖：
+当前共有 36 个单元测试文件与 28 个仪器测试文件，覆盖：
 
 #### 单元测试（JVM）
 
 - 协议与网络：`ChatCompletionsClientTest`、`DeepSeekResponsesClientTest`、`AnthropicClientTest`、`TokenUsageParsingTest`、`ConnectionTesterTest`、`NetworkSecurityTest`。
 - 搜索：`DeepSeekSearchClientTest`、`BochaSearchClientTest`、`SearchServiceTest`、`SearchProviderPolicyTest`、`CitationParserTest`。
 - 上下文与附件：`ContextBudgetTest`、`ContextComposerTest`、`ContextOverflowTest`、`AttachmentBudgetTest`。
-- 对话数据：`ConversationMarkdownTest`、`GenerationOverridesTest`、`ModelDefaults2026Test`、`ModelFallbackTest`、`ExpertRuleTest`、`ClarifyProtocolTest`、`SystemPromptBuilderTest`。
+- 对话数据：`ConversationMarkdownTest`、`ConversationBundleTest`、`GenerationOverridesTest`、`ModelDefaults2026Test`、`ModelFallbackTest`、`ExpertRuleTest`、`ClarifyProtocolTest`、`SystemPromptBuilderTest`。
 - 备份：`BackupCodecTest`、`UsageBackupCodecTest`。
 - 渲染：`MarkdownParserTest`、`MarkdownParserPerformanceTest`、`CodeHighlighterTest`、`TableColumnWidthTest`、`PaperColorContrastTest`、`PaperToneTest`、`PaperPageInsetTest`、`EmptyChatLayoutTest`。
 - 设置 / 动效：`MotionPolicyTest`、`PageTransitionStyleTest`、`UsageHeatmapTest`。
 
 #### 仪器测试（Room / Compose）
 
-- 数据库：`DatabaseMigrationTest`（1→12）、`ChatDaoTest`、`ConversationBranchTest`、`ProviderRepositoryTest`、`ExpertRepositoryTest`、`UsageRepositoryTest`。
+- 数据库：`DatabaseMigrationTest`（1→13）、`ChatDaoTest`（含归档过滤）、`ConversationBranchTest`、`ProviderRepositoryTest`、`ExpertRepositoryTest`、`UsageRepositoryTest`。
 - 备份：`BackupServiceTest`、`BackupRestoreDialogTest`。
 - 对话：`ChatViewModelTest`、`PaperComposerTest`、`MessageItemTest`、`ChatHeaderTest`、`ClarificationCardTest`、`ContextCapsuleViewTest`、`GenerationParamsEditorTest`、`SettingsPageTest`、`SearchProvidersPageTest`。
 - 供应商 / 专家：`AddProviderPageTest`、`ExpertDetailPageTest`。
 - 渲染：`MarkdownViewTest`、`MermaidRenderTest`。
 - 动效 / 布局：`InkPageTransitionTest`、`PageCoverPageTransitionTest`、`InkBlurPageTransitionTest`、`InkBlurShaderTest`、`PaperAdaptivePageTest`。
-- 统计 / 设置：`UsageStatsPageTest`、`SettingsStoreTest`。
+- 统计 / 设置：`UsageStatsPageTest`、`SettingsStoreTest`（含搜索历史）。
 
 #### 仍需补强
 
 | 层 | 工具 | 覆盖 |
 | --- | --- | --- |
-| 数据库 | Room in-memory + MigrationTestHelper | FTS 索引、更多异常迁移路径 |
+| 数据库 | Room in-memory + MigrationTestHelper | 更多异常迁移路径（FTS 已评估不实施） |
 | UI | Compose UI Test | TalkBack 完整朗读顺序（`0.4.0-21` 不验证）；Android 17 + HyperOS 上 Compose 测试类仍可能卡住 |
 | 性能 | Macrobenchmark + Baseline Profile | 定期复跑；Android 17 真机基线已建立（冷启动 / 滚动 / 流式），Baseline Profile 含启动规则 |
 | 真机 | 手动验收 | Android 15 / 16 真机、弱网与证书场景；Android 17 主要路径已验收 |
@@ -1392,6 +1393,7 @@ app/src/main/java/com/paperchat/
 │   ├── ChatDao.kt
 │   ├── ClarificationDao.kt
 │   ├── ClarificationEntity.kt
+│   ├── ConversationBundle.kt
 │   ├── ConversationEntity.kt
 │   ├── ConversationMarkdown.kt
 │   ├── ConversationRepository.kt
@@ -1519,7 +1521,7 @@ app/src/main/java/com/paperchat/
         ├── Theme.kt
         └── Type.kt
 
-app/src/test/java/com/paperchat/          # 35 个单元测试
+app/src/test/java/com/paperchat/          # 36 个单元测试
 app/src/androidTest/java/com/paperchat/   # 28 个仪器测试
 baselineprofile/                          # Baseline Profile 与 Macrobenchmark
 app/src/release/java/com/paperchat/benchmark/
@@ -1560,7 +1562,7 @@ docs/
 - 供应商动态管理、三种协议、DeepSeek / SiliconFlow 预置、模型拉取与能力预设、连接测试、保存后自动刷新模型列表。
 - DeepSeek Search + Fetch、Bocha、搜索提供商面板、时间注入、引用与来源。
 - 图片 / PDF / DOCX / TXT / MD 输入、压缩、附件持久化与孤儿清理。
-- 会话列表、搜索、置顶、归档、重命名、删除、清空、Markdown 导出与会话包导出。
+- 会话列表、搜索与最近搜索、置顶、归档、重命名、删除、清空、Markdown 导出与会话包导出。
 - 本地使用统计与年度热力图、`.paperchat` v2 备份与恢复。
 - 首次启动说明、搜索隐私提示、AI 内容标识、Keystore 加密。
 - Android 17 真机（API 37）完成 Release RC 验收：启动、真实模型对话、澄清全流程、搜索与来源、200% 字号、移除动画、冷启动 / 滚动 / 流式 Macrobenchmark。

@@ -164,6 +164,7 @@ class ChatViewModel(
                         settings = readSettings(deepSeekKeyConfigured),
                         onboardingDone = settingsStore.onboardingDone,
                         storageUsage = StorageUsage(),
+                        searchHistory = settingsStore.searchHistory,
                     )
                 }
             } catch (error: Exception) {
@@ -187,6 +188,7 @@ class ChatViewModel(
                     isOnline = networkStatus.isOnline(),
                     showOnboarding = !boot.onboardingDone,
                     storageUsage = boot.storageUsage,
+                    searchHistory = boot.searchHistory,
                     error = initError,
                     databaseRecoveryRequired = boot.databaseRecoveryRequired,
                     ready = true,
@@ -274,6 +276,7 @@ class ChatViewModel(
         val settings: ChatSettings,
         val onboardingDone: Boolean,
         val storageUsage: StorageUsage,
+        val searchHistory: List<String> = emptyList(),
         val databaseRecoveryRequired: Boolean = false,
     )
 
@@ -646,8 +649,14 @@ class ChatViewModel(
         conversationSearchJob = viewModelScope.launch {
             delay(CONVERSATION_SEARCH_DEBOUNCE_MS)
             repository.observeSearchConversations(query.trim()).collect { hits ->
+                val term = query.trim()
                 val targets = withContext(Dispatchers.IO) {
-                    repository.getBranchTargets(query.trim())
+                    repository.getBranchTargets(term)
+                }
+                val history = if (hits.isNotEmpty()) {
+                    withContext(Dispatchers.IO) { settingsStore.recordSearch(term) }
+                } else {
+                    null
                 }
                 _state.update {
                     it.copy(
@@ -656,9 +665,17 @@ class ChatViewModel(
                             hit.snippet?.let { snippet -> hit.conversation.id to snippet }
                         }.toMap(),
                         conversationSearchTargets = targets,
+                        searchHistory = history ?: it.searchHistory,
                     )
                 }
             }
+        }
+    }
+
+    fun clearSearchHistory() {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { settingsStore.clearSearchHistory() }
+            _state.update { it.copy(searchHistory = emptyList()) }
         }
     }
 

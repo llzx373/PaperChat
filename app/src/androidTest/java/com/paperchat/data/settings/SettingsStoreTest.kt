@@ -35,6 +35,42 @@ class SettingsStoreTest {
     }
 
     @Test
+    fun searchHistoryKeepsRecentUniqueTermsAndClears() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val prefs = context.getSharedPreferences("paperchat_settings", Context.MODE_PRIVATE)
+        val key = "conversation_search_history"
+        val previous = prefs.getString(key, null)
+
+        try {
+            prefs.edit().remove(key).commit()
+            val store = SettingsStore(context)
+            assertEquals(emptyList<String>(), store.searchHistory)
+
+            store.recordSearch(" 上下文 ")
+            store.recordSearch("深蹲")
+            store.recordSearch("上下文")
+            assertEquals(listOf("上下文", "深蹲"), store.searchHistory)
+
+            repeat(SettingsStore.MAX_SEARCH_HISTORY + 2) { index ->
+                store.recordSearch("词$index")
+            }
+            assertEquals(SettingsStore.MAX_SEARCH_HISTORY, store.searchHistory.size)
+            assertEquals("词11", store.searchHistory.first())
+
+            assertEquals(store.searchHistory, SettingsStore(context).searchHistory)
+
+            store.clearSearchHistory()
+            assertEquals(emptyList<String>(), SettingsStore(context).searchHistory)
+        } finally {
+            if (previous == null) {
+                prefs.edit().remove(key).commit()
+            } else {
+                prefs.edit().putString(key, previous).commit()
+            }
+        }
+    }
+
+    @Test
     fun chatAppearancePersistsAndClampsValues() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val prefs = context.getSharedPreferences("paperchat_settings", Context.MODE_PRIVATE)

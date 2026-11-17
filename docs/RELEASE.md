@@ -44,9 +44,9 @@ SILICONFLOW_API_KEY=...
 .\gradlew.bat :app:lintDebug
 ```
 
-当前测试规模：35 个单元测试文件、28 个仪器测试文件。
+当前测试规模：36 个单元测试文件、28 个仪器测试文件。
 
-当前结果：单元测试 182/182；仪器测试 167/167（API 36 模拟器）。Android 17 真机上 Room / 迁移 / 仓库等非 UI 测试通过，Compose 测试类在 HyperOS 上仍可能卡在测试 Activity 启动，需以模拟器结果 + 真机手动验收为准。
+当前结果：单元测试 186/186；仪器测试数据相关 23/23（Android 17 真机，含 Room、迁移 12→13 与设置存储）。全量仪器测试共 170 项，需在 API 36 模拟器复跑；Compose 测试类在 HyperOS 上仍可能卡在测试 Activity 启动，需以模拟器结果 + 真机手动验收为准。
 
 Android 17 需要 Espresso 3.7.0：Compose BOM 2026.09 仍传递 3.5.0，`InputManager.getInstance` 反射在 API 37 上会失败；版本目录已显式固定 3.7.0。
 
@@ -69,6 +69,8 @@ Android 17 需要 Espresso 3.7.0：Compose BOM 2026.09 仍传递 3.5.0，`InputM
 - Macrobenchmark 定期复跑（Android 17 真机基线已建立）
 
 搜索 FTS 已完成可行性验证，结论为不实施（Android SQLite 无 FTS5、FTS4 不支持中文子串），详见 `docs/archive/Fts-Spike.md`。
+
+Room 已升至 v13（会话归档 `archived` 列）；旧备份恢复默认未归档，迁移测试覆盖 12→13。
 
 ## 4. Baseline Profile
 

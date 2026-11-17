@@ -220,6 +220,27 @@ class SettingsStore(
             }
         }
 
+    val searchHistory: List<String>
+        get() = runCatching {
+            prefs.getString(KEY_SEARCH_HISTORY, null)
+                ?.let { generationJson.decodeFromString<List<String>>(it) }
+        }.getOrNull().orEmpty()
+
+    fun recordSearch(query: String): List<String> {
+        val term = query.trim()
+        if (term.isBlank()) return searchHistory
+        val updated = (listOf(term) + searchHistory.filterNot { it.equals(term, ignoreCase = true) })
+            .take(MAX_SEARCH_HISTORY)
+        prefs.edit()
+            .putString(KEY_SEARCH_HISTORY, generationJson.encodeToString(updated))
+            .apply()
+        return updated
+    }
+
+    fun clearSearchHistory() {
+        prefs.edit().remove(KEY_SEARCH_HISTORY).apply()
+    }
+
     fun saveAppearance(
         paperTone: String,
         darkMode: String,
@@ -434,6 +455,7 @@ class SettingsStore(
         const val DEFAULT_COMPACT_PROMPT = "请总结这段对话，保留用户目标、关键事实、决定、待办事项、重要附件与来源信息。只输出简洁摘要，不要回答问题或添加新事实。"
         const val DEFAULT_CLARIFY_MAX_QUESTIONS = ClarifyProtocol.DEFAULT_QUESTIONS
         const val DEFAULT_CLARIFY_PROMPT = ClarifyProtocol.DEFAULT_PROMPT
+        const val MAX_SEARCH_HISTORY = 10
 
         private const val KEY_LEGACY_MODEL = "model"
         private const val KEY_LEGACY_BASE_URL = "base_url"
@@ -477,5 +499,6 @@ class SettingsStore(
         private const val KEY_ONBOARDING_DONE = "onboarding_done"
         private const val KEY_SEARCH_PRIVACY_ACK = "search_privacy_acknowledged"
         private const val KEY_EXPERT_DEFAULT_ID = "expert_default_id"
+        private const val KEY_SEARCH_HISTORY = "conversation_search_history"
     }
 }

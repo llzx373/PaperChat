@@ -6,6 +6,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -77,7 +79,9 @@ fun ConversationsPage(
     snippets: Map<String, String> = emptyMap(),
     currentId: String?,
     query: String,
+    searchHistory: List<String>,
     onQueryChange: (String) -> Unit,
+    onClearSearchHistory: () -> Unit,
     onSelect: (String) -> Unit,
     onNew: () -> Unit,
     onDelete: (String) -> Unit,
@@ -176,6 +180,35 @@ fun ConversationsPage(
                 onValueChange = onQueryChange,
                 placeholder = "搜索会话或消息…",
             )
+            if (query.isBlank() && searchHistory.isNotEmpty()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = "最近",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = colors.inkTertiary,
+                    )
+                    searchHistory.forEach { term ->
+                        PaperTextButton(
+                            text = term,
+                            onClick = { onQueryChange(term) },
+                            color = colors.inkSecondary,
+                            style = MaterialTheme.typography.labelMedium,
+                        )
+                    }
+                    PaperTextButton(
+                        text = "清除",
+                        onClick = onClearSearchHistory,
+                        color = colors.inkTertiary,
+                        style = MaterialTheme.typography.labelSmall,
+                    )
+                }
+            }
             Spacer(Modifier.height(8.dp))
         }
 

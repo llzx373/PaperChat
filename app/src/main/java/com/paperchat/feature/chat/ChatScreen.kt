@@ -287,7 +287,9 @@ fun ChatScreen(
                         snippets = state.conversationSearchSnippets,
                         currentId = state.conversationId,
                         query = state.conversationQuery,
+                        searchHistory = state.searchHistory,
                         onQueryChange = viewModel::setConversationQuery,
+                        onClearSearchHistory = viewModel::clearSearchHistory,
                         onSelect = { id ->
                             val transition = if (id == state.conversationId) {
                                 PageTransitionMotion.EXIT_TO_LEFT
