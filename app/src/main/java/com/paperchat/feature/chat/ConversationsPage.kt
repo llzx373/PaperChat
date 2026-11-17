@@ -30,6 +30,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DriveFileRenameOutline
 import androidx.compose.material.icons.rounded.FileDownload
+import androidx.compose.material.icons.rounded.FolderZip
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material3.AlertDialog
@@ -55,6 +56,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.paperchat.data.ConversationBundle
+import com.paperchat.data.ConversationBundleWriter
 import com.paperchat.data.ConversationEntity
 import com.paperchat.ui.component.PaperTextField
 import com.paperchat.ui.theme.PaperTheme
@@ -78,6 +81,7 @@ fun ConversationsPage(
     onRename: (String, String) -> Unit,
     onSetPinned: (String, Boolean) -> Unit,
     onPrepareExport: (String, (String, String) -> Unit) -> Unit,
+    onPrepareBundleExport: (String, (ConversationBundle) -> Unit) -> Unit,
     onClearAll: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -87,6 +91,7 @@ fun ConversationsPage(
     var deleting by remember { mutableStateOf<ConversationEntity?>(null) }
     var confirmClearAll by remember { mutableStateOf(false) }
     var pendingExport by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var pendingBundle by remember { mutableStateOf<ConversationBundle?>(null) }
     val scope = rememberCoroutineScope()
 
     val exportLauncher = rememberLauncherForActivityResult(
@@ -106,6 +111,29 @@ fun ConversationsPage(
                 Toast.makeText(
                     context,
                     if (ok) "已导出 Markdown" else "导出失败",
+                    Toast.LENGTH_SHORT,
+                ).show()
+            }
+        }
+    }
+
+    val bundleLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/zip"),
+    ) { uri ->
+        val payload = pendingBundle
+        pendingBundle = null
+        if (uri != null && payload != null) {
+            scope.launch {
+                val ok = withContext(Dispatchers.IO) {
+                    runCatching {
+                        context.contentResolver.openOutputStream(uri)?.use { output ->
+                            ConversationBundleWriter.write(output, payload)
+                        } ?: error("无法打开文件")
+                    }.isSuccess
+                }
+                Toast.makeText(
+                    context,
+                    if (ok) "已导出会话包" else "导出失败",
                     Toast.LENGTH_SHORT,
                 ).show()
             }
@@ -183,6 +211,12 @@ fun ConversationsPage(
                             onPrepareExport(conversation.id) { fileName, content ->
                                 pendingExport = fileName to content
                                 exportLauncher.launch(fileName)
+                            }
+                        },
+                        onExportBundle = {
+                            onPrepareBundleExport(conversation.id) { bundle ->
+                                pendingBundle = bundle
+                                bundleLauncher.launch(bundle.fileName)
                             }
                         },
                         onDelete = { deleting = conversation },
@@ -324,6 +358,7 @@ private fun ConversationRow(
     onRename: () -> Unit,
     onTogglePinned: () -> Unit,
     onExport: () -> Unit,
+    onExportBundle: () -> Unit,
     onDelete: () -> Unit,
 ) {
     val colors = PaperTheme.colors
@@ -454,6 +489,21 @@ private fun ConversationRow(
                         onClick = {
                             menuOpen = false
                             onExport()
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = { Text("导出会话包（含附件）", style = MaterialTheme.typography.bodyMedium) },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Rounded.FolderZip,
+                                contentDescription = null,
+                                tint = colors.inkSecondary,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        },
+                        onClick = {
+                            menuOpen = false
+                            onExportBundle()
                         },
                     )
                     HorizontalDivider(color = colors.rule.copy(alpha = 0.7f))

@@ -419,6 +419,23 @@ class ConversationRepository(
         return ConversationMarkdown.build(conversation, messages, citations, clarifications)
     }
 
+    suspend fun buildConversationBundle(conversationId: String): ConversationBundle? {
+        val conversation = dao.getConversation(conversationId) ?: return null
+        val messages = dao.getActiveMessages(conversationId)
+        val citations = dao.getCitations(conversationId)
+        val clarifications = database.clarificationDao().getForConversation(conversationId)
+        val messageIds = messages.map { it.id }.toSet()
+        val attachments = dao.getAttachmentsForConversation(conversationId)
+            .filter { it.messageId in messageIds && java.io.File(it.localPath).isFile }
+        return ConversationBundleBuilder.build(
+            conversation = conversation,
+            messages = messages,
+            citations = citations,
+            clarifications = clarifications,
+            attachments = attachments,
+        )
+    }
+
     private suspend fun refreshPreview(conversationId: String, updatedAt: Long? = null) {
         val last = dao.getActiveMessages(conversationId)
             .lastOrNull {

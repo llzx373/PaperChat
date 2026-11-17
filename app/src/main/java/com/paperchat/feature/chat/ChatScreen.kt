@@ -307,6 +307,7 @@ fun ChatScreen(
                         onRename = viewModel::renameConversation,
                         onSetPinned = viewModel::setConversationPinned,
                         onPrepareExport = viewModel::prepareExport,
+                        onPrepareBundleExport = viewModel::prepareBundleExport,
                         onClearAll = viewModel::clearAllConversations,
                         onDismiss = {
                             viewModel.setConversationQuery("")

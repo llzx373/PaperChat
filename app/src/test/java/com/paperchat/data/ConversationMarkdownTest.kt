@@ -118,6 +118,65 @@ class ConversationMarkdownTest {
     }
 
     @Test
+    fun includesAttachmentLinksAndKeepsAttachmentOnlyMessages() {
+        val messages = listOf(
+            MessageEntity(
+                id = "user",
+                conversationId = conversation.id,
+                role = MessageRole.USER,
+                content = "",
+                createdAt = 1_000,
+            ),
+            MessageEntity(
+                id = "assistant",
+                conversationId = conversation.id,
+                role = MessageRole.ASSISTANT,
+                content = "图片和文档都收到了。",
+                createdAt = 2_000,
+            ),
+        )
+        val attachments = listOf(
+            AttachmentEntity(
+                id = "image",
+                messageId = "user",
+                kind = AttachmentKind.IMAGE,
+                fileName = "照片.jpg",
+                mimeType = "image/jpeg",
+                sizeBytes = 10,
+                localPath = "/tmp/photo.jpg",
+                createdAt = 1_000,
+            ),
+            AttachmentEntity(
+                id = "document",
+                messageId = "assistant",
+                kind = AttachmentKind.DOCUMENT,
+                fileName = "论文.pdf",
+                mimeType = "application/pdf",
+                sizeBytes = 20,
+                localPath = "/tmp/paper.pdf",
+                createdAt = 2_000,
+            ),
+        )
+
+        val export = ConversationMarkdown.build(
+            conversation = conversation,
+            messages = messages,
+            citations = emptyList(),
+            attachments = attachments,
+            attachmentEntries = mapOf(
+                "image" to "attachments/001-照片.jpg",
+                "document" to "attachments/002-论文.pdf",
+            ),
+            exportedAt = 0,
+        )
+
+        assertTrue(export.markdown.contains("## 用户"))
+        assertTrue(export.markdown.contains("**附件**"))
+        assertTrue(export.markdown.contains("![照片.jpg](attachments/001-照片.jpg)"))
+        assertTrue(export.markdown.contains("- [论文.pdf](attachments/002-论文.pdf)"))
+    }
+
+    @Test
     fun skipsEmptyPlaceholderMessages() {
         val messages = listOf(
             MessageEntity(

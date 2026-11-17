@@ -15,6 +15,7 @@ import com.paperchat.data.AttachmentKind
 import com.paperchat.data.CitationEntity
 import com.paperchat.data.ClarificationEntity
 import com.paperchat.data.ContextCapsuleEntity
+import com.paperchat.data.ConversationBundle
 import com.paperchat.data.ConversationRepository
 import com.paperchat.data.EnabledModel
 import com.paperchat.data.ExpertDraft
@@ -737,6 +738,15 @@ class ChatViewModel(
                 repository.buildConversationMarkdown(conversationId)
             } ?: return@launch
             onReady(payload.fileName, payload.markdown)
+        }
+    }
+
+    fun prepareBundleExport(conversationId: String, onReady: (ConversationBundle) -> Unit) {
+        viewModelScope.launch {
+            val bundle = withContext(Dispatchers.IO) {
+                repository.buildConversationBundle(conversationId)
+            } ?: return@launch
+            onReady(bundle)
         }
     }
 

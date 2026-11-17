@@ -1,0 +1,147 @@
+package com.paperchat.data
+
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.nio.file.Files
+import java.util.zip.ZipInputStream
+
+class ConversationBundleTest {
+
+    private val conversation = ConversationEntity(
+        id = "conversation",
+        title = "论文精读",
+        createdAt = 1_000,
+        updatedAt = 2_000,
+    )
+
+    @Test
+    fun linksAttachmentsInActiveMessageOrderAndSkipsMissingFiles() {
+        val messages = listOf(
+            MessageEntity(
+                id = "user",
+                conversationId = conversation.id,
+                role = MessageRole.USER,
+                content = "看图",
+                createdAt = 1_000,
+            ),
+            MessageEntity(
+                id = "assistant",
+                conversationId = conversation.id,
+                role = MessageRole.ASSISTANT,
+                content = "收到",
+                createdAt = 2_000,
+            ),
+        )
+        val attachments = listOf(
+            AttachmentEntity(
+                id = "document",
+                messageId = "assistant",
+                kind = AttachmentKind.DOCUMENT,
+                fileName = "论文 最终.pdf",
+                mimeType = "application/pdf",
+                sizeBytes = 20,
+                localPath = "/tmp/paper.pdf",
+                sortOrder = 1,
+                createdAt = 2_000,
+            ),
+            AttachmentEntity(
+                id = "image",
+                messageId = "user",
+                kind = AttachmentKind.IMAGE,
+                fileName = "照片.jpg",
+                mimeType = "image/jpeg",
+                sizeBytes = 10,
+                localPath = "/tmp/photo.jpg",
+                sortOrder = 0,
+                createdAt = 1_000,
+            ),
+            AttachmentEntity(
+                id = "other-branch",
+                messageId = "not-in-path",
+                kind = AttachmentKind.IMAGE,
+                fileName = "旧分支.jpg",
+                mimeType = "image/jpeg",
+                sizeBytes = 10,
+                localPath = "/tmp/old.jpg",
+                createdAt = 1_000,
+            ),
+        )
+
+        val bundle = ConversationBundleBuilder.build(
+            conversation = conversation,
+            messages = messages,
+            citations = emptyList(),
+            attachments = attachments,
+            exportedAt = 0,
+        )
+
+        assertEquals("论文精读.zip", bundle.fileName)
+        assertEquals(
+            listOf("attachments/001-照片.jpg", "attachments/002-论文_最终.pdf"),
+            bundle.files.map { it.entryName },
+        )
+        assertTrue(bundle.markdown.contains("![照片.jpg](attachments/001-照片.jpg)"))
+        assertTrue(bundle.markdown.contains("- [论文 最终.pdf](attachments/002-论文_最终.pdf)"))
+        assertFalse(bundle.markdown.contains("旧分支"))
+    }
+
+    @Test
+    fun addsExtensionWhenAttachmentNameHasNone() {
+        val attachment = AttachmentEntity(
+            id = "scan",
+            messageId = "user",
+            kind = AttachmentKind.DOCUMENT,
+            fileName = "扫描件",
+            mimeType = "application/pdf",
+            sizeBytes = 10,
+            localPath = "/tmp/scan.pdf",
+            createdAt = 1_000,
+        )
+
+        val entries = ConversationBundleBuilder.linkEntries(listOf(attachment))
+
+        assertEquals("attachments/001-扫描件.pdf", entries["scan"])
+    }
+
+    @Test
+    fun writerPacksMarkdownAndAttachmentFiles() {
+        val directory = Files.createTempDirectory("paperchat-bundle").toFile()
+        try {
+            val photo = directory.resolve("photo.jpg").apply { writeBytes(byteArrayOf(1, 2, 3)) }
+            val bundle = ConversationBundle(
+                fileName = "论文精读.zip",
+                markdown = "# 论文精读\n",
+                files = listOf(
+                    ConversationBundleFile("attachments/001-photo.jpg", photo.absolutePath),
+                    ConversationBundleFile("attachments/002-missing.jpg", "/does/not/exist.jpg"),
+                ),
+            )
+            val output = ByteArrayOutputStream()
+
+            ConversationBundleWriter.write(output, bundle)
+
+            val entries = readEntries(output.toByteArray())
+            assertEquals("# 论文精读\n", entries[ConversationBundleWriter.MARKDOWN_ENTRY]?.toString(Charsets.UTF_8))
+            assertArrayEquals(byteArrayOf(1, 2, 3), entries["attachments/001-photo.jpg"])
+            assertFalse(entries.containsKey("attachments/002-missing.jpg"))
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
+    private fun readEntries(bytes: ByteArray): Map<String, ByteArray> {
+        val entries = mutableMapOf<String, ByteArray>()
+        ZipInputStream(ByteArrayInputStream(bytes)).use { zip ->
+            while (true) {
+                val entry = zip.nextEntry ?: break
+                entries[entry.name] = zip.readBytes()
+            }
+        }
+        return entries
+    }
+}

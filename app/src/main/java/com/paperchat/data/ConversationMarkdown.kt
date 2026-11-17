@@ -18,9 +18,12 @@ object ConversationMarkdown {
         messages: List<MessageEntity>,
         citations: List<CitationEntity>,
         clarifications: List<ClarificationEntity> = emptyList(),
+        attachments: List<AttachmentEntity> = emptyList(),
+        attachmentEntries: Map<String, String> = emptyMap(),
         exportedAt: Long = System.currentTimeMillis(),
     ): ConversationExport {
         val citationsByMessage = citations.groupBy { it.messageId }
+        val attachmentsByMessage = attachments.groupBy { it.messageId }
         val clarificationsByMessage = clarifications
             .filter {
                 it.status == ClarifyStatus.ANSWERED &&
@@ -33,9 +36,28 @@ object ConversationMarkdown {
             append("# ").append(conversation.title.ifBlank { "新纸" }).append("\n\n")
             append("> 导出时间：").append(formatTime(exportedAt)).append("\n\n")
 
-            messages.filter { it.content.isNotBlank() }.forEach { message ->
+            messages.filter {
+                it.content.isNotBlank() || attachmentsByMessage[it.id].orEmpty().isNotEmpty()
+            }.forEach { message ->
                 append("## ").append(roleLabel(message.role)).append("\n\n")
-                append(message.content.trim()).append("\n\n")
+                if (message.content.isNotBlank()) {
+                    append(message.content.trim()).append("\n\n")
+                }
+
+                val messageAttachments = attachmentsByMessage[message.id].orEmpty()
+                if (messageAttachments.isNotEmpty()) {
+                    append("**附件**\n\n")
+                    messageAttachments.forEach { attachment ->
+                        val entry = attachmentEntries[attachment.id] ?: return@forEach
+                        val label = attachment.fileName.ifBlank { "附件" }
+                        if (AttachmentKind.isImage(attachment.kind)) {
+                            append("![").append(label).append("](").append(entry).append(")\n")
+                        } else {
+                            append("- [").append(label).append("](").append(entry).append(")\n")
+                        }
+                    }
+                    append("\n")
+                }
 
                 val messageClarifications = clarificationsByMessage[message.id].orEmpty()
                 if (messageClarifications.isNotEmpty()) {
