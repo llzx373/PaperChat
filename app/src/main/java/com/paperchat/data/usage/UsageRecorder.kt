@@ -43,7 +43,12 @@ class UsageRecorder(private val dao: UsageDao) {
         }.getOrNull()
     }
 
-    suspend fun complete(session: UsageSession?, usage: TokenUsage?, finishReason: String?) {
+    suspend fun complete(
+        session: UsageSession?,
+        usage: TokenUsage?,
+        finishReason: String?,
+        firstTokenAt: Long? = null,
+    ) {
         session ?: return
         withContext(NonCancellable + Dispatchers.IO) {
             runCatching {
@@ -55,6 +60,7 @@ class UsageRecorder(private val dao: UsageDao) {
                     outputTokens = usage?.outputTokens,
                     totalTokens = usage?.totalTokens,
                     finishReason = finishReason,
+                    firstTokenAt = firstTokenAt,
                 )
             }
         }

@@ -28,10 +28,26 @@ data class BudgetedHistory<T>(
 
 object ContextBudget {
     const val DEFAULT_MAX_TOKENS = 128_000
+    const val MESSAGE_OVERHEAD_TOKENS = 4
+    const val TOOL_PROMPT_RESERVE_TOKENS = 800
 
     fun budgetFor(contextWindow: Int): Int {
         if (contextWindow <= 0) return DEFAULT_MAX_TOKENS
         return minOf((contextWindow * 0.8).toInt(), DEFAULT_MAX_TOKENS).coerceAtLeast(1)
+    }
+
+    fun inputBudget(
+        contextWindow: Int,
+        systemTokens: Int,
+        maxOutputTokens: Int,
+        toolReserveTokens: Int,
+        scale: Float = 1f,
+    ): Int {
+        val reserve = systemTokens.coerceAtLeast(0) +
+            maxOutputTokens.coerceAtLeast(1) +
+            toolReserveTokens.coerceAtLeast(0)
+        val base = (budgetFor(contextWindow) - reserve).coerceAtLeast(1)
+        return (base * scale).toInt().coerceAtLeast(1)
     }
 
     fun <T> selectNewest(

@@ -17,34 +17,37 @@ class DatabaseMigrationTest {
     private val context = ApplicationProvider.getApplicationContext<Context>()
 
     @Test
-    fun migratesFromVersion1To13() = verifyMigration(startVersion = 1)
+    fun migratesFromVersion1To14() = verifyMigration(startVersion = 1)
 
     @Test
-    fun migratesFromVersion2To13() = verifyMigration(startVersion = 2)
+    fun migratesFromVersion2To14() = verifyMigration(startVersion = 2)
 
     @Test
-    fun migratesFromVersion3To13() = verifyMigration(startVersion = 3)
+    fun migratesFromVersion3To14() = verifyMigration(startVersion = 3)
 
     @Test
-    fun migratesFromVersion4To13() = verifyMigration(startVersion = 4)
+    fun migratesFromVersion4To14() = verifyMigration(startVersion = 4)
 
     @Test
-    fun migratesFromVersion5To13() = verifyMigration(startVersion = 5)
+    fun migratesFromVersion5To14() = verifyMigration(startVersion = 5)
 
     @Test
-    fun migratesFromVersion6To13() = verifyMigration(startVersion = 6)
+    fun migratesFromVersion6To14() = verifyMigration(startVersion = 6)
 
     @Test
-    fun migratesFromVersion7To13() = verifyMigration(startVersion = 7)
+    fun migratesFromVersion7To14() = verifyMigration(startVersion = 7)
 
     @Test
-    fun migratesFromVersion10To13() = verifyMigration(startVersion = 10)
+    fun migratesFromVersion10To14() = verifyMigration(startVersion = 10)
 
     @Test
-    fun migratesFromVersion11To13() = verifyMigration(startVersion = 11)
+    fun migratesFromVersion11To14() = verifyMigration(startVersion = 11)
 
     @Test
-    fun migratesFromVersion12To13() = verifyMigration(startVersion = 12)
+    fun migratesFromVersion12To14() = verifyMigration(startVersion = 12)
+
+    @Test
+    fun migratesFromVersion13To14() = verifyMigration(startVersion = 13)
 
     private fun verifyMigration(startVersion: Int) = runBlocking {
         val name = "migration-$startVersion.db"
@@ -155,9 +158,11 @@ class DatabaseMigrationTest {
                     modelDisplayName = "模型",
                     protocol = "openai",
                     requestKind = com.paperchat.data.usage.UsageKind.CHAT,
+                    firstTokenAt = 123,
                 ),
             )
             assertThat(room.usageDao().getAll().single().providerName).isEqualTo("迁移供应商")
+            assertThat(room.usageDao().getAll().single().firstTokenAt).isEqualTo(123)
             if (startVersion >= 7) {
                 LEGACY_EXPERTS.forEach { (id, expected) ->
                     val migrated = expertDao.getExpert(id)
@@ -188,7 +193,7 @@ class DatabaseMigrationTest {
             assertThat(dao.observeConversations().first()).isEmpty()
             assertThat(dao.observeArchivedConversations().first().map { it.id })
                 .containsExactly(CONVERSATION_ID)
-            assertThat(room.openHelper.writableDatabase.version).isEqualTo(13)
+            assertThat(room.openHelper.writableDatabase.version).isEqualTo(14)
         } finally {
             room.close()
             context.deleteDatabase(name)
@@ -481,6 +486,12 @@ class DatabaseMigrationTest {
                 "CREATE INDEX `index_clarifications_messageId` " +
                     "ON `clarifications` (`messageId`)",
             )
+        }
+        if (version >= 13) {
+            db.execSQL("ALTER TABLE conversations ADD COLUMN archived INTEGER NOT NULL DEFAULT 0")
+        }
+        if (version >= 14) {
+            db.execSQL("ALTER TABLE usage_records ADD COLUMN firstTokenAt INTEGER")
         }
     }
 

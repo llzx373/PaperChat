@@ -53,8 +53,8 @@ import com.paperchat.feature.chat.PaperTopBar
 import com.paperchat.ui.component.PaperChoiceChip
 import com.paperchat.ui.component.PaperFieldLabel
 import com.paperchat.ui.component.PaperSectionTitle
+import com.paperchat.ui.component.TokenFormat
 import com.paperchat.ui.theme.PaperTheme
-import java.text.NumberFormat
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -228,8 +228,8 @@ fun UsageStatsPage(
                         )
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            text = "${formatNumber(model.requestCount.toLong())} 次请求 · " +
-                                "${formatTokens(model.totalTokens)} Token" +
+                            text = "${TokenFormat.exact(model.requestCount.toLong())} 次请求 · " +
+                                "${TokenFormat.compact(model.totalTokens)} Token" +
                                 if (model.unreportedCount > 0) " · ${model.unreportedCount} 次未回报" else "",
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.inkTertiary,
@@ -302,10 +302,10 @@ fun UsageStatsPage(
 @Composable
 private fun UsageSummaryGrid(summary: UsageSummary) {
     val items = listOf(
-        "模型请求" to formatNumber(summary.requestCount.toLong()),
-        "输入 Token" to formatTokens(summary.inputTokens),
-        "输出 Token" to formatTokens(summary.outputTokens),
-        "总 Token" to formatTokens(summary.totalTokens),
+        "模型请求" to TokenFormat.exact(summary.requestCount.toLong()),
+        "输入 Token" to TokenFormat.compact(summary.inputTokens),
+        "输出 Token" to TokenFormat.compact(summary.outputTokens),
+        "总 Token" to TokenFormat.compact(summary.totalTokens),
     )
     Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
         items.chunked(2).forEach { rowItems ->
@@ -483,8 +483,8 @@ private fun SelectedDayDetails(date: LocalDate, stat: UsageDayStat?) {
             Text("这一天没有模型请求", style = MaterialTheme.typography.bodySmall, color = colors.inkSecondary)
         } else {
             Text(
-                text = "${stat.requestCount} 次请求 · 输入 ${formatTokens(stat.inputTokens)} · " +
-                    "输出 ${formatTokens(stat.outputTokens)} · 共 ${formatTokens(stat.totalTokens)} Token",
+                text = "${stat.requestCount} 次请求 · 输入 ${TokenFormat.compact(stat.inputTokens)} · " +
+                    "输出 ${TokenFormat.compact(stat.outputTokens)} · 共 ${TokenFormat.compact(stat.totalTokens)} Token",
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.inkSecondary,
             )
@@ -509,12 +509,4 @@ private fun dayDescription(date: LocalDate, stat: UsageDayStat?, metric: UsageMe
     val value = if (metric == UsageMetric.TOKENS) "${stat.totalTokens} Token" else "${stat.requestCount} 次请求"
     val missing = if (stat.unreportedCount > 0) "，${stat.unreportedCount} 次未回报用量" else ""
     return "$date，$value$missing"
-}
-
-private fun formatNumber(value: Long): String = NumberFormat.getIntegerInstance().format(value)
-
-private fun formatTokens(value: Long): String = when {
-    value >= 100_000_000 -> String.format(Locale.CHINA, "%.1f 亿", value / 100_000_000.0)
-    value >= 10_000 -> String.format(Locale.CHINA, "%.1f 万", value / 10_000.0)
-    else -> formatNumber(value)
 }

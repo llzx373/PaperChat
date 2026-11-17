@@ -19,6 +19,7 @@ import com.paperchat.data.clarify.ClarifyAnswer
 import com.paperchat.data.clarify.ClarifyMode
 import com.paperchat.data.clarify.ClarifyProtocol
 import com.paperchat.data.clarify.ClarifyQuestion
+import com.paperchat.data.context.ContextUsage
 import com.paperchat.data.settings.DarkMode
 import com.paperchat.data.settings.FontScale
 import com.paperchat.data.settings.GenerationOverrides
@@ -26,6 +27,8 @@ import com.paperchat.data.settings.MotionScale
 import com.paperchat.data.settings.PageTransitionStyle
 import com.paperchat.data.settings.PaperTone
 import com.paperchat.data.settings.SettingsStore
+import com.paperchat.data.usage.ConversationUsage
+import com.paperchat.data.usage.MessageUsage
 import com.paperchat.network.search.SearchKind
 import com.paperchat.network.search.SearchProviderPolicy
 
@@ -168,6 +171,9 @@ data class ChatUiState(
     val compactedMessages: Int = 0,
     val isCompacting: Boolean = false,
     val compactNotice: String? = null,
+    val contextUsage: ContextUsage = ContextUsage(),
+    val conversationUsage: ConversationUsage = ConversationUsage(),
+    val messageUsage: Map<String, MessageUsage> = emptyMap(),
     val searchMode: String = SearchMode.AUTO,
     val settings: ChatSettings = ChatSettings(),
     val searchTest: SearchTestState = SearchTestState.Idle,

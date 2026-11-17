@@ -18,6 +18,7 @@ import com.paperchat.data.MessageBranchInfo
 import com.paperchat.data.MessageEntity
 import com.paperchat.data.MessageRole
 import com.paperchat.data.MessageStatus
+import com.paperchat.data.usage.MessageUsage
 import com.paperchat.ui.theme.PaperChatTheme
 import org.junit.Rule
 import org.junit.Test
@@ -283,6 +284,91 @@ class MessageItemTest {
         compose.onNodeWithText("复制").assertIsEnabled()
         compose.onNodeWithText("引用").assertIsNotEnabled()
         compose.onNodeWithText("重写").assertIsNotEnabled()
+    }
+
+    @Test
+    fun assistantMessageShowsTokenUsageAndSpeed() {
+        val message = MessageEntity(
+            id = "assistant-usage",
+            conversationId = "c",
+            role = MessageRole.ASSISTANT,
+            content = "带用量的回答",
+            status = MessageStatus.COMPLETED,
+            createdAt = 1,
+        )
+        compose.setContent {
+            PaperChatTheme(motionScale = 0f) {
+                MessageItem(
+                    message = message,
+                    streamingContent = null,
+                    streamingReasoning = null,
+                    isStreaming = false,
+                    citations = emptyList(),
+                    attachments = emptyList(),
+                    isSearching = false,
+                    canContinue = false,
+                    onRegenerate = {},
+                    onContinue = {},
+                    onQuote = {},
+                    onEdit = {},
+                    onOpenAttachment = {},
+                    usage = MessageUsage(
+                        inputTokens = 120,
+                        outputTokens = 200,
+                        totalTokens = 320,
+                        requestCount = 1,
+                        unreportedCount = 0,
+                        tokensPerSecond = 50.0,
+                    ),
+                )
+            }
+        }
+
+        compose.onNodeWithText("320 Token · 50.0 Token/秒").assertExists()
+        compose.onNodeWithContentDescription(
+            "输入 120 Token，输出 200 Token，总计 320 Token，生成速度 50.0 Token/秒",
+        ).assertExists()
+    }
+
+    @Test
+    fun assistantMessageMarksUnreportedUsage() {
+        val message = MessageEntity(
+            id = "assistant-unreported",
+            conversationId = "c",
+            role = MessageRole.ASSISTANT,
+            content = "没有用量",
+            status = MessageStatus.COMPLETED,
+            createdAt = 1,
+        )
+        compose.setContent {
+            PaperChatTheme(motionScale = 0f) {
+                MessageItem(
+                    message = message,
+                    streamingContent = null,
+                    streamingReasoning = null,
+                    isStreaming = false,
+                    citations = emptyList(),
+                    attachments = emptyList(),
+                    isSearching = false,
+                    canContinue = false,
+                    onRegenerate = {},
+                    onContinue = {},
+                    onQuote = {},
+                    onEdit = {},
+                    onOpenAttachment = {},
+                    usage = MessageUsage(
+                        inputTokens = 0,
+                        outputTokens = 0,
+                        totalTokens = 0,
+                        requestCount = 1,
+                        unreportedCount = 1,
+                        tokensPerSecond = null,
+                    ),
+                )
+            }
+        }
+
+        compose.onNodeWithText("用量未回报").assertExists()
     }
 
     @Test

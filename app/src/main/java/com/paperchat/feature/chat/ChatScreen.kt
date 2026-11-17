@@ -57,6 +57,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -623,11 +624,9 @@ private fun ChatPage(
     val hasOmitted = state.omittedMessages > 0 && messages.isNotEmpty()
     val hasHistoryOmitted = state.historyOmittedMessages > 0 && messages.isNotEmpty()
     val clarifyBusy = state.clarifyPhase != ClarifyPhase.IDLE
-    val hasCompactControls = messages.size >= 2
     val showEmptyHeader = messages.isEmpty() && !clarifyBusy
     val headerCount = (if (showEmptyHeader) 1 else 0) +
-        (if (hasOmitted) 1 else 0) + (if (hasHistoryOmitted) 1 else 0) +
-        (if (hasCompactControls) 1 else 0)
+        (if (hasOmitted) 1 else 0) + (if (hasHistoryOmitted) 1 else 0)
     val pendingClarification = state.pendingClarification
         ?.takeIf { state.clarifyPhase == ClarifyPhase.AWAITING }
     BackHandler(enabled = clarifyBusy) {
@@ -647,6 +646,7 @@ private fun ChatPage(
     var lastMessageCount by remember { mutableStateOf(messages.size) }
     var viewerAttachment by remember { mutableStateOf<AttachmentEntity?>(null) }
     var conversationSettingsOpen by remember { mutableStateOf(false) }
+    var contextUsageOpen by rememberSaveable { mutableStateOf(false) }
     var cameraUri by remember { mutableStateOf<Uri?>(null) }
     var cameraFile by remember { mutableStateOf<File?>(null) }
     val context = LocalContext.current
@@ -853,19 +853,6 @@ private fun ChatPage(
                     }
                 }
 
-                if (hasCompactControls) {
-                    item(key = "context-compact") {
-                        ContextCompactBar(
-                            compacting = state.isCompacting,
-                            enabled = !state.isCompacting && !state.isStreaming && !clarifyBusy,
-                            compactedMessages = state.compactedMessages,
-                            notice = state.compactNotice,
-                            onCompact = viewModel::compactNow,
-                            onClearNotice = viewModel::clearCompactNotice,
-                        )
-                    }
-                }
-
                 items(
                     items = messages,
                     key = { message -> message.id },
@@ -917,6 +904,7 @@ private fun ChatPage(
                         branchSwitchEnabled = !state.isStreaming && !clarifyBusy,
                         onSwitchBranch = viewModel::switchBranch,
                         actionsEnabled = !clarifyBusy,
+                        usage = state.messageUsage[message.id],
                         modifier = if (shouldEmerge) Modifier.paperEmerge() else Modifier,
                     )
                     if (message.role == MessageRole.USER) {
@@ -990,6 +978,13 @@ private fun ChatPage(
                             SearchNotice(
                                 message = notice,
                                 onDismiss = viewModel::clearAttachmentNotice,
+                            )
+                        }
+
+                        state.compactNotice?.let { notice ->
+                            SearchNotice(
+                                message = notice,
+                                onDismiss = viewModel::clearCompactNotice,
                             )
                         }
 
@@ -1085,6 +1080,9 @@ private fun ChatPage(
                             onStop = viewModel::stop,
                             focusRequester = focusRequester,
                             onFocusStateChanged = { composerFocused = it },
+                            contextUsage = state.contextUsage,
+                            isCompacting = state.isCompacting,
+                            onOpenContextUsage = { contextUsageOpen = true },
                             buttonOpacity = state.settings.chatButtonOpacity,
                         )
                         }
@@ -1198,6 +1196,27 @@ private fun ChatPage(
                 viewModel.saveConversationGeneration(overrides)
                 conversationSettingsOpen = false
             },
+        )
+    }
+
+    if (contextUsageOpen) {
+        ContextUsageDialog(
+            usage = state.contextUsage,
+            conversationUsage = state.conversationUsage,
+            messageCount = messages.size,
+            compactedMessages = maxOf(
+                state.compactedMessages,
+                activeCapsules.values.maxOfOrNull { it.sourceMessageCount } ?: 0,
+            ),
+            compacting = state.isCompacting,
+            compactEnabled = messages.size >= 2 &&
+                !state.isCompacting &&
+                !state.isStreaming &&
+                !clarifyBusy,
+            notice = state.compactNotice,
+            onCompact = viewModel::compactNow,
+            onClearNotice = viewModel::clearCompactNotice,
+            onDismiss = { contextUsageOpen = false },
         )
     }
 

@@ -33,7 +33,6 @@ import com.paperchat.data.SearchCredentials
 import com.paperchat.data.SearchMode
 import com.paperchat.data.StorageManager
 import com.paperchat.data.StorageUsage
-import com.paperchat.data.attachments.AttachmentBudget
 import com.paperchat.data.attachments.AttachmentProcessor
 import com.paperchat.data.attachments.DraftAttachment
 import com.paperchat.data.attachments.ImportOutcome
@@ -42,10 +41,12 @@ import com.paperchat.data.clarify.ClarifyMode
 import com.paperchat.data.clarify.ClarifyProtocol
 import com.paperchat.data.clarify.ClarifyResult
 import com.paperchat.data.clarify.ClarifyStatus
-import com.paperchat.data.context.ContextBudget
+import com.paperchat.data.context.CAPSULE_SUMMARY_PREFIX
+import com.paperchat.data.context.CONTINUATION_NUDGE
 import com.paperchat.data.context.ContextComposer
 import com.paperchat.data.context.ContextOverflow
-import com.paperchat.data.context.TokenEstimator
+import com.paperchat.data.context.ContextUsage
+import com.paperchat.data.context.ContextUsageEstimator
 import com.paperchat.data.prompt.SystemPromptBuilder
 import com.paperchat.data.settings.DarkMode
 import com.paperchat.data.settings.FontScale
@@ -54,8 +55,10 @@ import com.paperchat.data.settings.GenerationParams
 import com.paperchat.data.settings.MotionScale
 import com.paperchat.data.settings.PaperTone
 import com.paperchat.data.settings.SettingsStore
+import com.paperchat.data.usage.ConversationUsage
 import com.paperchat.data.usage.UsageKind
 import com.paperchat.data.usage.UsageRecorder
+import com.paperchat.data.usage.UsageRepository
 import com.paperchat.data.usage.UsageRequest
 import com.paperchat.data.usage.UsageSession
 import com.paperchat.network.ApiImage
@@ -115,6 +118,7 @@ class ChatViewModel(
     private val attachmentProcessor: AttachmentProcessor,
     private val networkStatus: NetworkStatus,
     private val usageRecorder: UsageRecorder? = null,
+    private val usageRepository: UsageRepository? = null,
     private val recoverLocalData: () -> Unit = {},
 ) : ViewModel() {
 
@@ -133,6 +137,8 @@ class ChatViewModel(
     private var streamJob: Job? = null
     private var conversationSearchJob: Job? = null
     private var capsulesJob: Job? = null
+    private var usageJob: Job? = null
+    private var contextUsageJob: Job? = null
     private var compactJob: Job? = null
     private var clarifyJob: Job? = null
     private var clarificationsJob: Job? = null
@@ -331,6 +337,52 @@ class ChatViewModel(
                 activeServiceReady = isServiceReady(active),
             )
         }
+        refreshContextUsage(0)
+    }
+
+    private fun refreshContextUsage(debounceMs: Long = CONTEXT_USAGE_DEBOUNCE_MS) {
+        contextUsageJob?.cancel()
+        val conversationId = currentConversationId ?: return
+        contextUsageJob = viewModelScope.launch {
+            if (debounceMs > 0) delay(debounceMs)
+            val snapshot = _state.value
+            val model = snapshot.activeModel ?: return@launch
+            val estimate = withContext(Dispatchers.IO) {
+                val history = repository.getMessages(conversationId)
+                val capsules = repository.getContextCapsules(conversationId)
+                val attachments = repository.getAttachments(conversationId)
+                    .groupBy { it.messageId }
+                val clarifications = clarificationBlocksFor(history)
+                val searchActive = expertAllowsSearch(snapshot.activeExpert) &&
+                    SearchMode.isOn(snapshot.searchMode) &&
+                    model.supportsTools
+                val baseSystem = SystemPromptBuilder.build(
+                    snapshot.activeExpert,
+                    continuation = false,
+                    searchActive = searchActive,
+                )
+                val system = if (clarifications.isNotEmpty()) {
+                    "$baseSystem\n\n${ClarifyProtocol.ECHO_RULE}"
+                } else {
+                    baseSystem
+                }
+                ContextUsageEstimator.estimate(
+                    history = history,
+                    capsules = capsules,
+                    attachments = attachments,
+                    clarificationBlocks = clarifications,
+                    systemPrompt = system,
+                    contextWindow = model.contextWindow,
+                    maxOutputTokens = model.maxOutputTokens,
+                    budgetEnabled = snapshot.settings.contextBudgetEnabled,
+                    searchActive = searchActive,
+                    minKeep = MIN_KEEP_MESSAGES,
+                    recentToKeep = snapshot.settings.compactRecentMessages,
+                ).usage
+            }
+            if (currentConversationId != conversationId) return@launch
+            _state.update { it.copy(contextUsage = estimate) }
+        }
     }
 
     private fun observeConversations() {
@@ -438,6 +490,8 @@ class ChatViewModel(
         attachmentsJob?.cancel()
         capsulesJob?.cancel()
         clarificationsJob?.cancel()
+        usageJob?.cancel()
+        contextUsageJob?.cancel()
 
         val conversation = _state.value.conversations.firstOrNull { it.id == conversationId }
             ?: _state.value.archivedConversations.firstOrNull { it.id == conversationId }
@@ -484,6 +538,9 @@ class ChatViewModel(
                 compactedMessages = 0,
                 isCompacting = false,
                 compactNotice = null,
+                contextUsage = ContextUsage(),
+                conversationUsage = ConversationUsage(),
+                messageUsage = emptyMap(),
                 isStreaming = false,
                 isSearching = false,
                 streamingMessageId = null,
@@ -515,6 +572,7 @@ class ChatViewModel(
         capsulesJob = viewModelScope.launch {
             repository.observeContextCapsules(conversationId).collect { capsules ->
                 _state.update { it.copy(contextCapsules = capsules) }
+                refreshContextUsage()
             }
         }
 
@@ -528,6 +586,18 @@ class ChatViewModel(
             repository.observeAttachments(conversationId).collect { attachments ->
                 _state.update {
                     it.copy(attachments = attachments.groupBy { attachment -> attachment.messageId })
+                }
+            }
+        }
+
+        usageJob = viewModelScope.launch {
+            usageRepository?.observeConversationUsage(conversationId)?.collect { snapshot ->
+                if (currentConversationId != conversationId) return@collect
+                _state.update {
+                    it.copy(
+                        messageUsage = snapshot.messages,
+                        conversationUsage = snapshot.usage,
+                    )
                 }
             }
         }
@@ -618,6 +688,7 @@ class ChatViewModel(
                         historyOmittedMessages = (total - messages.size).coerceAtLeast(0),
                     )
                 }
+                refreshContextUsage()
             }
         }
     }
@@ -749,6 +820,8 @@ class ChatViewModel(
                 attachmentsJob?.cancel()
                 capsulesJob?.cancel()
                 clarificationsJob?.cancel()
+                usageJob?.cancel()
+                contextUsageJob?.cancel()
                 conversationSearchJob?.cancel()
                 clarifyJob?.cancel()
                 currentConversationId = null
@@ -778,6 +851,9 @@ class ChatViewModel(
                         streamingContent = "",
                         streamingReasoning = "",
                         omittedMessages = 0,
+                        contextUsage = ContextUsage(),
+                        conversationUsage = ConversationUsage(),
+                        messageUsage = emptyMap(),
                         error = null,
                         searchNotice = null,
                         editingMessageId = null,
@@ -2155,7 +2231,11 @@ class ChatViewModel(
 
                 if (isVisibleStream()) {
                     _state.update {
-                        it.copy(omittedMessages = built.omitted, compactedMessages = built.compacted)
+                        it.copy(
+                            omittedMessages = built.omitted,
+                            compactedMessages = built.compacted,
+                            contextUsage = built.usage,
+                        )
                     }
                 }
 
@@ -2184,6 +2264,7 @@ class ChatViewModel(
                     var calls: List<ToolCall> = emptyList()
                     var roundFailure: String? = null
                     var completion: ChatStreamEvent.Completed? = null
+                    var roundFirstTokenAt: Long? = null
                     runningUsage = usageRecorder?.start(
                         UsageRequest(
                             conversationId = conversationId,
@@ -2210,6 +2291,9 @@ class ChatViewModel(
                     ).collect { event ->
                         when (event) {
                             is ChatStreamEvent.Delta -> {
+                                if (roundFirstTokenAt == null) {
+                                    roundFirstTokenAt = System.currentTimeMillis()
+                                }
                                 content.append(event.text)
                                 addedChars += event.text.length
                                 roundContent.append(event.text)
@@ -2225,6 +2309,9 @@ class ChatViewModel(
                             }
 
                             is ChatStreamEvent.Reasoning -> {
+                                if (roundFirstTokenAt == null) {
+                                    roundFirstTokenAt = System.currentTimeMillis()
+                                }
                                 reasoning.append(event.text)
                                 val now = System.currentTimeMillis()
                                 if (
@@ -2244,7 +2331,12 @@ class ChatViewModel(
                         }
                     }
                     if (roundFailure == null) {
-                        usageRecorder?.complete(runningUsage, completion?.usage, completion?.finishReason)
+                        usageRecorder?.complete(
+                            runningUsage,
+                            completion?.usage,
+                            completion?.finishReason,
+                            roundFirstTokenAt,
+                        )
                     } else {
                         usageRecorder?.fail(runningUsage, "REQUEST_FAILED")
                     }
@@ -2276,7 +2368,12 @@ class ChatViewModel(
                             )
                             apiMessages = retry.messages
                             if (isVisibleStream()) {
-                                _state.update { it.copy(omittedMessages = retry.omitted) }
+                                _state.update {
+                                    it.copy(
+                                        omittedMessages = retry.omitted,
+                                        contextUsage = retry.usage,
+                                    )
+                                }
                             }
                             continue
                         }
@@ -2729,6 +2826,7 @@ class ChatViewModel(
             }
         }
         _state.update { it.copy(searchMode = normalized) }
+        refreshContextUsage()
         val conversationId = currentConversationId ?: return
         viewModelScope.launch {
             repository.updateSearchMode(conversationId, normalized)
@@ -2806,6 +2904,7 @@ class ChatViewModel(
         viewModelScope.launch {
             repository.updateConversationExpert(conversationId, expertId)
         }
+        refreshContextUsage()
     }
 
     fun createExpert(draft: ExpertDraft, onResult: (ExpertResult) -> Unit = {}) {
@@ -3005,6 +3104,7 @@ class ChatViewModel(
                 )
             }
             _state.update { it.copy(settings = normalized, error = null) }
+            refreshContextUsage()
         }
     }
 
@@ -3123,14 +3223,6 @@ class ChatViewModel(
         forceCompact: Boolean = false,
         clarificationBlocks: Map<String, String> = emptyMap(),
     ): BuiltContext = withContext(Dispatchers.IO) {
-        val turns = history.filter {
-            (it.role == MessageRole.USER || it.role == MessageRole.ASSISTANT) &&
-                (
-                    it.content.isNotBlank() ||
-                        !attachments[it.id].isNullOrEmpty() ||
-                        clarificationBlocks.containsKey(it.id)
-                    )
-        }
         val searchActive = expertAllowsSearch(expert) && SearchMode.isOn(mode) && supportsTools
         val baseSystem = SystemPromptBuilder.build(expert, continuation, searchActive)
         val system = if (clarificationBlocks.isNotEmpty()) {
@@ -3138,30 +3230,23 @@ class ChatViewModel(
         } else {
             baseSystem
         }
-        val reserve = TokenEstimator.estimate(system) +
-            maxOutputTokens.coerceAtLeast(1) +
-            if (searchActive) TOOL_PROMPT_RESERVE_TOKENS else 0
-        val budget = if (budgetEnabled) {
-            val base = (ContextBudget.budgetFor(contextWindow) - reserve).coerceAtLeast(1)
-            (base * budgetScale).toInt().coerceAtLeast(1)
-        } else {
-            UNLIMITED_BUDGET
-        }
-        val plan = ContextComposer.plan(
-            history = turns,
+        val estimate = ContextUsageEstimator.estimate(
+            history = history,
             capsules = capsules,
-            budget = budget,
+            attachments = attachments,
+            clarificationBlocks = clarificationBlocks,
+            systemPrompt = system,
+            contextWindow = contextWindow,
+            maxOutputTokens = maxOutputTokens,
+            budgetEnabled = budgetEnabled,
+            budgetScale = budgetScale,
+            searchActive = searchActive,
             minKeep = minKeep,
             recentToKeep = recentToKeep,
             forceCompact = forceCompact,
-            estimate = { message ->
-                TokenEstimator.estimate(
-                    message.content + clarificationBlocks[message.id]?.let { "\n\n$it" }.orEmpty(),
-                ) +
-                    MESSAGE_OVERHEAD_TOKENS +
-                    AttachmentBudget.tokens(attachments[message.id].orEmpty())
-            },
+            continuation = continuation,
         )
+        val plan = estimate.plan
 
         return@withContext BuiltContext(
             messages = mutableListOf<ChatApiMessage>().apply {
@@ -3170,7 +3255,7 @@ class ChatViewModel(
                     add(
                         ChatApiMessage.Text(
                             "system",
-                            "以下是此前对话的压缩摘要，仅作为背景；最近原文会在其后逐字保留：\n${capsule.summary}",
+                            CAPSULE_SUMMARY_PREFIX + capsule.summary,
                         ),
                     )
                 }
@@ -3212,7 +3297,7 @@ class ChatViewModel(
                     add(
                         ChatApiMessage.Text(
                             "user",
-                            "请从断开处继续写完，不要重复已经输出的内容，也不要重新开头。",
+                            CONTINUATION_NUDGE,
                         ),
                     )
                 }
@@ -3221,6 +3306,7 @@ class ChatViewModel(
             compacted = plan.compacted,
             compactCandidates = plan.compactCandidates,
             capsule = plan.capsule,
+            usage = estimate.usage,
         )
     }
 
@@ -3289,6 +3375,7 @@ class ChatViewModel(
         val compacted: Int = 0,
         val compactCandidates: List<MessageEntity> = emptyList(),
         val capsule: ContextCapsuleEntity? = null,
+        val usage: ContextUsage = ContextUsage(),
     )
 
     private sealed interface PreparedAttachment {
@@ -3315,12 +3402,10 @@ class ChatViewModel(
         private const val MAX_TOOL_ROUNDS = 3
         private const val MAX_QUERIES_PER_ROUND = 2
         private const val MIN_KEEP_MESSAGES = 4
+        private const val CONTEXT_USAGE_DEBOUNCE_MS = 120L
         private const val INITIAL_MESSAGE_LIMIT = 30
         private const val MESSAGE_PAGE_SIZE = 30
         private const val CONVERSATION_SEARCH_DEBOUNCE_MS = 250L
-        private const val MESSAGE_OVERHEAD_TOKENS = 4
-        private const val TOOL_PROMPT_RESERVE_TOKENS = 800
-        private const val UNLIMITED_BUDGET = 1_000_000_000
         private const val QUOTE_MAX_CHARS = 600
         private const val QUOTE_MAX_LINES = 12
         private const val STREAM_PERSIST_INTERVAL_MS = 5_000L
@@ -3344,6 +3429,7 @@ class ChatViewModel(
                     attachmentProcessor = container.attachmentProcessor,
                     networkStatus = container.networkStatus,
                     usageRecorder = container.usageRecorder,
+                    usageRepository = container.usageRepository,
                     recoverLocalData = container::recoverLocalData,
                 )
             }

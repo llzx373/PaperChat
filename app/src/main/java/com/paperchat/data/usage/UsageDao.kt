@@ -34,7 +34,7 @@ interface UsageDao {
         """
         UPDATE usage_records SET completedAt = :completedAt, status = :status,
             inputTokens = :inputTokens, outputTokens = :outputTokens, totalTokens = :totalTokens,
-            finishReason = :finishReason, errorKind = NULL
+            finishReason = :finishReason, errorKind = NULL, firstTokenAt = :firstTokenAt
         WHERE id = :id
         """,
     )
@@ -46,6 +46,7 @@ interface UsageDao {
         outputTokens: Long?,
         totalTokens: Long?,
         finishReason: String?,
+        firstTokenAt: Long?,
     )
 
     @Query(
@@ -93,6 +94,49 @@ interface UsageDao {
         """,
     )
     fun observeModels(start: Long, end: Long, kind: String?): Flow<List<UsageModelStat>>
+
+    @Query(
+        """
+        SELECT messageId AS messageId,
+            SUM(COALESCE(inputTokens, 0)) AS inputTokens,
+            SUM(COALESCE(outputTokens, 0)) AS outputTokens,
+            SUM(COALESCE(totalTokens,
+                COALESCE(inputTokens, 0) + COALESCE(outputTokens, 0))) AS totalTokens,
+            COUNT(*) AS requestCount,
+            SUM(CASE WHEN inputTokens IS NULL AND outputTokens IS NULL AND totalTokens IS NULL
+                THEN 1 ELSE 0 END) AS unreportedCount,
+            SUM(CASE WHEN outputTokens IS NOT NULL AND completedAt IS NOT NULL
+                THEN CASE WHEN completedAt > COALESCE(firstTokenAt, createdAt)
+                    THEN completedAt - COALESCE(firstTokenAt, createdAt) ELSE 0 END
+                ELSE 0 END) AS reportedDurationMs
+        FROM usage_records
+        WHERE conversationId = :conversationId
+            AND messageId IS NOT NULL
+            AND requestKind IN ('CHAT', 'CONTINUE')
+        GROUP BY messageId
+        """,
+    )
+    fun observeMessageUsage(conversationId: String): Flow<List<MessageUsageRow>>
+
+    @Query(
+        """
+        SELECT requestKind AS requestKind,
+            COUNT(*) AS requestCount,
+            SUM(CASE WHEN status = 'COMPLETED' THEN 1 ELSE 0 END) AS completedCount,
+            SUM(CASE WHEN status = 'FAILED' THEN 1 ELSE 0 END) AS failedCount,
+            SUM(CASE WHEN status IN ('STOPPED', 'INTERRUPTED') THEN 1 ELSE 0 END) AS stoppedCount,
+            SUM(COALESCE(inputTokens, 0)) AS inputTokens,
+            SUM(COALESCE(outputTokens, 0)) AS outputTokens,
+            SUM(COALESCE(totalTokens,
+                COALESCE(inputTokens, 0) + COALESCE(outputTokens, 0))) AS totalTokens,
+            SUM(CASE WHEN inputTokens IS NULL AND outputTokens IS NULL AND totalTokens IS NULL
+                THEN 1 ELSE 0 END) AS unreportedCount
+        FROM usage_records
+        WHERE conversationId = :conversationId
+        GROUP BY requestKind
+        """,
+    )
+    fun observeKindUsage(conversationId: String): Flow<List<UsageKindRow>>
 
     @Query("SELECT * FROM usage_records ORDER BY createdAt ASC, id ASC")
     suspend fun getAll(): List<UsageRecordEntity>

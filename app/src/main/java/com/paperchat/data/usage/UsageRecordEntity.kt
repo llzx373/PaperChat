@@ -33,6 +33,7 @@ data class UsageRecordEntity(
     val totalTokens: Long? = null,
     val finishReason: String? = null,
     val errorKind: String? = null,
+    val firstTokenAt: Long? = null,
 )
 
 object UsageKind {

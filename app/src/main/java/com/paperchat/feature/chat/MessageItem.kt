@@ -61,6 +61,8 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -71,7 +73,9 @@ import com.paperchat.data.MessageBranchInfo
 import com.paperchat.data.MessageEntity
 import com.paperchat.data.MessageRole
 import com.paperchat.data.MessageStatus
+import com.paperchat.data.usage.MessageUsage
 import com.paperchat.ui.component.ThinkingDots
+import com.paperchat.ui.component.TokenFormat
 import com.paperchat.ui.markdown.MarkdownView
 import com.paperchat.ui.motion.LocalMotionScale
 import com.paperchat.ui.motion.PaperEase
@@ -98,6 +102,7 @@ fun MessageItem(
     onSwitchBranch: (String) -> Unit = {},
     animateEntrance: Boolean = true,
     actionsEnabled: Boolean = true,
+    usage: MessageUsage? = null,
     modifier: Modifier = Modifier,
 ) {
     val content = streamingContent ?: message.content
@@ -124,6 +129,7 @@ fun MessageItem(
                 onQuote = onQuote,
                 animateEntrance = animateEntrance,
                 actionsEnabled = actionsEnabled,
+                usage = usage,
                 modifier = Modifier,
             )
         } else {
@@ -276,6 +282,7 @@ private fun AssistantMessage(
     onQuote: () -> Unit,
     animateEntrance: Boolean,
     actionsEnabled: Boolean,
+    usage: MessageUsage? = null,
     modifier: Modifier = Modifier,
 ) {
     val colors = PaperTheme.colors
@@ -417,6 +424,7 @@ private fun AssistantMessage(
                         onQuote = onQuote,
                         actionsEnabled = actionsEnabled,
                     )
+                    usage?.let { AssistantUsageLine(it) }
                     Text(
                         text = "内容由 AI 生成，请自行核实",
                         style = MaterialTheme.typography.labelMedium.copy(fontSize = 10.5.sp),
@@ -718,6 +726,35 @@ private fun AssistantFooter(
             onClick = onRegenerate,
         )
     }
+}
+
+@Composable
+private fun AssistantUsageLine(usage: MessageUsage) {
+    val colors = PaperTheme.colors
+    val speedText = TokenFormat.speed(usage.tokensPerSecond)
+    val text = when {
+        usage.fullyUnreported -> "用量未回报"
+        speedText != null -> "${TokenFormat.exact(usage.totalTokens)} Token · $speedText"
+        else -> "${TokenFormat.exact(usage.totalTokens)} Token"
+    }
+    val description = if (usage.fullyUnreported) {
+        "本次回答用量未回报"
+    } else {
+        buildString {
+            append("输入 ${TokenFormat.exact(usage.inputTokens)} Token，")
+            append("输出 ${TokenFormat.exact(usage.outputTokens)} Token，")
+            append("总计 ${TokenFormat.exact(usage.totalTokens)} Token")
+            if (speedText != null) append("，生成速度 $speedText")
+        }
+    }
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelMedium.copy(fontSize = 10.5.sp),
+        color = colors.inkTertiary,
+        modifier = Modifier
+            .padding(top = 4.dp)
+            .semantics { contentDescription = description },
+    )
 }
 
 @Composable

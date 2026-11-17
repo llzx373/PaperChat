@@ -8,12 +8,14 @@
 | [Feature-Implementation-Todo.md](./Feature-Implementation-Todo.md) | 本地备份、消息分支、Context Compact、生成参数、LaTeX 五章的实施 Todo 与验收记录 | 五章实现已完成；端到端串联验收未执行 |
 | [PageTransition-InkBlur-Plan.md](./PageTransition-InkBlur-Plan.md) | 墨点模糊页面转场的实现、性能验证与后续限制 | `INK_BLUR` 保留代码但关闭入口；当前只开放「精简 + 翻页」 |
 | [Fts-Spike.md](./Fts-Spike.md) | 搜索 FTS 的 SQLite 能力、中文分词、bigram 语法与 2 万条性能验证 | 已评估；结论为不实施，保留 LIKE |
+| [TokenUsage-ContextRing-Plan.md](./TokenUsage-ContextRing-Plan.md) | 回答 Token / 速度、上下文圆环、会话用量弹窗与压缩入口迁移的设计与实施记录 | 已实施；Room v14，旧消息不回填 |
 
 ## 当前对应实现
 
 - 澄清：`app/src/main/java/com/paperchat/data/clarify/`、`feature/chat/ClarificationCard.kt`、Room v12、备份格式 v2。
 - 备份、分支、Compact、生成参数、LaTeX：Room v8–v10、`data/backup/`、`data/context/`、`ui/markdown/MathFormula.kt`。
 - 页面转场：`ui/motion/InkPageTransition.kt` 与 `PageCoverPageTransition.kt`；运行层固定 `MotionScale.REDUCED` + `PageTransitionStyle.PAGE_COVER`。
+- Token 用量与上下文圆环：`data/usage/ConversationUsage.kt`、`data/context/ContextUsage.kt`、`feature/chat/ContextUsageView.kt`、Room v14。
 
 ## 归档约定
 

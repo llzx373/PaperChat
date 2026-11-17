@@ -6,6 +6,8 @@ import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.google.common.truth.Truth.assertThat
 import com.paperchat.data.ContextCapsuleEntity
+import com.paperchat.data.context.ContextUsage
+import com.paperchat.data.usage.ConversationUsage
 import com.paperchat.ui.theme.PaperChatTheme
 import org.junit.Rule
 import org.junit.Test
@@ -17,17 +19,26 @@ class ContextCapsuleViewTest {
     val compose = createComposeRule()
 
     @Test
-    fun compactBarStartsManualCompact() {
+    fun contextUsageDialogStartsManualCompact() {
         var clicked = false
         compose.setContent {
             PaperChatTheme(motionScale = 0f) {
-                ContextCompactBar(
-                    compacting = false,
-                    enabled = true,
+                ContextUsageDialog(
+                    usage = ContextUsage(
+                        usedTokens = 1_200,
+                        limitTokens = 2_400,
+                        contextWindow = 3_000,
+                        outputReserve = 600,
+                    ),
+                    conversationUsage = ConversationUsage(),
+                    messageCount = 4,
                     compactedMessages = 4,
+                    compacting = false,
+                    compactEnabled = true,
                     notice = null,
                     onCompact = { clicked = true },
                     onClearNotice = {},
+                    onDismiss = {},
                 )
             }
         }

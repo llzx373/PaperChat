@@ -14,6 +14,17 @@ class UsageRepository(
 
     fun observeModels(start: Long, end: Long, kind: String?) = dao.observeModels(start, end, kind)
 
+    fun observeConversationUsage(conversationId: String): Flow<ConversationUsageSnapshot> =
+        combine(
+            dao.observeMessageUsage(conversationId),
+            dao.observeKindUsage(conversationId),
+        ) { messages, kinds ->
+            ConversationUsageSnapshot(
+                messages = messages.associate { it.messageId to it.toMessageUsage() },
+                usage = ConversationUsage.from(kinds),
+            )
+        }
+
     fun observeClarificationCounts(start: Long, end: Long): Flow<Pair<Int, Int>> {
         val clarificationDao = clarifications ?: return flowOf(0 to 0)
         return combine(

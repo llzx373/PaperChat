@@ -2,7 +2,7 @@
 
 把 AI 对话放回纸上的 Android 助手。
 
-当前版本 **0.4.0-21（Debug）**。打开应用只有一页纸：纸面、墨迹、光。对话、搜索、文档阅读、专家、会话管理与设置都在同一张纸上完成，不依赖底部 Tab 或卡片流。
+当前版本 **0.4.0-22（Debug）**。打开应用只有一页纸：纸面、墨迹、光。对话、搜索、文档阅读、专家、会话管理与设置都在同一张纸上完成，不依赖底部 Tab 或卡片流。
 
 ## 能做什么
 
@@ -35,7 +35,7 @@ $env:JAVA_HOME='F:\SDK\jdk-21'
 .\gradlew.bat :app:assembleDebug
 
 # 3. 安装
-adb install -r app\build\outputs\apk\debug\PaperChat-0.4.0-21-debug.apk
+adb install -r app\build\outputs\apk\debug\PaperChat-0.4.0-22-debug.apk
 ```
 
 首次启动会展示三条说明：AI 可能出错、数据仅存本机、搜索会联网。随后在「设置 → 服务商与模型」中配置供应商与模型；Debug 构建检测到 `.env` 中的 DeepSeek Key 时会自动预置可用服务。

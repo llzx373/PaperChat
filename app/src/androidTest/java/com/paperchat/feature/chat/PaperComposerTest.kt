@@ -38,6 +38,7 @@ class PaperComposerTest {
         onPickImages: () -> Unit = {},
         supportsTools: Boolean = true,
         online: Boolean = true,
+        onOpenContextUsage: () -> Unit = {},
     ) {
         compose.setContent {
             PaperChatTheme(motionScale = 0f) {
@@ -74,6 +75,7 @@ class PaperComposerTest {
                         onStop = onStop,
                         focusRequester = focusRequester,
                         onFocusStateChanged = {},
+                        onOpenContextUsage = onOpenContextUsage,
                     )
                 }
             }
@@ -177,6 +179,21 @@ class PaperComposerTest {
         setComposer(supportsTools = false)
 
         compose.onNodeWithContentDescription("搜索设置，当前已关闭").assertDoesNotExist()
+    }
+
+    @Test
+    fun contextRingSitsRightOfSearchAndOpens() {
+        var opened = false
+        setComposer(value = "一行输入", onOpenContextUsage = { opened = true })
+
+        val searchBounds = compose.onNodeWithContentDescription("搜索设置，当前已关闭")
+            .getUnclippedBoundsInRoot()
+        val ring = compose.onNodeWithContentDescription("上下文预算已用 0%，点击查看用量详情")
+        val ringBounds = ring.getUnclippedBoundsInRoot()
+
+        assertThat(ringBounds.left).isAtLeast(searchBounds.right)
+        ring.performClick()
+        assertThat(opened).isTrue()
     }
 
     @Test

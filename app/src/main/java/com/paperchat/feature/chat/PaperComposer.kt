@@ -66,6 +66,7 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import com.paperchat.data.attachments.DraftAttachment
+import com.paperchat.data.context.ContextUsage
 import com.paperchat.network.search.SearchKind
 import com.paperchat.ui.component.InkTextCursor
 import com.paperchat.ui.theme.PaperTheme
@@ -102,6 +103,9 @@ fun PaperComposer(
     onStop: () -> Unit,
     focusRequester: FocusRequester,
     onFocusStateChanged: (Boolean) -> Unit,
+    contextUsage: ContextUsage = ContextUsage(),
+    isCompacting: Boolean = false,
+    onOpenContextUsage: () -> Unit = {},
     buttonOpacity: Float = 1f,
     modifier: Modifier = Modifier,
 ) {
@@ -214,6 +218,13 @@ fun PaperComposer(
                         modifier = Modifier.graphicsLayer { alpha = buttonOpacity.coerceIn(0f, 1f) },
                     )
                 }
+                Spacer(Modifier.width(2.dp))
+                ContextUsageRing(
+                    usage = contextUsage,
+                    compacting = isCompacting,
+                    onClick = onOpenContextUsage,
+                    modifier = Modifier.graphicsLayer { alpha = buttonOpacity.coerceIn(0f, 1f) },
+                )
             }
         }
     }

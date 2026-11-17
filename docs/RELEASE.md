@@ -1,6 +1,6 @@
 # PaperChat 构建、测试与发布
 
-适用于 `0.4.0-21`。当前发布 Debug 构建与 Debug 签名 RC；正式签名包尚未对外发布。
+适用于 `0.4.0-22`。当前发布 Debug 构建与 Debug 签名 RC；正式签名包尚未对外发布。
 
 ## 1. 环境
 
@@ -17,7 +17,7 @@ $env:JAVA_HOME='F:\SDK\jdk-21'
 
 ```powershell
 .\gradlew.bat :app:assembleDebug
-adb install -r app\build\outputs\apk\debug\PaperChat-0.4.0-21-debug.apk
+adb install -r app\build\outputs\apk\debug\PaperChat-0.4.0-22-debug.apk
 ```
 
 Debug 构建会从仓库根目录 `.env` 注入开发用 Key：
@@ -44,9 +44,9 @@ SILICONFLOW_API_KEY=...
 .\gradlew.bat :app:lintDebug
 ```
 
-当前测试规模：36 个单元测试文件、28 个仪器测试文件。
+当前测试规模：38 个单元测试文件、29 个仪器测试文件。
 
-当前结果：单元测试 186/186；仪器测试 170/170（API 36 模拟器，含 Compose UI）。数据相关 23 项另在 Android 17 真机通过；Compose 测试类在 HyperOS 上仍可能卡在测试 Activity 启动，需以模拟器结果 + 真机手动验收为准。
+当前结果：单元测试 199/199；历史全量仪器测试 170/170（API 36 模拟器，含 Compose UI）。本次变更相关迁移测试 11/11 在 Android 17 真机通过；Compose 测试类在 HyperOS 上仍可能卡在测试 Activity 启动，需以模拟器结果 + 真机手动验收为准。
 
 Android 17 需要 Espresso 3.7.0：Compose BOM 2026.09 仍传递 3.5.0，`InputManager.getInstance` 反射在 API 37 上会失败；版本目录已显式固定 3.7.0。
 
@@ -70,7 +70,7 @@ Android 17 需要 Espresso 3.7.0：Compose BOM 2026.09 仍传递 3.5.0，`InputM
 
 搜索 FTS 已完成可行性验证，结论为不实施（Android SQLite 无 FTS5、FTS4 不支持中文子串），详见 `docs/archive/Fts-Spike.md`。
 
-Room 已升至 v13（会话归档 `archived` 列）；旧备份恢复默认未归档，迁移测试覆盖 12→13。
+Room 已升至 v14（usage_records 增加 `firstTokenAt`）；旧备份恢复该字段为空，迁移测试覆盖 13→14。
 
 ## 4. Baseline Profile
 
@@ -156,7 +156,7 @@ keytool -genkeypair -v -keystore release.jks -alias paperchat `
 输出：
 
 ```text
-app/build/outputs/apk/release/PaperChat-0.4.0-21-release.apk
+app/build/outputs/apk/release/PaperChat-0.4.0-22-release.apk
 ```
 
 Release 变体只打包 `arm64-v8a`，并压缩原生库；`0.4.0-21` 的 APK 约 28.8MB。Debug 变体仍包含 `arm64-v8a` 与 `x86_64`。
@@ -187,7 +187,7 @@ Get-FileHash <apk> -Algorithm SHA256
 3. 确认 APK 只包含 `arm64-v8a`、dex 不含 `.env` Key。
 4. 在 Gitea 仓库创建 `v<version>` Release，上传 APK 与 SHA-256 文本。
 
-`0.4.0-21` 使用 Debug 签名，仅用于真机验收。正式发布前必须生成并妥善保管 `release.jks`；签名切换无法覆盖安装，需先导出 `.paperchat` 备份，卸载旧包后重装并恢复。
+`0.4.0-22` 使用 Debug 签名，仅用于真机验收。正式发布前必须生成并妥善保管 `release.jks`；签名切换无法覆盖安装，需先导出 `.paperchat` 备份，卸载旧包后重装并恢复。
 
 ### 7.2 GitHub Actions 备用流程
 

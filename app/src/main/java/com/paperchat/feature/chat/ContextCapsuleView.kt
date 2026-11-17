@@ -24,60 +24,6 @@ import com.paperchat.data.ContextCapsuleEntity
 import com.paperchat.ui.theme.PaperTheme
 
 @Composable
-fun ContextCompactBar(
-    compacting: Boolean,
-    enabled: Boolean,
-    compactedMessages: Int,
-    notice: String?,
-    onCompact: () -> Unit,
-    onClearNotice: () -> Unit,
-) {
-    val colors = PaperTheme.colors
-    Column(Modifier.fillMaxWidth()) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = if (compacting) "正在整理上下文…" else "压缩上下文",
-                style = MaterialTheme.typography.labelMedium,
-                color = colors.accent,
-                modifier = Modifier
-                    .clickable(
-                        enabled = enabled,
-                        role = Role.Button,
-                        onClick = onCompact,
-                    )
-                    .padding(vertical = 8.dp),
-            )
-        }
-        if (compactedMessages > 0) {
-            Text(
-                text = "已压缩 $compactedMessages 条较早消息，原文仍保留",
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.inkTertiary,
-            )
-        }
-        if (!notice.isNullOrBlank()) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = notice,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.inkTertiary,
-                    modifier = Modifier.weight(1f),
-                )
-                PaperTextButton(
-                    text = "知道了",
-                    onClick = onClearNotice,
-                    color = colors.inkTertiary,
-                    style = MaterialTheme.typography.labelMedium,
-                )
-            }
-        }
-    }
-}
-
-@Composable
 fun ContextCapsuleView(
     capsule: ContextCapsuleEntity,
     recompacting: Boolean,
