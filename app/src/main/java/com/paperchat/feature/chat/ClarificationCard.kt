@@ -164,7 +164,7 @@ fun ClarificationCard(
         HorizontalPager(
             state = pagerState,
             modifier = Modifier.fillMaxWidth(),
-            beyondViewportPageCount = 0,
+            beyondViewportPageCount = questions.lastIndex,
             key = { page -> questions[page].id },
         ) { page ->
             QuestionPage(

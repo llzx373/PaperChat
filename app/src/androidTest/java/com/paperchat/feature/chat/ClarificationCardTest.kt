@@ -166,7 +166,7 @@ class ClarificationCardTest {
     }
 
     @Test
-    fun tenQuestionsKeepTheSameCardHeightAsOneQuestion() {
+    fun tenTabsKeepTheSameCardHeightAsOneQuestion() {
         var pending by mutableStateOf(pending(listOf(questions3.first())))
         rule.setContent {
             PaperChatTheme(motionScale = 0f) {
@@ -204,6 +204,52 @@ class ClarificationCardTest {
             .getUnclippedBoundsInRoot().height
 
         assertThat(kotlin.math.abs((tenHeight - oneHeight).value)).isLessThan(0.5f)
+    }
+
+    @Test
+    fun differentQuestionContentKeepsCardHeight() {
+        val questions = listOf(
+            ClarifyQuestion(
+                id = "short",
+                question = "目标？",
+                options = listOf(
+                    ClarifyOption("o1", "增肌"),
+                    ClarifyOption("o2", "减脂"),
+                ),
+            ),
+            ClarifyQuestion(
+                id = "long",
+                question = "膝盖目前是什么状态？过去半年内是否有过需要就医的疼痛？",
+                multiSelect = true,
+                options = List(5) { index ->
+                    ClarifyOption("o$index", "需要长时间描述的选项 $index")
+                },
+            ),
+        )
+        var index by mutableStateOf(0)
+        rule.setContent {
+            PaperChatTheme(motionScale = 0f) {
+                ClarificationCard(
+                    pending = pending(questions),
+                    answers = emptyMap(),
+                    index = index,
+                    onIndexChange = { index = it },
+                    onAnswerChange = { _, _ -> },
+                    onSubmit = {},
+                    onSkip = {},
+                )
+            }
+        }
+        rule.waitForIdle()
+        val shortHeight = rule.onNodeWithTag("clarification-card")
+            .getUnclippedBoundsInRoot().height
+
+        rule.runOnUiThread { index = 1 }
+        rule.waitForIdle()
+        val longHeight = rule.onNodeWithTag("clarification-card")
+            .getUnclippedBoundsInRoot().height
+
+        assertThat(kotlin.math.abs((longHeight - shortHeight).value)).isLessThan(0.5f)
     }
 
     @Test
