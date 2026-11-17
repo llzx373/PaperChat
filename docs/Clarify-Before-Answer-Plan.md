@@ -207,13 +207,13 @@
 | --- | --- |
 | tab 内容 | tab 标签是题号 `1..N`；已作答的 tab 在数字后加 `✓` |
 | 数量 | N = 归一化后的有效问题数，1–10 个 tab。N ≤ 5 时等宽平铺；N > 5 时 tab 行可横向滚动，并保持「当前 tab 居中」 |
-| 切换 | 点 tab 直接跳转；底部「上一步 / 继续」按题序推进，最后一题的「继续」才是提交 |
+| 切换 | 点 tab 直接跳转；底部「上一步 / 继续」按题序推进，最后一题的「提交」才是提交 |
 | 手势 | tab 区域支持左右滑动切题，使用 `HorizontalPager`，与 tab 点击双向同步（§5.2.2） |
-| 一次一题 | 卡片只组合当前题；其余题只保留答案状态，不布局。这是高度恒定的根本原因 |
+| 一次一题 | 视觉上只显示当前题；实现上 Pager 预组合全部题目，按最高页面固定卡片高度，离屏页从语义树移除 |
 | 已答题回看 | 随时可回到任意 tab 修改答案，`✓` 与「已回答 x/N」同步更新 |
-| 未答题 | 允许留空；在最后一题点「继续」即提交，空答案视为「你来决定」 |
+| 未答题 | 允许留空；在最后一题点「提交」即提交，空答案视为「你来决定」 |
 | 跳题 | 点未答 tab 直接跳过去即可，不强制填完前一题 |
-| 提交按钮文案 | 最后一题上显示「继续」；若此时一题未答，改为「直接回答」 |
+| 提交按钮文案 | 最后一题已答显示「提交」；一题未答显示「直接回答」；非最后一题显示「继续」 |
 
 **这套形态取代了 v1.1 的折叠 / 分页方案**：高度不再随题数增长，10 题与 1 题占位相同，因此不需要“首屏 3 题 + 还有 N 个问题”。默认上限可以放心保持 6，用户也可以把上限调到 10 而不影响布局。
 
@@ -235,13 +235,17 @@
 | 项 | 规则 |
 | --- | --- |
 | 选项 | 单选为互斥 chip，再点取消；多选为可叠加 chip；选项为空（纯自由文本题）时直接显示输入框，不显示 chip 行 |
-| 自定义 | 每题一个「其他」入口，点击后展开单行/多行输入，与选项互斥（选了其他则清空该题选项，反之亦然）；`allowCustom=false` 时不显示该入口 |
+| 自定义 | 每题一个「其他」入口，点击后展开单行/多行输入，与选项互斥（选了其他则清空该题选项，反之亦然）；`allowCustom=false` 时不显示该入口；输入上限 1000 字并显示计数 |
+| 原始问题 | 卡片头部展示用户问题，最多两行，避免多题等待后忘记提问上下文 |
 | 未答 | 允许留空，视为「你来决定」，不阻塞提交 |
-| 提交 | 「继续」始终可用（至少 0 答也能继续），但答 0 题时按钮文案变为「直接回答」 |
-| 跳过 | 恒定入口，位于「继续」左侧，次要色 |
+| 提交 | 「继续」始终可用（至少 0 答也能继续），最后一题答 0 题时按钮文案为「直接回答」，已答时为「提交」 |
+| 跳过 | 恒定入口，位于「提交」左侧，次要色 |
 | 取消 | 顶部不设关闭按钮；点输入栏「取消」可撤回本次提问，原文回到输入框；卡片不绑定纵向滑动，避免与消息流滚动冲突 |
+| 返回键 | ANALYZING / AWAITING 时取消并恢复原文；SUBMITTING 期间拦截返回，避免打断发送 |
+| 恢复 | 进程回收或重新打开会话时恢复最近的 AWAITING 卡片；更早的 AWAITING 记录标记为 DISMISSED |
 | 输入栏 | AWAITING 期间输入框替换为一条状态条「等待你确认 · 取消」，避免重复发送 |
-| 滚动 | 卡片出现时若用户在底部则自动跟随，否则只显示「回到最新」计数 |
+| 滚动 | 卡片出现时若用户在底部则自动滚入视野；发送失败重试时滚到底部，让错误条可见 |
+| 操作锁 | 澄清期间禁用消息引用 / 编辑 / 重写 / 分支 / 压缩 / 胶囊操作与顶栏选择器；复制仍可用 |
 
 ### 5.4 已作答后的展示
 
@@ -416,7 +420,7 @@ send()
       └─ 失败/超时/取消 → clarifyPhase = IDLE → performSend(...)
 ```
 
-作答提交：
+聚合提交：
 
 ```
 submitClarification(answers)
@@ -424,17 +428,17 @@ submitClarification(answers)
  ├─ 更新 clarifications(status=ANSWERED, answersJson)
  ├─ clarifyPhase = SUBMITTING
  └─ performSend(sourceText, drafts, clarificationId)
-      └─ addUserMessage(...) 后回写 clarifications.messageId
+      └─ addUserMessage(..., clarificationId) 在同一事务内回写 messageId
 ```
 
 `performSend` 是现有 `send()` 后半段抽出的内部函数，参数增加 `clarificationId: String?`。**不改变**现有校验顺序与错误恢复路径。
 
 ### 8.3 并发与取消
 
-- `ANALYZING` 期间再点发送 = 取消判定并按原问题发送。
-- `AWAITING` 期间禁止新建会话、切换会话、清空会话；顶栏与纸页按钮置灰（沿用 `isStreaming` 的禁用规则）。
+- `ANALYZING` 期间输入栏为状态条，没有发送入口；点「取消」恢复原文，返回键等价于取消。
+- `AWAITING` 期间禁止新建会话、切换会话、清空会话；顶栏与纸页按钮置灰（沿用 `isStreaming` 的禁用规则）；消息区会改变状态的操作同步禁用。
 - 判定请求与 `streamJob` 互斥：进入 `ANALYZING` 前若有流式任务，直接返回。
-- 判定请求使用独立 `clarifyJob`，离开会话或 `onCleared` 时取消。
+- 判定请求使用独立 `clarifyJob`，离开会话或 `onCleared` 时取消；取消后清理竞态写入的 AWAITING 记录。
 
 ## 9. 数据模型
 
@@ -484,12 +488,14 @@ CREATE INDEX IF NOT EXISTS `index_clarifications_messageId`
 
 ```kotlin
 suspend fun insertClarification(item: ClarificationEntity): Boolean
-suspend fun updateClarificationAnswers(id: String, answersJson: String?, status: String)
-suspend fun bindClarificationMessage(id: String, messageId: String)
-suspend fun getPendingClarification(conversationId: String): ClarificationEntity?
+suspend fun updateClarificationAnswers(id, answersJson, answersText, status)
+suspend fun getPendingClarification(conversationId): ClarificationEntity?
+suspend fun dismissOtherPendingClarifications(conversationId, keepId)
 suspend fun getClarificationsForMessages(messageIds: List<String>): Map<String, List<ClarificationEntity>>
-suspend fun deleteClarification(id: String)
+suspend fun deleteClarification(id)
 ```
+
+`addUserMessage()` 增加可选的 `clarificationId`，在同一事务内写消息并回写 `messageId`，避免绑定失败留下半写入状态。
 
 `observeMessagesWindow()` 同步观察当前活动路径消息对应的澄清记录，写入 `ChatUiState.clarificationRecords`。
 
@@ -620,12 +626,17 @@ var clarifyPrompt: String
 | 返回 0 个有效问题 | 同上 |
 | 模型返回「每轮必问」但 needClarification=false | 视为无需澄清，直接回答 |
 | 用户作答后网络断开 | 保留答案与卡片，`error` 提示重试；原文不丢 |
-| 作答后发送失败 | `restoreFailedSend` 保持卡片为 AWAITING，答案不丢 |
+| 作答后发送失败 | `restoreFailedSend` 保持卡片为 AWAITING，答案不丢；自动滚到底部让错误条可见 |
+| 澄清答案落库失败 | 恢复 AWAITING 与错误提示，卡片和答案保留，可直接重试 |
+| 澄清期间按返回键 | ANALYZING / AWAITING 取消并恢复原文；SUBMITTING 拦截返回 |
+| 进程回收 / 重新打开会话 | 加载会话时恢复最近的 AWAITING 卡片；更早的 AWAITING 标记 `DISMISSED`，问题为空的记录直接清理 |
 | 会话被删除 | `ON DELETE CASCADE` 清理记录 |
-| 切换会话时有 AWAITING | 卡片随会话保留，切回时恢复；不跨会话串用 |
+| 重新打开有 AWAITING 的会话 | 卡片随会话恢复，不跨会话串用 |
 | 清空全部会话 | 一并清理 `clarifications` |
-| 判定期间进程被杀 | 判定结果不落库，用户输入停留在内存，不做恢复（与现有草稿行为一致） |
+| 判定期间进程被杀 | 判定结果不落库；若判定已完成并写入 AWAITING，则按上一行恢复 |
 | 带附件提问 | 硬性跳过澄清（§4.2） |
+| 自定义答案超过 1000 字 | 输入时即截断并显示计数，提交时再归一化兜底 |
+| 澄清期间消息区操作 | 引用 / 编辑 / 重写 / 分支 / 压缩 / 胶囊操作禁用，复制保留 |
 | 专家关闭 `CLARIFY` | 不发判定请求；若已有 AWAITING 卡片，卡片保留可作答，提交后正常发送 |
 | 会话中途切换专家 | 新专家关闭 `CLARIFY` 时，仅影响**之后**的提问；已作答记录不受影响 |
 | 升级后旧专家 | 迁移与备份恢复都会补齐 `CLARIFY`，行为与新建专家一致（§4.2.1） |
@@ -633,12 +644,13 @@ var clarifyPrompt: String
 ## 14. 无障碍与视觉
 
 - 卡片标题使用 `labelMedium` + `inkTertiary`，问题使用 `bodyLarge` + `ink`。
-- 单选项沿用 `PaperChoiceChip`，但该组件当前固定 `Role.RadioButton`；多选需要新增 `role` 参数（`RadioButton` / `Checkbox`），或新建 `PaperToggleChip`。**不要**在调用点复制一份 chip。
+- 单选项沿用 `PaperChoiceChip`；该组件支持 `role` 参数，多选走 `toggleable` 语义，TalkBack 正确读出勾选状态。**不要**在调用点复制一份 chip。
 - 触控区域 ≥ 48dp（`minimumInteractiveComponentSize` 已具备）。
 - 每题提供 TalkBack 语义：「第 2 题，共 3 题，膝盖目前是什么状态，单选，已选：仍有疼痛」。
+- 卡片出现时使用 `liveRegion = Polite` 播报，避免读屏用户不知道消息流末尾出现了阻塞卡片。
 - 系统字号 200% 时，选项按行内换行、不横向滚动；不使用 `FlowRow`（项目未引入实验布局 API），改为逐行 `Row` + 手动换行分组。
 - 深色「夜纸」与 10 种纸张下，chip 选中态用 `accent`，未选中用 `rule` 边框，与现有表单一致。
-- 动效：卡片进出走 `inkDissolve`；选项选中态为 120ms 颜色过渡；无整页转场。
+- 动效：卡片淡入走 `inkDissolve`，时长与 chip 颜色过渡都乘以 `MotionScale`；系统关闭动画时瞬时切换；无整页转场。
 
 ## 15. 测试计划
 
@@ -836,3 +848,25 @@ B1 / B5 / B6 / B8 / B13 已并入第一版；B2 / B3 / B9 / B16 / B17 留作第�
 - 模拟器全量 `connectedDebugAndroidTest` 通过：156 项，0 失败；覆盖 `ClarifyProtocol`、卡片 tab / 一题一屏 / 状态栏取消 / 记录回看、判定状态机、专家澄清规则、Room 1→12 迁移、备份 v1/v2 与澄清 ID 映射、使用统计计数、DAO 搜索与分支定位。
 - 未执行：§15.6 真机验收与真实模型请求验收（当前环境只有模拟器）。
 - 后续修订：移除卡片整卡上滑取消（与消息流纵向滚动冲突，导致误触消失），取消统一由输入栏状态条承担；`ClarificationCardTest` 同步移除上滑用例。卡片出现时改为按插入前的滚动位置判断是否自动跟随。
+
+### 20.1 2026-11-17 交互审查修订
+
+| 提交 | 内容 |
+| --- | --- |
+| `fix: 澄清卡片自动滚入并移除上滑取消` | 按插入前的位置自动跟随；取消只保留状态条入口 |
+| `fix: 澄清期间禁止引用与推荐问题聚焦输入栏` | 避免未挂载 `FocusRequester` 崩溃；屏蔽隐藏输入写入 |
+| `fix: 恢复待澄清卡片并清理游离记录` | 打开会话恢复最近 AWAITING；更早记录标记 `DISMISSED` |
+| `fix: 澄清期间返回键取消卡片` | ANALYZING / AWAITING 返回即取消；SUBMITTING 拦截 |
+| `fix: 澄清卡片高度不再随题目内容跳动` | 预组合全部题页按最高页固定高度；离屏页移出语义树 |
+| `fix: 加固澄清提交与取消的异常路径` | 落库失败恢复卡片；绑定并入消息事务；取消竞态清理 |
+| `fix: 澄清期间统一禁用会破坏状态的消息区操作` | 引用 / 编辑 / 重写 / 分支 / 压缩 / 胶囊 / 顶栏选择器 |
+| `fix: 改善澄清自定义答案的键盘与长度提示` | 键盘弹出滚入操作行；1000 字上限与计数 |
+| `fix: 补齐澄清卡片的无障碍与动效细节` | `liveRegion`、checkbox 语义、MotionScale、回收后不重播 |
+| `fix: 澄清时隐藏空会话推荐并展示原始问题` | 空态推荐隐藏；卡片显示原文；失败时滚到错误条 |
+| `fix: 澄清最后一题有答案时按钮显示提交` | 区分「继续 / 提交 / 直接回答」 |
+
+2026-11-17 验证：
+
+- `:app:testDebugUnitTest` 通过。
+- 模拟器全量 `connectedDebugAndroidTest`：167 项，0 失败；其中 `ChatViewModelTest` 29 项、`ClarificationCardTest` 13 项、`ChatHeaderTest` 6 项、`MessageItemTest` 7 项。
+- 仍未执行真机验收与真实模型请求验收。
