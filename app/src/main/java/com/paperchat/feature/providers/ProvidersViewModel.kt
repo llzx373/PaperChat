@@ -80,7 +80,10 @@ class ProvidersViewModel(
     private var modelsJob: Job? = null
     private var selectionGeneration = 0L
 
-    fun openProvider(providerId: String) {
+    fun openProvider(providerId: String) =
+        openProviderInternal(providerId, forceRefreshModels = false)
+
+    private fun openProviderInternal(providerId: String, forceRefreshModels: Boolean) {
         val generation = ++selectionGeneration
         modelsJob?.cancel()
         _state.update {
@@ -118,7 +121,7 @@ class ProvidersViewModel(
                     models = models,
                 )
             }
-            if (models.isEmpty()) {
+            if (models.isEmpty() || forceRefreshModels) {
                 refreshModels(providerId)
             }
         }
@@ -190,7 +193,7 @@ class ProvidersViewModel(
                     providerRepository.updateProvider(provider, key)
                 }
                 _state.update { it.copy(saving = false, error = error) }
-                if (error == null) openProvider(provider.id)
+                if (error == null) openProviderInternal(provider.id, forceRefreshModels = true)
             } catch (error: Exception) {
                 _state.update {
                     it.copy(
