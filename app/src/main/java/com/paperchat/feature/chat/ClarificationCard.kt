@@ -10,8 +10,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
@@ -19,6 +21,8 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -32,8 +36,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -77,6 +83,12 @@ fun ClarificationCard(
     )
     val pagerState = rememberPagerState(initialPage = safeIndex) { questions.size }
     val tabState = rememberLazyListState()
+    val footerRequester = remember { BringIntoViewRequester() }
+    val density = LocalDensity.current
+    val imeVisible = WindowInsets.ime.getBottom(density) > 0
+    LaunchedEffect(imeVisible) {
+        if (imeVisible) footerRequester.bringIntoView()
+    }
 
     LaunchedEffect(safeIndex) {
         if (pagerState.currentPage != safeIndex) {
@@ -173,11 +185,21 @@ fun ClarificationCard(
                 total = questions.size,
                 answer = answers[questions[page].id] ?: ClarifyAnswer(),
                 onAnswerChange = { answer -> onAnswerChange(questions[page].id, answer) },
+                modifier = if (page == pagerState.currentPage) {
+                    Modifier
+                } else {
+                    Modifier.clearAndSetSemantics { }
+                },
             )
         }
 
         Spacer(Modifier.height(8.dp))
-        Row(verticalAlignment = Alignment.CenterVertically) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .bringIntoViewRequester(footerRequester),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             PaperTextButton(
                 text = "跳过澄清，直接回答",
                 onClick = onSkip,
@@ -255,6 +277,7 @@ private fun QuestionPage(
     total: Int,
     answer: ClarifyAnswer,
     onAnswerChange: (ClarifyAnswer) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val colors = PaperTheme.colors
     val multi = question.multiSelect
@@ -280,7 +303,7 @@ private fun QuestionPage(
     }
 
     Column(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .padding(top = 10.dp),
     ) {
@@ -362,11 +385,23 @@ private fun QuestionPage(
             PaperTextField(
                 value = answer.custom,
                 onValueChange = { value ->
-                    onAnswerChange(ClarifyAnswer(selected = emptyList(), custom = value))
+                    onAnswerChange(
+                        ClarifyAnswer(
+                            selected = emptyList(),
+                            custom = value.take(ClarifyProtocol.MAX_CUSTOM_CHARS),
+                        ),
+                    )
                 },
                 placeholder = "输入你的答案",
                 singleLine = false,
                 minLines = 2,
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = "${answer.custom.length}/${ClarifyProtocol.MAX_CUSTOM_CHARS}",
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.inkTertiary,
+                modifier = Modifier.align(Alignment.End),
             )
         }
     }

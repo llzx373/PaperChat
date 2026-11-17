@@ -114,6 +114,31 @@ class ClarificationCardTest {
     }
 
     @Test
+    fun customAnswerIsCappedAndCounted() {
+        var answers by mutableStateOf<Map<String, ClarifyAnswer>>(emptyMap())
+        rule.setContent {
+            PaperChatTheme(motionScale = 0f) {
+                ClarificationCard(
+                    pending = pending(questions3),
+                    answers = answers,
+                    index = 0,
+                    onIndexChange = {},
+                    onAnswerChange = { id, answer -> answers = answers + (id to answer) },
+                    onSubmit = {},
+                    onSkip = {},
+                )
+            }
+        }
+
+        rule.onNodeWithText("其他").performClick()
+        rule.onNode(hasSetTextAction()).performTextInput("a".repeat(1005))
+        rule.waitForIdle()
+
+        assertThat(answers.getValue("q1").custom.length).isEqualTo(1000)
+        rule.onNodeWithText("1000/1000").assertExists()
+    }
+
+    @Test
     fun tabsAndContinueMoveBetweenQuestions() {
         var answers by mutableStateOf<Map<String, ClarifyAnswer>>(emptyMap())
         var index by mutableStateOf(0)
