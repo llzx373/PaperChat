@@ -2,6 +2,7 @@ package com.paperchat.ui.component
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -33,6 +34,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import com.paperchat.data.settings.MotionScale
+import com.paperchat.ui.motion.LocalMotionScale
 import com.paperchat.ui.theme.PaperTheme
 
 @Composable
@@ -152,14 +155,20 @@ fun PaperChoiceChip(
 ) {
     val colors = PaperTheme.colors
     val shape = RoundedCornerShape(50)
+    val motion = LocalMotionScale.current
+    val colorSpec = if (motion <= MotionScale.OFF) {
+        snap<Color>()
+    } else {
+        tween<Color>((120 * motion).toInt().coerceAtLeast(1))
+    }
     val background by animateColorAsState(
         targetValue = if (selected && enabled) colors.accent else Color.Transparent,
-        animationSpec = tween(120),
+        animationSpec = colorSpec,
         label = "chipBackground",
     )
     val borderColor by animateColorAsState(
         targetValue = if (selected) colors.accent else colors.rule,
-        animationSpec = tween(120),
+        animationSpec = colorSpec,
         label = "chipBorder",
     )
     val textColor by animateColorAsState(
@@ -169,7 +178,7 @@ fun PaperChoiceChip(
             !enabled -> colors.inkTertiary
             else -> colors.inkSecondary
         },
-        animationSpec = tween(120),
+        animationSpec = colorSpec,
         label = "chipText",
     )
     Text(
@@ -181,11 +190,22 @@ fun PaperChoiceChip(
             .clip(shape)
             .background(background)
             .border(1.dp, borderColor, shape)
-            .selectable(
-                selected = selected,
-                enabled = enabled,
-                role = role,
-                onClick = onClick,
+            .then(
+                if (role == Role.Checkbox) {
+                    Modifier.toggleable(
+                        value = selected,
+                        enabled = enabled,
+                        role = role,
+                        onValueChange = { onClick() },
+                    )
+                } else {
+                    Modifier.selectable(
+                        selected = selected,
+                        enabled = enabled,
+                        role = role,
+                        onClick = onClick,
+                    )
+                },
             )
             .padding(horizontal = 13.dp, vertical = 7.dp),
     )

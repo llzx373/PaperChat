@@ -1,6 +1,7 @@
 package com.paperchat.feature.chat
 
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -32,6 +33,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -39,8 +41,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.paperchat.data.ClarificationEntity
@@ -74,11 +78,15 @@ fun ClarificationCard(
     val safeIndex = index.coerceIn(0, questions.lastIndex)
     val answeredCount = questions.count { hasAnswer(answers[it.id]) }
     val motion = LocalMotionScale.current
-    var emerged by remember(pending.id) { mutableStateOf(false) }
+    var emerged by rememberSaveable(pending.id) { mutableStateOf(false) }
     LaunchedEffect(pending.id) { emerged = true }
     val appear by animateFloatAsState(
         targetValue = if (emerged) 1f else 0f,
-        animationSpec = tween(420, easing = PaperEase),
+        animationSpec = if (motion <= MotionScale.OFF) {
+            snap()
+        } else {
+            tween((420 * motion).toInt().coerceAtLeast(1), easing = PaperEase)
+        },
         label = "clarificationAppear",
     )
     val pagerState = rememberPagerState(initialPage = safeIndex) { questions.size }
@@ -110,6 +118,7 @@ fun ClarificationCard(
         modifier = modifier
             .fillMaxWidth()
             .testTag("clarification-card")
+            .semantics { liveRegion = LiveRegionMode.Polite }
             .inkDissolve(progress = appear, seed = 0.31f)
             .clip(RoundedCornerShape(10.dp))
             .background(colors.washSubtle)

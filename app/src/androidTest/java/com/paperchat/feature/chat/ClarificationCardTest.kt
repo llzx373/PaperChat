@@ -3,6 +3,11 @@ package com.paperchat.feature.chat
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasSetTextAction
@@ -54,6 +59,30 @@ class ClarificationCardTest {
     }
 
     @Test
+    fun cardAnnouncesItselfAsLiveRegion() {
+        rule.setContent {
+            PaperChatTheme(motionScale = 0f) {
+                ClarificationCard(
+                    pending = pending(questions3),
+                    answers = emptyMap(),
+                    index = 0,
+                    onIndexChange = {},
+                    onAnswerChange = { _, _ -> },
+                    onSubmit = {},
+                    onSkip = {},
+                )
+            }
+        }
+
+        rule.onNodeWithTag("clarification-card").assert(
+            SemanticsMatcher.expectValue(
+                SemanticsProperties.LiveRegion,
+                LiveRegionMode.Polite,
+            ),
+        )
+    }
+
+    @Test
     fun multiSelectStacksAndSingleSelectDeselectsOnSecondTap() {
         var answers by mutableStateOf<Map<String, ClarifyAnswer>>(emptyMap())
         var index by mutableStateOf(1)
@@ -74,8 +103,8 @@ class ClarificationCardTest {
         rule.onNodeWithText("已康复").performClick()
         rule.onNodeWithText("仍有疼痛").performClick()
         rule.waitForIdle()
-        rule.onNodeWithText("已康复").assertIsSelected()
-        rule.onNodeWithText("仍有疼痛").assertIsSelected()
+        rule.onNodeWithText("已康复").assertIsOn()
+        rule.onNodeWithText("仍有疼痛").assertIsOn()
         assertThat(answers.getValue("q2").selected).containsExactly("o1", "o2")
 
         rule.onNodeWithText("已康复").performClick()
