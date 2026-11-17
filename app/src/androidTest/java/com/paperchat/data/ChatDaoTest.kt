@@ -95,19 +95,23 @@ class ChatDaoTest {
         runBlocking {
             dao.insertConversation(conversation("active").copy(updatedAt = 2))
             dao.insertConversation(conversation("archived").copy(updatedAt = 3))
+            dao.insertConversation(conversation("archived-pinned").copy(updatedAt = 1, pinned = true))
 
             dao.setArchived("archived", true)
+            dao.setArchived("archived-pinned", true)
 
             assertThat(dao.observeConversations().first().map { it.id })
                 .containsExactly("active")
             assertThat(dao.observeArchivedConversations().first().map { it.id })
-                .containsExactly("archived")
+                .containsExactly("archived-pinned", "archived")
+                .inOrder()
 
             dao.setArchived("archived", false)
 
             assertThat(dao.observeConversations().first().map { it.id })
                 .containsExactly("active", "archived")
-            assertThat(dao.observeArchivedConversations().first()).isEmpty()
+            assertThat(dao.observeArchivedConversations().first().map { it.id })
+                .containsExactly("archived-pinned")
         }
     }
 

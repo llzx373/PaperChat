@@ -46,7 +46,7 @@ SILICONFLOW_API_KEY=...
 
 当前测试规模：36 个单元测试文件、28 个仪器测试文件。
 
-当前结果：单元测试 186/186；仪器测试数据相关 23/23（Android 17 真机，含 Room、迁移 12→13 与设置存储）。全量仪器测试共 170 项，需在 API 36 模拟器复跑；Compose 测试类在 HyperOS 上仍可能卡在测试 Activity 启动，需以模拟器结果 + 真机手动验收为准。
+当前结果：单元测试 186/186；仪器测试 170/170（API 36 模拟器，含 Compose UI）。数据相关 23 项另在 Android 17 真机通过；Compose 测试类在 HyperOS 上仍可能卡在测试 Activity 启动，需以模拟器结果 + 真机手动验收为准。
 
 Android 17 需要 Espresso 3.7.0：Compose BOM 2026.09 仍传递 3.5.0，`InputManager.getInstance` 反射在 API 37 上会失败；版本目录已显式固定 3.7.0。
 

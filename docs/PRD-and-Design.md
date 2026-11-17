@@ -1585,7 +1585,7 @@ docs/
 - Macrobenchmark 已在 Android 17 真机跑完冷启动、设置页滚动与流式 Markdown（每项 5 次迭代）；数值为日常机参考基线，流式场景 P90 以上仍有少量超帧。
 - 200% 字号已在 Android 17 真机验证空会话、设置页与弹窗；已滚动的长对话在透明悬浮顶栏下仍会有内容透出，属于现有视觉设计。
 - TalkBack 完整朗读顺序不在 `0.4.0-21` 验证范围，仅保留语义覆盖；48dp 触控仍建议真机复核。
-- Android 17 + HyperOS 上 Compose 仪器测试类仍可能卡在测试 Activity 启动；API 36 模拟器 167 项全过，Android 17 真机非 UI 测试通过。
+- Android 17 + HyperOS 上 Compose 仪器测试类仍可能卡在测试 Activity 启动；API 36 模拟器 170 项全过，Android 17 真机非 UI 测试通过。
 - 先澄清后回答已完成 Android 17 真机 + 真实模型的触发、选项、提交与后续回答验收。
 
 ### 7.3 后续候选（未排期）

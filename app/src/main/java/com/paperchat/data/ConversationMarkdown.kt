@@ -50,6 +50,8 @@ object ConversationMarkdown {
                     messageAttachments.forEach { attachment ->
                         val entry = attachmentEntries[attachment.id] ?: return@forEach
                         val label = attachment.fileName.ifBlank { "附件" }
+                            .replace("[", "［")
+                            .replace("]", "］")
                         if (AttachmentKind.isImage(attachment.kind)) {
                             append("![").append(label).append("](").append(entry).append(")\n")
                         } else {

@@ -12,7 +12,7 @@ interface ChatDao {
     @Query("SELECT * FROM conversations WHERE archived = 0 ORDER BY pinned DESC, updatedAt DESC")
     fun observeConversations(): Flow<List<ConversationEntity>>
 
-    @Query("SELECT * FROM conversations WHERE archived = 1 ORDER BY updatedAt DESC")
+    @Query("SELECT * FROM conversations WHERE archived = 1 ORDER BY pinned DESC, updatedAt DESC")
     fun observeArchivedConversations(): Flow<List<ConversationEntity>>
 
     @Query("UPDATE conversations SET archived = :archived WHERE id = :id")

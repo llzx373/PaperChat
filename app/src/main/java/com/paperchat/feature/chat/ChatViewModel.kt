@@ -337,6 +337,18 @@ class ChatViewModel(
         viewModelScope.launch {
             repository.observeArchivedConversations().collect { conversations ->
                 _state.update { it.copy(archivedConversations = conversations) }
+                if (clearingConversations) return@collect
+                val current = currentConversationId ?: return@collect
+                val inMain = _state.value.conversations.any { it.id == current }
+                val inArchived = conversations.any { it.id == current }
+                if (inMain || inArchived) return@collect
+                val stillExists = withContext(Dispatchers.IO) {
+                    repository.getConversation(current) != null
+                }
+                if (stillExists) return@collect
+                _state.value.conversations.firstOrNull()?.let { target ->
+                    selectConversation(target.id)
+                }
             }
         }
         viewModelScope.launch {
@@ -428,6 +440,25 @@ class ChatViewModel(
         clarificationsJob?.cancel()
 
         val conversation = _state.value.conversations.firstOrNull { it.id == conversationId }
+            ?: _state.value.archivedConversations.firstOrNull { it.id == conversationId }
+        if (conversation == null) {
+            viewModelScope.launch {
+                val loaded = withContext(Dispatchers.IO) { repository.getConversation(conversationId) }
+                    ?: return@launch
+                if (currentConversationId != conversationId) return@launch
+                currentExpertId = loaded.expertId
+                _state.update {
+                    it.copy(
+                        title = loaded.title,
+                        searchMode = loaded.searchMode,
+                        generationOverrides = decodeGenerationOverrides(loaded.generationOverridesJson),
+                        activeExpert = it.experts.firstOrNull { expert ->
+                            expert.id == loaded.expertId
+                        },
+                    )
+                }
+            }
+        }
         val generationOverrides = decodeGenerationOverrides(conversation?.generationOverridesJson)
         currentExpertId = conversation?.expertId
         _state.update {
@@ -662,7 +693,9 @@ class ChatViewModel(
                     it.copy(
                         conversationSearchResults = hits.map { hit -> hit.conversation },
                         conversationSearchSnippets = hits.mapNotNull { hit ->
-                            hit.snippet?.let { snippet -> hit.conversation.id to snippet }
+                            hit.snippet?.let { snippet ->
+                                hit.conversation.id to cleanSearchSnippet(snippet)
+                            }
                         }.toMap(),
                         conversationSearchTargets = targets,
                         searchHistory = history ?: it.searchHistory,
@@ -678,6 +711,12 @@ class ChatViewModel(
             _state.update { it.copy(searchHistory = emptyList()) }
         }
     }
+
+    private fun cleanSearchSnippet(snippet: String): String = snippet
+        .replace("**", "")
+        .replace("__", "")
+        .replace("~~", "")
+        .replace("`", "")
 
     fun renameConversation(conversationId: String, title: String) {
         viewModelScope.launch {

@@ -51,6 +51,12 @@ class SettingsStoreTest {
             store.recordSearch("上下文")
             assertEquals(listOf("上下文", "深蹲"), store.searchHistory)
 
+            store.recordSearch("长".repeat(100))
+            assertEquals(
+                SettingsStore.MAX_SEARCH_TERM_LENGTH,
+                store.searchHistory.first().length,
+            )
+
             repeat(SettingsStore.MAX_SEARCH_HISTORY + 2) { index ->
                 store.recordSearch("词$index")
             }

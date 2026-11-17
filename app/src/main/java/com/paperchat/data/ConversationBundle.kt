@@ -65,7 +65,7 @@ object ConversationBundleBuilder {
     private fun safeFileName(attachment: AttachmentEntity): String {
         val cleaned = attachment.fileName
             .trim()
-            .replace(Regex("[\\\\/:*?\"<>|\\s]"), "_")
+            .replace(Regex("[\\\\/:*?\"<>|\\s()\\[\\]]"), "_")
             .trim('_')
             .ifBlank { "attachment" }
             .take(80)

@@ -109,6 +109,42 @@ class ConversationBundleTest {
     }
 
     @Test
+    fun sanitizesMarkdownHostileAttachmentNames() {
+        val message = MessageEntity(
+            id = "user",
+            conversationId = conversation.id,
+            role = MessageRole.USER,
+            content = "看图",
+            createdAt = 1_000,
+        )
+        val attachment = AttachmentEntity(
+            id = "weird",
+            messageId = "user",
+            kind = AttachmentKind.IMAGE,
+            fileName = "图(1)[终].jpg",
+            mimeType = "image/jpeg",
+            sizeBytes = 10,
+            localPath = "/tmp/weird.jpg",
+            createdAt = 1_000,
+        )
+
+        val bundle = ConversationBundleBuilder.build(
+            conversation = conversation,
+            messages = listOf(message),
+            citations = emptyList(),
+            attachments = listOf(attachment),
+            exportedAt = 0,
+        )
+
+        assertEquals("attachments/001-图_1__终_.jpg", bundle.files.single().entryName)
+        assertTrue(
+            bundle.markdown.contains(
+                "![图(1)［终］.jpg](attachments/001-图_1__终_.jpg)",
+            ),
+        )
+    }
+
+    @Test
     fun writerPacksMarkdownAndAttachmentFiles() {
         val directory = Files.createTempDirectory("paperchat-bundle").toFile()
         try {

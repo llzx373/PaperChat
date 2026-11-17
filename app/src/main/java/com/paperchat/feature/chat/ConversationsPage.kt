@@ -95,6 +95,7 @@ fun ConversationsPage(
 ) {
     val colors = PaperTheme.colors
     val context = LocalContext.current
+    val showArchivedSection = query.isBlank() && archivedConversations.isNotEmpty()
     var renaming by remember { mutableStateOf<ConversationEntity?>(null) }
     var deleting by remember { mutableStateOf<ConversationEntity?>(null) }
     var confirmClearAll by remember { mutableStateOf(false) }
@@ -212,7 +213,7 @@ fun ConversationsPage(
             Spacer(Modifier.height(8.dp))
         }
 
-        if (conversations.isEmpty()) {
+        if (conversations.isEmpty() && !showArchivedSection) {
             Text(
                 text = if (query.isBlank()) "还没有纸页" else "没有匹配的会话",
                 style = MaterialTheme.typography.bodyMedium,
@@ -232,6 +233,16 @@ fun ConversationsPage(
                 ),
                 verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
+                if (conversations.isEmpty()) {
+                    item(key = "empty-state") {
+                        Text(
+                            text = if (query.isBlank()) "还没有纸页" else "没有匹配的会话",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.inkTertiary,
+                            modifier = Modifier.padding(vertical = 28.dp),
+                        )
+                    }
+                }
                 items(
                     items = conversations,
                     key = { it.id },
@@ -262,7 +273,7 @@ fun ConversationsPage(
                     )
                 }
 
-                if (query.isBlank() && archivedConversations.isNotEmpty()) {
+                if (showArchivedSection) {
                     item(key = "archived-toggle") {
                         Box(
                             modifier = Modifier

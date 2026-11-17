@@ -227,9 +227,11 @@ class SettingsStore(
         }.getOrNull().orEmpty()
 
     fun recordSearch(query: String): List<String> {
-        val term = query.trim()
+        val term = query.trim().take(MAX_SEARCH_TERM_LENGTH)
         if (term.isBlank()) return searchHistory
-        val updated = (listOf(term) + searchHistory.filterNot { it.equals(term, ignoreCase = true) })
+        val current = searchHistory
+        if (current.firstOrNull() == term) return current
+        val updated = (listOf(term) + current.filterNot { it.equals(term, ignoreCase = true) })
             .take(MAX_SEARCH_HISTORY)
         prefs.edit()
             .putString(KEY_SEARCH_HISTORY, generationJson.encodeToString(updated))
@@ -456,6 +458,7 @@ class SettingsStore(
         const val DEFAULT_CLARIFY_MAX_QUESTIONS = ClarifyProtocol.DEFAULT_QUESTIONS
         const val DEFAULT_CLARIFY_PROMPT = ClarifyProtocol.DEFAULT_PROMPT
         const val MAX_SEARCH_HISTORY = 10
+        const val MAX_SEARCH_TERM_LENGTH = 60
 
         private const val KEY_LEGACY_MODEL = "model"
         private const val KEY_LEGACY_BASE_URL = "base_url"
