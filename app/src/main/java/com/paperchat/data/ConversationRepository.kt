@@ -3,6 +3,7 @@ package com.paperchat.data
 import androidx.room.withTransaction
 import com.paperchat.data.attachments.AttachmentStore
 import com.paperchat.data.attachments.DraftAttachment
+import com.paperchat.data.clarify.ClarifyStatus
 import com.paperchat.data.settings.GenerationOverrides
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -318,6 +319,15 @@ class ConversationRepository(
 
     suspend fun getPendingClarification(conversationId: String) =
         database.clarificationDao().getPending(conversationId)
+
+    suspend fun dismissOtherPendingClarifications(conversationId: String, keepId: String) {
+        database.clarificationDao().dismissOtherPending(
+            conversationId = conversationId,
+            keepId = keepId,
+            status = ClarifyStatus.DISMISSED,
+            updatedAt = System.currentTimeMillis(),
+        )
+    }
 
     suspend fun getClarificationsForMessages(messageIds: List<String>) =
         if (messageIds.isEmpty()) {

@@ -488,6 +488,65 @@ class ChatViewModel(
         }
 
         viewModelScope.launch { resolveActiveForCurrentConversation() }
+        viewModelScope.launch { restorePendingClarification(conversationId) }
+    }
+
+    private suspend fun restorePendingClarification(conversationId: String) {
+        val record = try {
+            repository.getPendingClarification(conversationId)
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (_: Exception) {
+            null
+        } ?: return
+        if (currentConversationId != conversationId) return
+        if (_state.value.clarifyPhase != ClarifyPhase.IDLE) return
+
+        val questions = ClarifyProtocol.decodeQuestions(record.questionsJson)
+        try {
+            repository.dismissOtherPendingClarifications(conversationId, record.id)
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (_: Exception) {
+            // The card can still be restored even if stale rows cannot be cleaned up.
+        }
+        if (questions.isEmpty()) {
+            try {
+                repository.updateClarificationAnswers(
+                    record.id,
+                    null,
+                    null,
+                    ClarifyStatus.DISMISSED,
+                )
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (_: Exception) {
+                // Nothing to restore; the record can be cleaned up next time.
+            }
+            return
+        }
+        if (currentConversationId != conversationId) return
+        if (_state.value.clarifyPhase != ClarifyPhase.IDLE) return
+
+        _state.update {
+            it.copy(
+                clarifyPhase = ClarifyPhase.AWAITING,
+                pendingClarification = PendingClarification(
+                    id = record.id,
+                    sourceText = record.sourceText,
+                    reason = record.reason.orEmpty(),
+                    questions = questions,
+                    providerId = record.providerId,
+                    modelId = record.modelId,
+                ),
+                clarifyAnswers = ClarifyProtocol.normalizeAnswers(
+                    questions,
+                    ClarifyProtocol.decodeAnswers(record.answersJson),
+                ),
+                clarifyIndex = 0,
+                clarifyNotice = null,
+            )
+        }
     }
 
     private fun observeMessagesWindow(conversationId: String) {

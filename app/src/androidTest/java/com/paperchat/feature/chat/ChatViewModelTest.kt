@@ -8,6 +8,7 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.google.common.truth.Truth.assertThat
+import com.paperchat.data.ClarificationEntity
 import com.paperchat.data.ConversationRepository
 import com.paperchat.data.ExpertDraft
 import com.paperchat.data.ExpertRepository
@@ -885,6 +886,46 @@ class ChatViewModelTest {
 
         assertThat(viewModel.state.value.input).isEmpty()
         assertThat(viewModel.state.value.clarifyPhase).isEqualTo(ClarifyPhase.AWAITING)
+    }
+
+    @Test
+    fun restoresPendingClarificationWhenConversationIsOpened() = runBlocking {
+        val other = repository.createConversation()
+        awaitState { state -> state.conversations.any { it.id == other.id } }
+        val questions = ClarifyProtocol.parse(CLARIFY_JSON, 6).questions
+        val older = ClarificationEntity(
+            id = "older-pending",
+            conversationId = other.id,
+            sourceText = "旧问题",
+            reason = "旧",
+            questionsJson = ClarifyProtocol.encodeQuestions(questions),
+            status = ClarifyStatus.AWAITING,
+            createdAt = 1,
+            updatedAt = 1,
+        )
+        val latest = older.copy(
+            id = "latest-pending",
+            sourceText = "恢复的问题",
+            reason = "缺少约束",
+            createdAt = 2,
+            updatedAt = 2,
+        )
+        assertThat(repository.insertClarification(older)).isTrue()
+        assertThat(repository.insertClarification(latest)).isTrue()
+
+        viewModel.selectConversation(other.id)
+        awaitState { it.conversationId == other.id && it.clarifyPhase == ClarifyPhase.AWAITING }
+
+        val pending = viewModel.state.value.pendingClarification
+        assertThat(pending?.id).isEqualTo("latest-pending")
+        assertThat(pending?.sourceText).isEqualTo("恢复的问题")
+        assertThat(pending?.reason).isEqualTo("缺少约束")
+        assertThat(pending?.questions).hasSize(questions.size)
+        assertThat(viewModel.state.value.input).isEmpty()
+
+        val records = repository.getClarifications(other.id).associateBy { it.id }
+        assertThat(records.getValue("older-pending").status).isEqualTo(ClarifyStatus.DISMISSED)
+        assertThat(records.getValue("latest-pending").status).isEqualTo(ClarifyStatus.AWAITING)
     }
 
     private suspend fun enableClarification(maxQuestions: Int = 6) {

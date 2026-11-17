@@ -32,6 +32,17 @@ interface ClarificationDao {
     )
     suspend fun getPending(conversationId: String): ClarificationEntity?
 
+    @Query(
+        "UPDATE clarifications SET status = :status, updatedAt = :updatedAt " +
+            "WHERE conversationId = :conversationId AND status = 'AWAITING' AND id != :keepId",
+    )
+    suspend fun dismissOtherPending(
+        conversationId: String,
+        keepId: String,
+        status: String,
+        updatedAt: Long,
+    )
+
     @Query("SELECT * FROM clarifications WHERE messageId IN (:messageIds)")
     suspend fun getForMessages(messageIds: List<String>): List<ClarificationEntity>
 
