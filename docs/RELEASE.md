@@ -65,7 +65,7 @@ Android 17 需要 Espresso 3.7.0：Compose BOM 2026.09 仍传递 3.5.0，`InputM
 仍需补强：
 
 - 搜索 FTS 索引与更多异常迁移路径
-- 完整 TalkBack 朗读顺序；HyperOS 上 Compose 测试类启动卡住
+- TalkBack 完整朗读顺序：`0.4.0-21` 明确不验证；HyperOS 上 Compose 测试类启动卡住
 - Macrobenchmark 定期复跑（Android 17 真机基线已建立）
 
 ## 4. Baseline Profile
@@ -214,7 +214,7 @@ Base64 编码示例：
 - [ ] Android 15（API 35）与 Android 16（API 36）上冷启动、发送、附件、搜索、设置页
 - [ ] 系统字号 200% 下主要页面无截断
 - [ ] 系统「移除动画」下无必须依赖动画的功能
-- [ ] TalkBack 完整朗读顺序
+- [ ] TalkBack 完整朗读顺序（`0.4.0-21` 明确不验证，仅保留语义覆盖）
 - [ ] 首次安装引导、空 Key 引导、权限拒绝路径
 - [ ] 先澄清后回答的三类典型输入（矛盾 / 歧义 / 缺约束）
 - [ ] 合并恢复与替换恢复各跑一遍，确认附件可打开、密钥提示正确

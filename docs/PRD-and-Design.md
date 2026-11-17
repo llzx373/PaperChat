@@ -580,7 +580,7 @@ URL: https://...
 - 正文对比度 ≥ 7:1；次级文字 ≥ 4.5:1。
 - 支持系统字体缩放至 200%。
 - 遵循系统「移除动画」；应用运行层固定精简动效。
-- TalkBack 语义覆盖按钮状态、消息角色、代码块、公式、分支切换与澄清卡片；完整朗读回归仍待执行。
+- TalkBack 语义覆盖按钮状态、消息角色、代码块、公式、分支切换与澄清卡片；完整朗读回归不在 `0.4.0-21` 验证范围。
 - 流式 UI 合并 50ms；Markdown 解析后台执行并复用已完成块；流式内容每 5 秒落库。
 - 启动纸面展开、顶栏渐隐、来源高亮与页面转场均使用静态缓存或图层动画，避免逐帧重组。
 - Baseline Profile 与 Macrobenchmark 覆盖启动、设置页滚动与长回答流式 Markdown。
@@ -816,7 +816,7 @@ InkPageTransition(
 - 正文对比度 ≥ 7:1；次级文字 ≥ 4.5:1。
 - 支持系统字体缩放至 200%。
 - 遵循系统「移除动画」。
-- TalkBack：消息朗读顺序正确；代码块读作「代码块，Python，N 行」；发送按钮描述随状态变化。
+- TalkBack：消息朗读顺序正确；代码块读作「代码块，Python，N 行」；发送按钮描述随状态变化。`0.4.0-21` 未验证完整朗读顺序，仅保留上述语义覆盖。
 - 不依赖颜色单独传达状态。
 - 澄清卡片使用 `liveRegion` 播报，离屏题页从语义树移除，多选 chip 使用 checkbox 语义。
 
@@ -1373,7 +1373,7 @@ class SearchService {
 | 层 | 工具 | 覆盖 |
 | --- | --- | --- |
 | 数据库 | Room in-memory + MigrationTestHelper | FTS 索引、更多异常迁移路径 |
-| UI | Compose UI Test | 完整 TalkBack 朗读顺序；Android 17 + HyperOS 上 Compose 测试类仍可能卡住 |
+| UI | Compose UI Test | TalkBack 完整朗读顺序（`0.4.0-21` 不验证）；Android 17 + HyperOS 上 Compose 测试类仍可能卡住 |
 | 性能 | Macrobenchmark + Baseline Profile | 定期复跑；Android 17 真机基线已建立（冷启动 / 滚动 / 流式），Baseline Profile 含启动规则 |
 | 真机 | 手动验收 | Android 15 / 16 真机、弱网与证书场景；Android 17 主要路径已验收 |
 
@@ -1582,7 +1582,7 @@ docs/
 - Release 签名依赖本地 `keystore.properties` 或 CI secrets；未配置时只产出未签名 APK。
 - Macrobenchmark 已在 Android 17 真机跑完冷启动、设置页滚动与流式 Markdown（每项 5 次迭代）；数值为日常机参考基线，流式场景 P90 以上仍有少量超帧。
 - 200% 字号已在 Android 17 真机验证空会话、设置页与弹窗；已滚动的长对话在透明悬浮顶栏下仍会有内容透出，属于现有视觉设计。
-- 完整 TalkBack 朗读顺序与 48dp 触控仍建议真机复核。
+- TalkBack 完整朗读顺序不在 `0.4.0-21` 验证范围，仅保留语义覆盖；48dp 触控仍建议真机复核。
 - Android 17 + HyperOS 上 Compose 仪器测试类仍可能卡在测试 Activity 启动；API 36 模拟器 167 项全过，Android 17 真机非 UI 测试通过。
 - 先澄清后回答已完成 Android 17 真机 + 真实模型的触发、选项、提交与后续回答验收。
 
@@ -1594,7 +1594,7 @@ docs/
 - 语音输入与朗读。
 - 定时备份、跨设备同步。
 - 应用内检查更新。
-- 更完整的 TalkBack 朗读回归与性能定期复跑。
+- TalkBack 完整朗读回归（`0.4.0-21` 未验证）与性能定期复跑。
 - 正式 Release 签名、Android 15 / 16 真机回归与发布流程演练。
 
 ---
@@ -1681,6 +1681,7 @@ docs/
 | D-29 | 旧专家规则与旧备份恢复时统一补齐 `CLARIFY` |
 | D-30 | 页面转场统一走 `InkPageTransition`；当前固定精简 + 翻页覆盖 |
 | D-31 | `0.4.0-21` 作为收口 RC：Debug 签名、Release 仅 `arm64-v8a` + 原生库压缩、本机出包并手动发布到 Gitea |
+| D-32 | `0.4.0-21` 不验证 TalkBack 完整朗读顺序，仅保留语义覆盖与 Compose 断言；该限制不阻塞 RC |
 
 ### 10.2 仍需确认
 
