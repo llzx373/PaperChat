@@ -1,6 +1,6 @@
 # PaperChat 构建、测试与发布
 
-适用于 `0.4.0-20`。当前阶段只发布 Debug 构建；Release 工程已配置，但正式包尚未对外发布。
+适用于 `0.4.0-21`。当前发布 Debug 构建与 Debug 签名 RC；正式签名包尚未对外发布。
 
 ## 1. 环境
 
@@ -17,7 +17,7 @@ $env:JAVA_HOME='F:\SDK\jdk-21'
 
 ```powershell
 .\gradlew.bat :app:assembleDebug
-adb install -r app\build\outputs\apk\debug\PaperChat-0.4.0-20-debug.apk
+adb install -r app\build\outputs\apk\debug\PaperChat-0.4.0-21-debug.apk
 ```
 
 Debug 构建会从仓库根目录 `.env` 注入开发用 Key：
@@ -46,6 +46,10 @@ SILICONFLOW_API_KEY=...
 
 当前测试规模：35 个单元测试文件、28 个仪器测试文件。
 
+当前结果：单元测试 182/182；仪器测试 167/167（API 36 模拟器）。Android 17 真机上 Room / 迁移 / 仓库等非 UI 测试通过，Compose 测试类在 HyperOS 上仍可能卡在测试 Activity 启动，需以模拟器结果 + 真机手动验收为准。
+
+Android 17 需要 Espresso 3.7.0：Compose BOM 2026.09 仍传递 3.5.0，`InputManager.getInstance` 反射在 API 37 上会失败；版本目录已显式固定 3.7.0。
+
 覆盖范围：
 
 - OpenAI 兼容 / Responses / Anthropic 的 SSE 解析、工具调用、图片 payload、错误映射、取消与 Token 用量
@@ -61,8 +65,8 @@ SILICONFLOW_API_KEY=...
 仍需补强：
 
 - 搜索 FTS 索引与更多异常迁移路径
-- 完整 TalkBack 朗读顺序与更多 200% 字号组合
-- 真机启动、滚动、流式回归与 Baseline Profile 重新生成
+- 完整 TalkBack 朗读顺序；HyperOS 上 Compose 测试类启动卡住
+- Macrobenchmark 真机基线；Baseline Profile 已在 Android 17 真机生成
 
 ## 4. Baseline Profile
 
@@ -76,9 +80,10 @@ Baseline Profile 由 `:baselineprofile` 模块生成：
 
 ```text
 app/src/release/generated/baselineProfiles/baseline-prof.txt
+app/src/release/generated/baselineProfiles/startup-prof.txt
 ```
 
-该文件需要随源码提交。生成过程会启动应用、打开会话列表与设置页；建议在接近真机的设备上重新生成一次。
+这两个文件需要随源码提交；生成器已启用 `includeInStartupProfile = true`。`0.4.0-21` 已在 Android 17 真机重新生成（22k 级规则，含启动规则）。生成过程会启动应用、打开会话列表与设置页；`benchmarkRelease` 跟随 Release 仅打包 `arm64-v8a`，因此需要在 arm64 真机上生成，x86_64 模拟器无法安装。
 
 ## 5. Macrobenchmark
 
@@ -104,7 +109,8 @@ app/src/release/generated/baselineProfiles/baseline-prof.txt
 
 说明：
 
-- `:baselineprofile` 已设置 `androidx.benchmark.suppressErrors=EMULATOR`，模拟器上也能跑通；正式性能数据应使用真机。
+- `benchmarkRelease` 跟随 Release 仅打包 `arm64-v8a`，Macrobenchmark 需要 arm64 真机，x86_64 模拟器无法安装。
+- `:baselineprofile` 仍设置 `androidx.benchmark.suppressErrors=EMULATOR`，仅用于 arm64 模拟器环境；正式性能数据应使用真机。
 - 启动报告同时关注首帧与 `reportFullyDrawn()` 对应的完整可用时间。
 - 流式报告包含混合 Markdown、公式与滚动压力场景。
 - 报告位于 `baselineprofile/build/outputs/connected_android_test_additional_output/` 与 `baselineprofile/build/reports/androidTests/connected/`。
@@ -129,8 +135,10 @@ keytool -genkeypair -v -keystore release.jks -alias paperchat `
 输出：
 
 ```text
-app/build/outputs/apk/release/PaperChat-0.4.0-20-release.apk
+app/build/outputs/apk/release/PaperChat-0.4.0-21-release.apk
 ```
+
+Release 变体只打包 `arm64-v8a`，并压缩原生库；`0.4.0-21` 的 APK 约 28.8MB。Debug 变体仍包含 `arm64-v8a` 与 `x86_64`。
 
 如果没有 `keystore.properties`，Release 仍会执行 R8 与资源压缩，但产出未签名 APK。
 
@@ -140,11 +148,29 @@ app/build/outputs/apk/release/PaperChat-0.4.0-20-release.apk
 .\gradlew.bat -PuseDebugReleaseSigning :app:assembleRelease
 ```
 
-## 7. GitHub Releases
+## 7. 分发
 
-工作流：`.github/workflows/release.yml`，手动触发并填写版本号。
+### 7.1 当前渠道：Gitea 手动发布
 
-需要配置的仓库 secrets：
+当前仓库托管在自建 Gitea，包由本机构建后手动上传：
+
+1. 按第 6 节构建 RC 或正式包。
+2. 校验签名、ABI 与 SHA-256：
+
+```powershell
+# SDK 路径见 local.properties；按实际 build-tools 版本调整
+& "F:\SDK\android\build-tools\36.0.0\apksigner.bat" verify --print-certs <apk>
+Get-FileHash <apk> -Algorithm SHA256
+```
+
+3. 确认 APK 只包含 `arm64-v8a`、dex 不含 `.env` Key。
+4. 在 Gitea 仓库创建 `v<version>` Release，上传 APK 与 SHA-256 文本。
+
+`0.4.0-21` 使用 Debug 签名，仅用于真机验收。正式发布前必须生成并妥善保管 `release.jks`；签名切换无法覆盖安装，需先导出 `.paperchat` 备份，卸载旧包后重装并恢复。
+
+### 7.2 GitHub Actions 备用流程
+
+`.github/workflows/release.yml` 保留给未来迁移到 GitHub 时使用，当前不参与发布。工作流手动触发并填写版本号，需要配置以下 secrets：
 
 | Secret | 内容 |
 | --- | --- |
@@ -166,7 +192,8 @@ Base64 编码示例：
 - [ ] `:app:testDebugUnitTest` 全部通过
 - [ ] `:app:connectedDebugAndroidTest` 全部通过
 - [ ] `:app:lintDebug` 无 error
-- [ ] `:app:assembleRelease` 成功，APK ≤ 15MB
+- [ ] `:app:assembleRelease` 成功，arm64 APK ≤ 30MB
+- [ ] Release APK 只含 `arm64-v8a`，dex 不含 `.env` Key
 - [ ] Android 15（API 35）与 Android 16（API 36）上冷启动、发送、附件、搜索、设置页
 - [ ] 系统字号 200% 下主要页面无截断
 - [ ] 系统「移除动画」下无必须依赖动画的功能
@@ -174,4 +201,4 @@ Base64 编码示例：
 - [ ] 首次安装引导、空 Key 引导、权限拒绝路径
 - [ ] 先澄清后回答的三类典型输入（矛盾 / 歧义 / 缺约束）
 - [ ] 合并恢复与替换恢复各跑一遍，确认附件可打开、密钥提示正确
-- [ ] Release APK 不含 `.env` Key，签名与 SHA-256 正确
+- [ ] 签名、SHA-256 与 Gitea Release 上传内容正确

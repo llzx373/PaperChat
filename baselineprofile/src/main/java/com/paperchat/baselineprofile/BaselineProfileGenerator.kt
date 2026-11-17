@@ -16,7 +16,10 @@ class BaselineProfileGenerator {
 
     @Test
     fun generate() {
-        baselineProfileRule.collect(packageName = PACKAGE_NAME) {
+        baselineProfileRule.collect(
+            packageName = PACKAGE_NAME,
+            includeInStartupProfile = true,
+        ) {
             pressHome()
             startActivityAndWait()
 

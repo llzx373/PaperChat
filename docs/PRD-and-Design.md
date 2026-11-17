@@ -4,11 +4,11 @@
 | --- | --- |
 | 文档版本 | v1.0（当前实现基线） |
 | 日期 | 2026-11-17 |
-| 状态 | 与 `0.4.0-20` 实现同步 |
+| 状态 | 与 `0.4.0-21` 实现同步 |
 | 平台 | Android |
 | 应用名 | PaperChat |
 | 包名 | `com.paperchat` |
-| 当前版本 | `0.4.0-20`（仅 Debug） |
+| 当前版本 | `0.4.0-21`（仅 Debug） |
 | 目标版本 | `1.0.0` |
 | SDK | minSdk 35 / targetSdk 36 / compileSdk 37 |
 | 数据库 | Room v12 |
@@ -25,11 +25,11 @@
 ### 0.1 版本策略
 
 - 当前阶段只发布 Debug 构建。
-- 版本名格式 `n.n.n-x`，例如 `0.4.0-20`；除非明确要求，否则只递增 `x`。
+- 版本名格式 `n.n.n-x`，例如 `0.4.0-21`；除非明确要求，否则只递增 `x`。
 - `versionCode` 每次构建递增，保持单调，避免覆盖安装失败。
 - APK 命名：`PaperChat-<versionName>-<variant>.apk`。
-- 当前 `versionCode = 24`，`versionName = 0.4.0-20`。
-- Release 签名、R8、resource shrink、Baseline Profile、Macrobenchmark 与 GitHub Releases 工作流已配置；正式包尚未对外发布。
+- 当前 `versionCode = 25`，`versionName = 0.4.0-21`。
+- Release 变体已启用 R8、resource shrink、arm64-only 与原生库压缩；Baseline Profile、Macrobenchmark 已配置。`0.4.0-21` 以 Debug 签名 RC 形式手动发布到 Gitea，正式签名包尚未对外发布。
 
 ### 0.2 当前范围
 
@@ -1373,9 +1373,9 @@ class SearchService {
 | 层 | 工具 | 覆盖 |
 | --- | --- | --- |
 | 数据库 | Room in-memory + MigrationTestHelper | FTS 索引、更多异常迁移路径 |
-| UI | Compose UI Test | 完整 TalkBack 朗读顺序、更多 200% 字号组合 |
-| 性能 | Macrobenchmark + Baseline Profile | 真机启动、滚动、流式回归与 profile 重新生成 |
-| 真机 | 手动验收 | Android 15 真机、真实模型请求、弱网与证书场景 |
+| UI | Compose UI Test | 完整 TalkBack 朗读顺序；Android 17 + HyperOS 上 Compose 测试类仍可能卡住 |
+| 性能 | Macrobenchmark + Baseline Profile | Macrobenchmark 真机基线；Baseline Profile 已在 Android 17 真机生成（含启动规则） |
+| 真机 | 手动验收 | Android 15 / 16 真机、弱网与证书场景；Android 17 主要路径已验收 |
 
 ---
 
@@ -1562,11 +1562,14 @@ docs/
 - 会话列表、搜索、置顶、重命名、删除、清空、导出。
 - 本地使用统计与年度热力图、`.paperchat` v2 备份与恢复。
 - 首次启动说明、搜索隐私提示、AI 内容标识、Keystore 加密。
-- 单元 / 网络 / Room / Compose 测试、R8、Baseline Profile、Macrobenchmark、GitHub Releases 工作流。
+- Android 17 真机（API 37）完成 Release RC 验收：启动、真实模型对话、澄清全流程、搜索与来源、200% 字号、移除动画。
+- 单元 / 网络 / Room / Compose 测试、R8、Baseline Profile、Macrobenchmark、arm64 Release 构建、Debug 签名 RC 与 Gitea 手动发布流程。
 
 ### 7.2 已知限制
 
-- 当前只发布 Debug；正式 Release 包尚未对外发布。
+- 当前发布 Debug 与 Debug 签名 RC；正式 Release 签名尚未启用，正式包尚未对外发布。
+- Release 变体只含 `arm64-v8a` 并压缩原生库，`0.4.0-21` APK 约 28.8MB；Debug 仍含 `arm64-v8a` 与 `x86_64`。
+- `0.4.0-21` RC 使用 Debug 签名，无法覆盖安装到未来的正式签名包；切换前需备份并卸载重装。
 - 新建供应商保存后会尝试拉取模型；编辑已有供应商保存后不会自动刷新。
 - 搜索使用 SQL LIKE，尚未建立 FTS 索引。
 - 2026 模型默认值表为静态规则，需要随服务商模型更新复核。
@@ -1575,11 +1578,13 @@ docs/
 - 相机依赖系统相机应用（FileProvider 临时文件），未声明 CAMERA 权限。
 - 「清理缓存」只删除临时缓存与相机临时文件，不删除已发送附件。
 - 图片列表缩略图由 Coil 即时解码，未单独生成缩略图文件。
-- Baseline Profile 当前在模拟器上生成，正式发布前建议在代表机型重新生成。
+- Baseline Profile 已在 Android 17 真机重新生成，并包含启动规则；Macrobenchmark 尚未在真机跑完整套。
 - Release 签名依赖本地 `keystore.properties` 或 CI secrets；未配置时只产出未签名 APK。
-- Macrobenchmark 在模拟器上运行时会抑制 `EMULATOR` 错误，数值仅供回归参考。
-- 200% 字号在模拟器上完成主要页面验证；完整 TalkBack 朗读顺序与 48dp 触控仍建议真机复核。
-- 先澄清后回答尚未完成真机与真实模型请求验收。
+- Macrobenchmark 需 arm64 真机；x86_64 模拟器无法安装 `benchmarkRelease`，真机基线尚未跑完整套。
+- 200% 字号已在 Android 17 真机验证空会话、设置页与弹窗；已滚动的长对话在透明悬浮顶栏下仍会有内容透出，属于现有视觉设计。
+- 完整 TalkBack 朗读顺序与 48dp 触控仍建议真机复核。
+- Android 17 + HyperOS 上 Compose 仪器测试类仍可能卡在测试 Activity 启动；API 36 模拟器 167 项全过，Android 17 真机非 UI 测试通过。
+- 先澄清后回答已完成 Android 17 真机 + 真实模型的触发、选项、提交与后续回答验收。
 
 ### 7.3 后续候选（未排期）
 
@@ -1589,7 +1594,7 @@ docs/
 - 语音输入与朗读。
 - 定时备份、跨设备同步。
 - 应用内检查更新。
-- 更完整的 TalkBack 朗读回归与真机性能基线。
+- 更完整的 TalkBack 朗读回归与 Macrobenchmark 真机基线。
 - 正式 Release 签名、Android 15 / 16 真机回归与发布流程演练。
 
 ---
@@ -1657,7 +1662,7 @@ docs/
 | D-10 | v1.0 不做任何分享能力 |
 | D-11 | Release 构建不内置任何 Key，用户首次启动自行填写 |
 | D-12 | DeepSeek Fetch 正文抓取默认开启，提供设置开关 |
-| D-13 | v1.0 通过 GitHub Releases 公开提供 APK，暂不上架应用商店；当前只发 Debug |
+| D-13 | v1.0 通过自建 Gitea Release 手动提供 APK，暂不上架应用商店；当前只发 Debug 与 Debug 签名 RC |
 | D-14 | Bocha 使用 `.env` 的 `BOCHA_API_KEY` 预置；默认搜索仍为 DeepSeek |
 | D-15 | 放弃 Gemini；只保留 OpenAI 兼容、OpenAI Responses、Anthropic 三种协议 |
 | D-16 | 搜索提供商独立配置面板；只内置 DeepSeek / Bocha，不提供自定义搜索提供商 |
@@ -1675,12 +1680,13 @@ docs/
 | D-28 | 澄清许可属于专家能力（`CLARIFY` 规则），设置只控制强度 |
 | D-29 | 旧专家规则与旧备份恢复时统一补齐 `CLARIFY` |
 | D-30 | 页面转场统一走 `InkPageTransition`；当前固定精简 + 翻页覆盖 |
+| D-31 | `0.4.0-21` 作为收口 RC：Debug 签名、Release 仅 `arm64-v8a` + 原生库压缩、本机出包并手动发布到 Gitea |
 
 ### 10.2 仍需确认
 
-1. **GitHub 仓库形态**：仅发布 APK，还是同时开源代码？影响 README、许可证与发布流程。
+1. **仓库开源形态**：仅发布 APK，还是同时公开源码？影响 README、许可证与发布流程。
 2. **Release 时机**：功能完整后的验收标准是否仍以本文第 8 节为准。
-3. **正式包分发渠道**：仅 GitHub Releases，还是后续上架应用商店。
+3. **后续分发与上架**：是否迁移到 GitHub Releases，以及是否上架应用商店。
 4. **包名与域名**：`com.paperchat` 是否最终确认。
 
 ---
