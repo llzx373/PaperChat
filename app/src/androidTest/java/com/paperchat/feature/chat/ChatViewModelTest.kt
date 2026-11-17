@@ -928,6 +928,41 @@ class ChatViewModelTest {
         assertThat(records.getValue("latest-pending").status).isEqualTo(ClarifyStatus.AWAITING)
     }
 
+    @Test
+    fun cancellingAwaitingClarificationRestoresInputAndDismissesRecord() = runBlocking {
+        enableClarification()
+        fakeClient.handler = {
+            if (fakeClient.requests.last().systemPrompt.contains("提问澄清助手")) {
+                flowOf(
+                    ChatStreamEvent.Delta(CLARIFY_JSON),
+                    ChatStreamEvent.Completed("stop"),
+                )
+            } else {
+                flowOf(ChatStreamEvent.Completed("stop"))
+            }
+        }
+        viewModel.updateInput("帮我做个计划")
+        viewModel.send()
+        awaitState { it.clarifyPhase == ClarifyPhase.AWAITING }
+        val conversationId = viewModel.state.value.conversationId!!
+
+        viewModel.cancelClarification()
+        awaitState { it.clarifyPhase == ClarifyPhase.IDLE }
+
+        assertThat(viewModel.state.value.input).isEqualTo("帮我做个计划")
+        assertThat(viewModel.state.value.pendingClarification).isNull()
+        withContext(Dispatchers.Default) {
+            withTimeout(5_000) {
+                while (
+                    repository.getClarifications(conversationId).single().status !=
+                    ClarifyStatus.DISMISSED
+                ) {
+                    delay(20)
+                }
+            }
+        }
+    }
+
     private suspend fun enableClarification(maxQuestions: Int = 6) {
         viewModel.saveSettings(
             viewModel.state.value.settings.copy(

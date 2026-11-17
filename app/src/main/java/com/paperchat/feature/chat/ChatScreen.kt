@@ -620,6 +620,9 @@ private fun ChatPage(
     val pendingClarification = state.pendingClarification
         ?.takeIf { state.clarifyPhase == ClarifyPhase.AWAITING }
     val clarifyBusy = state.clarifyPhase != ClarifyPhase.IDLE
+    BackHandler(enabled = clarifyBusy) {
+        viewModel.cancelClarification()
+    }
     val cardCount = if (pendingClarification != null) 1 else 0
     val latestIndex = headerCount + messages.size
     val composerIndex = latestIndex + cardCount
