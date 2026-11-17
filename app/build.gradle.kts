@@ -46,6 +46,7 @@ android {
         versionName = "0.4.0-22"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         manifestPlaceholders["markdownBenchmarkExported"] = "false"
+        manifestPlaceholders["amapApiKey"] = ""
     }
 
     signingConfigs {
@@ -64,6 +65,7 @@ android {
             ndk {
                 abiFilters += listOf("arm64-v8a", "x86_64")
             }
+            manifestPlaceholders["amapApiKey"] = envMap["AMAP_ANDROID_SDK_KEY"].orEmpty()
             buildConfigField("String", "DEEPSEEK_API_KEY", "\"${envSecret("DEEPSEEK_API_KEY")}\"")
             buildConfigField("String", "BOCHA_API_KEY", "\"${envSecret("BOCHA_API_KEY")}\"")
             buildConfigField("String", "SILICONFLOW_API_KEY", "\"${envSecret("SILICONFLOW_API_KEY")}\"")
@@ -183,6 +185,8 @@ dependencies {
     implementation(libs.androidsvg)
     implementation(libs.haze)
     implementation(libs.androidx.profileinstaller)
+
+    debugImplementation(libs.amap.map2d)
 
     testImplementation(libs.junit)
     testImplementation(libs.truth)

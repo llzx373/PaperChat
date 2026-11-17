@@ -17,6 +17,7 @@ pdfbox = "2.0.27.0"
 ratex = "0.1.15"
 androidsvg = "1.4"
 haze = "1.7.3"
+amapMap2d = "6.0.0"
 junit = "4.13.2"
 truth = "1.4.4"
 turbine = "1.2.1"
@@ -67,6 +68,7 @@ pdfbox-android = { module = "com.tom-roush:pdfbox-android", version.ref = "pdfbo
 ratex-android = { module = "io.github.erweixin:ratex-android", version.ref = "ratex" }
 androidsvg = { module = "com.caverock:androidsvg-aar", version.ref = "androidsvg" }
 haze = { module = "dev.chrisbanes.haze:haze", version.ref = "haze" }
+amap-map2d = { module = "com.amap.api:map2d", version.ref = "amapMap2d" }
 
 junit = { module = "junit:junit", version.ref = "junit" }
 truth = { module = "com.google.truth:truth", version.ref = "truth" }
