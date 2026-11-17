@@ -23,6 +23,7 @@ data class ConversationEntity(
     val preview: String? = null,
     val activeLeafMessageId: String? = null,
     val generationOverridesJson: String? = null,
+    @ColumnInfo(defaultValue = "0") val archived: Boolean = false,
 )
 
 object SearchMode {

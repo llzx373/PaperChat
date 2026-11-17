@@ -283,6 +283,7 @@ fun ChatScreen(
                         } else {
                             state.conversationSearchResults
                         },
+                        archivedConversations = state.archivedConversations,
                         snippets = state.conversationSearchSnippets,
                         currentId = state.conversationId,
                         query = state.conversationQuery,
@@ -306,6 +307,7 @@ fun ChatScreen(
                         onDelete = viewModel::deleteConversation,
                         onRename = viewModel::renameConversation,
                         onSetPinned = viewModel::setConversationPinned,
+                        onSetArchived = viewModel::setConversationArchived,
                         onPrepareExport = viewModel::prepareExport,
                         onPrepareBundleExport = viewModel::prepareBundleExport,
                         onClearAll = viewModel::clearAllConversations,

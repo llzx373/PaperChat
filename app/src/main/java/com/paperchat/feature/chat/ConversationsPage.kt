@@ -27,12 +27,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Archive
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DriveFileRenameOutline
 import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.FolderZip
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PushPin
+import androidx.compose.material.icons.rounded.Unarchive
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
@@ -71,6 +73,7 @@ import java.util.Locale
 @Composable
 fun ConversationsPage(
     conversations: List<ConversationEntity>,
+    archivedConversations: List<ConversationEntity>,
     snippets: Map<String, String> = emptyMap(),
     currentId: String?,
     query: String,
@@ -80,6 +83,7 @@ fun ConversationsPage(
     onDelete: (String) -> Unit,
     onRename: (String, String) -> Unit,
     onSetPinned: (String, Boolean) -> Unit,
+    onSetArchived: (String, Boolean) -> Unit,
     onPrepareExport: (String, (String, String) -> Unit) -> Unit,
     onPrepareBundleExport: (String, (ConversationBundle) -> Unit) -> Unit,
     onClearAll: () -> Unit,
@@ -90,6 +94,7 @@ fun ConversationsPage(
     var renaming by remember { mutableStateOf<ConversationEntity?>(null) }
     var deleting by remember { mutableStateOf<ConversationEntity?>(null) }
     var confirmClearAll by remember { mutableStateOf(false) }
+    var showArchived by remember { mutableStateOf(false) }
     var pendingExport by remember { mutableStateOf<Pair<String, String>?>(null) }
     var pendingBundle by remember { mutableStateOf<ConversationBundle?>(null) }
     val scope = rememberCoroutineScope()
@@ -207,6 +212,7 @@ fun ConversationsPage(
                         onTogglePinned = {
                             onSetPinned(conversation.id, !conversation.pinned)
                         },
+                        onToggleArchived = { onSetArchived(conversation.id, true) },
                         onExport = {
                             onPrepareExport(conversation.id) { fileName, content ->
                                 pendingExport = fileName to content
@@ -221,6 +227,61 @@ fun ConversationsPage(
                         },
                         onDelete = { deleting = conversation },
                     )
+                }
+
+                if (query.isBlank() && archivedConversations.isNotEmpty()) {
+                    item(key = "archived-toggle") {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 14.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            PaperTextButton(
+                                text = if (showArchived) {
+                                    "收起已归档（${archivedConversations.size}）"
+                                } else {
+                                    "已归档（${archivedConversations.size}）"
+                                },
+                                onClick = { showArchived = !showArchived },
+                                color = colors.inkTertiary,
+                                style = MaterialTheme.typography.labelMedium,
+                            )
+                        }
+                    }
+                    if (showArchived) {
+                        items(
+                            items = archivedConversations,
+                            key = { "archived-${it.id}" },
+                        ) { conversation ->
+                            ConversationRow(
+                                conversation = conversation,
+                                snippet = null,
+                                selected = conversation.id == currentId,
+                                onSelect = { onSelect(conversation.id) },
+                                onRename = { renaming = conversation },
+                                onTogglePinned = {
+                                    onSetPinned(conversation.id, !conversation.pinned)
+                                },
+                                onToggleArchived = {
+                                    onSetArchived(conversation.id, false)
+                                },
+                                onExport = {
+                                    onPrepareExport(conversation.id) { fileName, content ->
+                                        pendingExport = fileName to content
+                                        exportLauncher.launch(fileName)
+                                    }
+                                },
+                                onExportBundle = {
+                                    onPrepareBundleExport(conversation.id) { bundle ->
+                                        pendingBundle = bundle
+                                        bundleLauncher.launch(bundle.fileName)
+                                    }
+                                },
+                                onDelete = { deleting = conversation },
+                            )
+                        }
+                    }
                 }
 
                 if (query.isBlank()) {
@@ -357,6 +418,7 @@ private fun ConversationRow(
     onSelect: () -> Unit,
     onRename: () -> Unit,
     onTogglePinned: () -> Unit,
+    onToggleArchived: () -> Unit,
     onExport: () -> Unit,
     onExportBundle: () -> Unit,
     onDelete: () -> Unit,
@@ -410,6 +472,14 @@ private fun ConversationRow(
                             contentDescription = "已置顶",
                             tint = colors.accent,
                             modifier = Modifier.size(12.dp),
+                        )
+                    }
+                    if (conversation.archived) {
+                        Spacer(Modifier.width(5.dp))
+                        Text(
+                            text = "已归档",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.inkTertiary,
                         )
                     }
                 }
@@ -474,6 +544,30 @@ private fun ConversationRow(
                         onClick = {
                             menuOpen = false
                             onTogglePinned()
+                        },
+                    )
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                text = if (conversation.archived) "取消归档" else "归档",
+                                style = MaterialTheme.typography.bodyMedium,
+                            )
+                        },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = if (conversation.archived) {
+                                    Icons.Rounded.Unarchive
+                                } else {
+                                    Icons.Rounded.Archive
+                                },
+                                contentDescription = null,
+                                tint = colors.inkSecondary,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        },
+                        onClick = {
+                            menuOpen = false
+                            onToggleArchived()
                         },
                     )
                     DropdownMenuItem(

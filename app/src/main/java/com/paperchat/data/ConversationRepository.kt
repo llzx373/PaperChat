@@ -22,6 +22,11 @@ class ConversationRepository(
 
     fun observeConversations() = dao.observeConversations()
 
+    fun observeArchivedConversations() = dao.observeArchivedConversations()
+
+    suspend fun setArchived(conversationId: String, archived: Boolean) =
+        dao.setArchived(conversationId, archived)
+
     fun observeSearchConversations(query: String) = dao.searchConversations(
         query = query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_"),
         rawQuery = query,

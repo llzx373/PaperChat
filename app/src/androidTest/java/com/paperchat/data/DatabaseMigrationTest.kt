@@ -6,6 +6,7 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.google.common.truth.Truth.assertThat
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -16,31 +17,34 @@ class DatabaseMigrationTest {
     private val context = ApplicationProvider.getApplicationContext<Context>()
 
     @Test
-    fun migratesFromVersion1To12() = verifyMigration(startVersion = 1)
+    fun migratesFromVersion1To13() = verifyMigration(startVersion = 1)
 
     @Test
-    fun migratesFromVersion2To12() = verifyMigration(startVersion = 2)
+    fun migratesFromVersion2To13() = verifyMigration(startVersion = 2)
 
     @Test
-    fun migratesFromVersion3To12() = verifyMigration(startVersion = 3)
+    fun migratesFromVersion3To13() = verifyMigration(startVersion = 3)
 
     @Test
-    fun migratesFromVersion4To12() = verifyMigration(startVersion = 4)
+    fun migratesFromVersion4To13() = verifyMigration(startVersion = 4)
 
     @Test
-    fun migratesFromVersion5To12() = verifyMigration(startVersion = 5)
+    fun migratesFromVersion5To13() = verifyMigration(startVersion = 5)
 
     @Test
-    fun migratesFromVersion6To12() = verifyMigration(startVersion = 6)
+    fun migratesFromVersion6To13() = verifyMigration(startVersion = 6)
 
     @Test
-    fun migratesFromVersion7To12() = verifyMigration(startVersion = 7)
+    fun migratesFromVersion7To13() = verifyMigration(startVersion = 7)
 
     @Test
-    fun migratesFromVersion10To12() = verifyMigration(startVersion = 10)
+    fun migratesFromVersion10To13() = verifyMigration(startVersion = 10)
 
     @Test
-    fun migratesFromVersion11To12() = verifyMigration(startVersion = 11)
+    fun migratesFromVersion11To13() = verifyMigration(startVersion = 11)
+
+    @Test
+    fun migratesFromVersion12To13() = verifyMigration(startVersion = 12)
 
     private fun verifyMigration(startVersion: Int) = runBlocking {
         val name = "migration-$startVersion.db"
@@ -68,6 +72,7 @@ class DatabaseMigrationTest {
             assertThat(conversation!!.title).isEqualTo("迁移测试")
             assertThat(conversation.searchMode).isEqualTo(SearchMode.AUTO)
             assertThat(conversation.pinned).isFalse()
+            assertThat(conversation.archived).isFalse()
             assertThat(conversation.expertId).isNull()
 
             val messages = dao.getMessages(CONVERSATION_ID)
@@ -178,7 +183,12 @@ class DatabaseMigrationTest {
             )
             assertThat(room.clarificationDao().get("migration-clarification")?.status)
                 .isEqualTo("AWAITING")
-            assertThat(room.openHelper.writableDatabase.version).isEqualTo(12)
+            dao.setArchived(CONVERSATION_ID, true)
+            assertThat(dao.getConversation(CONVERSATION_ID)?.archived).isTrue()
+            assertThat(dao.observeConversations().first()).isEmpty()
+            assertThat(dao.observeArchivedConversations().first().map { it.id })
+                .containsExactly(CONVERSATION_ID)
+            assertThat(room.openHelper.writableDatabase.version).isEqualTo(13)
         } finally {
             room.close()
             context.deleteDatabase(name)
@@ -440,6 +450,38 @@ class DatabaseMigrationTest {
                 "CREATE INDEX `index_usage_records_messageId` ON `usage_records` (`messageId`)",
             )
         }
+        if (version >= 12) {
+            db.execSQL(
+                """
+                CREATE TABLE `clarifications` (
+                    `id` TEXT NOT NULL,
+                    `conversationId` TEXT NOT NULL,
+                    `messageId` TEXT,
+                    `sourceText` TEXT NOT NULL,
+                    `reason` TEXT,
+                    `questionsJson` TEXT NOT NULL,
+                    `answersJson` TEXT,
+                    `answersText` TEXT,
+                    `status` TEXT NOT NULL,
+                    `providerId` TEXT,
+                    `modelId` TEXT,
+                    `createdAt` INTEGER NOT NULL,
+                    `updatedAt` INTEGER NOT NULL,
+                    PRIMARY KEY(`id`),
+                    FOREIGN KEY(`conversationId`) REFERENCES `conversations`(`id`)
+                        ON UPDATE NO ACTION ON DELETE CASCADE
+                )
+                """.trimIndent(),
+            )
+            db.execSQL(
+                "CREATE INDEX `index_clarifications_conversationId` " +
+                    "ON `clarifications` (`conversationId`)",
+            )
+            db.execSQL(
+                "CREATE INDEX `index_clarifications_messageId` " +
+                    "ON `clarifications` (`messageId`)",
+            )
+        }
     }
 
     private fun seedData(db: SQLiteDatabase, version: Int) {
@@ -575,7 +617,7 @@ class DatabaseMigrationTest {
                         "旧专家 $id",
                         "",
                         "旧提示词",
-                        rules,
+                        if (version >= 12) ExpertRule.withClarifyDefaults(rules) else rules,
                         0,
                         0,
                         1L,

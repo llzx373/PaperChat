@@ -134,6 +134,7 @@ data class ChatUiState(
     val conversationId: String? = null,
     val title: String = "PaperChat",
     val conversations: List<ConversationEntity> = emptyList(),
+    val archivedConversations: List<ConversationEntity> = emptyList(),
     val conversationQuery: String = "",
     val conversationSearchResults: List<ConversationEntity> = emptyList(),
     val conversationSearchSnippets: Map<String, String> = emptyMap(),

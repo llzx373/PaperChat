@@ -332,13 +332,23 @@ class ChatViewModel(
 
     private fun observeConversations() {
         viewModelScope.launch {
+            repository.observeArchivedConversations().collect { conversations ->
+                _state.update { it.copy(archivedConversations = conversations) }
+            }
+        }
+        viewModelScope.launch {
             var activeSelection: Pair<String?, String?>? = null
             repository.observeConversations().collect { conversations ->
                 _state.update { it.copy(conversations = conversations) }
                 if (clearingConversations) return@collect
 
                 val current = currentConversationId
-                if (current == null || conversations.none { it.id == current }) {
+                val conversation = conversations.firstOrNull { it.id == current }
+                if (conversation == null) {
+                    val stillExists = current != null && withContext(Dispatchers.IO) {
+                        repository.getConversation(current) != null
+                    }
+                    if (stillExists) return@collect
                     val state = _state.value
                     val defaultActive = withContext(Dispatchers.IO) {
                         providerRepository.defaultActive()
@@ -354,7 +364,6 @@ class ChatViewModel(
                         )
                     selectConversation(target.id)
                 } else {
-                    val conversation = conversations.first { it.id == current }
                     val generationOverrides = decodeGenerationOverrides(conversation.generationOverridesJson)
                     currentExpertId = conversation.expertId
                     _state.update {
@@ -662,6 +671,12 @@ class ChatViewModel(
     fun setConversationPinned(conversationId: String, pinned: Boolean) {
         viewModelScope.launch {
             repository.setPinned(conversationId, pinned)
+        }
+    }
+
+    fun setConversationArchived(conversationId: String, archived: Boolean) {
+        viewModelScope.launch {
+            repository.setArchived(conversationId, archived)
         }
     }
 

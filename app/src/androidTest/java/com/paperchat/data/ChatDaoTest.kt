@@ -91,6 +91,27 @@ class ChatDaoTest {
     }
 
     @Test
+    fun archivedConversationsAreSeparatedFromMainList() {
+        runBlocking {
+            dao.insertConversation(conversation("active").copy(updatedAt = 2))
+            dao.insertConversation(conversation("archived").copy(updatedAt = 3))
+
+            dao.setArchived("archived", true)
+
+            assertThat(dao.observeConversations().first().map { it.id })
+                .containsExactly("active")
+            assertThat(dao.observeArchivedConversations().first().map { it.id })
+                .containsExactly("archived")
+
+            dao.setArchived("archived", false)
+
+            assertThat(dao.observeConversations().first().map { it.id })
+                .containsExactly("active", "archived")
+            assertThat(dao.observeArchivedConversations().first()).isEmpty()
+        }
+    }
+
+    @Test
     fun searchMatchesTitlePreviewAndMessageContent() {
         runBlocking {
             dao.insertConversation(
