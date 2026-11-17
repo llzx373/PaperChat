@@ -5,7 +5,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -33,10 +32,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.positionChange
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -65,12 +60,10 @@ fun ClarificationCard(
     onAnswerChange: (String, ClarifyAnswer) -> Unit,
     onSubmit: () -> Unit,
     onSkip: () -> Unit,
-    onCancel: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val colors = PaperTheme.colors
     val questions = pending.questions
-    val cancelThreshold = with(LocalDensity.current) { 72.dp.toPx() }
     if (questions.isEmpty()) return
     val safeIndex = index.coerceIn(0, questions.lastIndex)
     val answeredCount = questions.count { hasAnswer(answers[it.id]) }
@@ -105,21 +98,6 @@ fun ClarificationCard(
         modifier = modifier
             .fillMaxWidth()
             .testTag("clarification-card")
-            .pointerInput(pending.id) {
-                awaitEachGesture {
-                    var travelled = 0f
-                    while (true) {
-                        val event = awaitPointerEvent(PointerEventPass.Initial)
-                        val change = event.changes.firstOrNull() ?: break
-                        if (!change.pressed) break
-                        travelled += change.positionChange().y
-                        if (travelled < -cancelThreshold) {
-                            onCancel()
-                            break
-                        }
-                    }
-                }
-            }
             .inkDissolve(progress = appear, seed = 0.31f)
             .clip(RoundedCornerShape(10.dp))
             .background(colors.washSubtle)

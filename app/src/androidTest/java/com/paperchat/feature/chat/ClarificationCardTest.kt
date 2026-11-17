@@ -11,8 +11,6 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
-import androidx.compose.ui.test.performTouchInput
-import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.height
 import com.google.common.truth.Truth.assertThat
 import com.paperchat.data.ClarificationEntity
@@ -247,30 +245,6 @@ class ClarificationCardTest {
         rule.waitForIdle()
         rule.onNodeWithText("目标？ —— 增肌").assertExists()
         rule.onNodeWithText("膝盖状态？ —— 医生有限制").assertExists()
-    }
-
-    @Test
-    fun swipeUpOnCardCancelsClarification() {
-        var cancelled = false
-        rule.setContent {
-            PaperChatTheme(motionScale = 0f) {
-                ClarificationCard(
-                    pending = pending(questions3),
-                    answers = emptyMap(),
-                    index = 0,
-                    onIndexChange = {},
-                    onAnswerChange = { _, _ -> },
-                    onSubmit = {},
-                    onSkip = {},
-                    onCancel = { cancelled = true },
-                )
-            }
-        }
-
-        rule.onNodeWithTag("clarification-card").performTouchInput { swipeUp() }
-        rule.waitForIdle()
-
-        assertThat(cancelled).isTrue()
     }
 
     @Test

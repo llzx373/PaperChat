@@ -693,6 +693,10 @@ private fun ChatPage(
         }
     }
 
+    val revealClarification = remember(pendingClarification?.id) {
+        pendingClarification != null && nearBottom
+    }
+
     LaunchedEffect(state.conversationId) {
         lastMessageCount = messages.size
         unreadCount = 0
@@ -721,7 +725,7 @@ private fun ChatPage(
 
     LaunchedEffect(pendingClarification?.id) {
         if (pendingClarification != null) {
-            if (nearBottom) {
+            if (revealClarification) {
                 androidx.compose.runtime.withFrameNanos { }
                 listState.animateScrollToItem(latestIndex)
             } else {
@@ -920,7 +924,6 @@ private fun ChatPage(
                             onAnswerChange = viewModel::updateClarifyAnswer,
                             onSubmit = viewModel::submitClarification,
                             onSkip = viewModel::skipClarification,
-                            onCancel = viewModel::cancelClarification,
                         )
                     }
                 }
