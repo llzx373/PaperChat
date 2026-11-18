@@ -433,8 +433,8 @@ URL: https://...
 
 #### FR-MAP-01 地图数据层 `[x]`
 
-- `AmapWebClient` 走高德 Web 服务（`https://restapi.amap.com`）：文本检索、周边检索、地理编码、逆地理编码、驾车 / 步行路线与静态图 URL。
-- 超时：连接 / 写 8 秒、读 20 秒；`status` 是字符串，`"1"` 为成功。
+- `AmapWebClient` 走高德 Web 服务（`https://restapi.amap.com`）：文本检索、周边检索、地理编码、逆地理编码、驾车 / 步行 / 公交 / 骑行路线与静态图 URL。
+- 超时：连接 / 写 8 秒、读 20 秒；v3 接口的 `status` 是字符串，`"1"` 为成功；v4 骑行接口用 `errcode`（`0` 成功）+ `errmsg` / `errdetail`，两套成败约定都由 `amapResponseError` 统一判断。
 - 错误统一映射为中文：Key 无效或平台不匹配、配额超限 / 过于频繁、无接口权限、HTTP 状态码、网络失败、非法 JSON、解析不到地点 / 路线。
 - Web Key 只在 query 的 `key` 参数里；日志与错误提示必须经 `AmapUrls.redact` 脱敏（见 §5.9）。
 - 对应 `docs/AMap-3DMap-Requirements.md` 的 FR-MAP-01。
@@ -450,8 +450,13 @@ URL: https://...
 
 #### FR-MAP-03 路线规划 `[x]`
 
-- `route_plan` 接收起点 / 终点（可选名称 + 经纬度）与 `mode`（`car` / `walk`），返回距离、耗时与主要路段。
-- 驾车用 `/v3/direction/driving`（`extensions=all`、`strategy=0`），步行走 `/v3/direction/walking`；公交与骑行未接入。
+- `route_plan` 接收起点 / 终点（可选名称 + 经纬度）、`mode`（`car` / `walk` / `bus` / `bike`）与可选 `city`，返回距离、耗时与主要路段。
+- 驾车用 `/v3/direction/driving`（`extensions=all`、`strategy=0`），步行走 `/v3/direction/walking`，骑行走 `/v4/direction/bicycling`（官方文档地址；`paths[]` 在 `data` 下），公交走 `/v3/direction/transit/integrated`（`city` 必填，`strategy=0`、`nightflag=0`）。
+- `AmapWebClient.route(apiKey, origin, destination, mode, city = null)` 按模式分派到 `drivingRoute` / `walkingRoute` / `bicyclingRoute` / `transitRoute`。公交缺 `city` 时不发请求，直接回 `map_unavailable: 公交路线需要城市名`（`TRANSIT_CITY_REQUIRED`，`ChatViewModel` 与数据层共用同一文案）。
+- 公交解析（backlog C-9）取 `route.transits[0]`（多方案只取第一套）：`duration` → 耗时；`transits[].distance` → 距离，缺失时累加各段 `walking.steps[].distance` 与 `bus.buslines[].distance`；步骤说明步行段用 `walking.steps[].instruction`，公交段用「乘坐 <buslines[].name>」（无 `name` 时退化为 `type`，再退化为「乘坐公交」）；折线按 `segments[]` 顺序拼接各步行 steps 与 buslines 的 `polyline`。缺 `duration`、无方案或无可用 steps 时解析返回 null，由 `request` 转成 `route_plan` 的失败结果，不产生空路线。
+- 骑行解析与驾车 / 步行同构（`paths[0].steps[]`），`toRoute` 同时接受 `data.paths[]`（v4）与 `route.paths[]`（v3 形状）两种外壳；`errcode != 0` 映射为中文失败提示。
+- 工具枚举 id 即 `RouteSnapshot.mode` 的持久化内容（`car` / `walk` / `bus` / `bike`，`MapRouteMode.fromId` 对未知值与旧值均安全）；高德 URI 的 `mode` 单独用 `uriMode` 映射：驾车 `car`、公交 `bus`、步行 `walk`、骑行 `ride`，链接不因工具语义妥协（`MapRoute.url` 与 `SourceItem.Route` 的 `routeUrl` 都走 `uriMode`）。
+- 步骤展示沿用 `MAX_SNAPSHOT_STEPS = 12`：解析层保留完整 steps 以拼折线，`RouteSnapshot.stepLabels` 只取前 12 条。
 - 路线作为来源持久化为 `kind = "route"`，`routeJson` 保存折线与前 12 条路段标签。
 - 对应 FR-MAP-03、FR-MAP-11。
 
@@ -1574,6 +1579,7 @@ class AmapWebClient(
 | Phase 1（数据层与工具） | MockWebServer 单测、真机、`.env` 真实 Key | 5 个 Web 接口均 `status=1`；非法 Key 映射为中文；`:app:testDebugUnitTest`、`:app:lintDebug`、`:app:assembleDebug` 通过；真机启动不崩溃 |
 | Phase 2（地点卡与全屏地图） | 真机截图 + Release 构建 | 地点卡、长地名 / 长地址、无地址 / 无距离、全屏地图与纸色滤镜均通过；`3dmap` 提升为 `implementation` 后 Release 40.34MB → 40.37MB |
 | 路线卡 | 真机临时探针（验证后移除）+ 真实接口 + Release | 驾车 8,556 m / 1,019 s / 14 段，步行 9,531 m / 7,625 s / 26 段；卡片 → 全屏折线通过；Release 构建通过 |
+| 公交 / 骑行路线（C-9） | MockWebServer 单测 + `:app:testDebugUnitTest` / `:app:compileDebugKotlin` / `:app:lintDebug` | 公交：`city` 参数、距离 / 耗时、3 段步骤、折线 7 点、缺 `distance` 时按分段求和、缺 `city` 不发请求、无方案回「路线解析失败」；骑行：v4 `data.paths` 解析与 `errcode != 0` 失败；URI mode 映射 `bus` / `ride`；真机与真实 Key 未验证 |
 | 地图快照附件（FR-MAP-14） | MockWebServer 单测 + `MapZoomTest` 纯函数单测 + `compileDebugKotlin` / `lintDebug` | `staticMapBytes` 的字节、HTTP 500 与非 `image/*` 三条路径通过；`importMapSnapshot` 与「保存为附件」按钮仅有编译保证，真机保存 / 发送与失败提示未验证 |
 | 未验证 | — | x86_64 降级路径、`MapView` 与转场重入、地点 / 路线卡 Compose 测试、真机迁移 1→17 与 16→17 均未执行 |
 
@@ -1771,7 +1777,7 @@ docs/
 - 专家系统：6 位内置专家（写作润色、翻译、编程助手、学习导师、总结提炼、旅行规划）、自定义专家、默认专家、六项规则门控。
 - 供应商动态管理、三种协议、DeepSeek / SiliconFlow 预置、模型拉取与能力预设、连接测试、保存后自动刷新模型列表。
 - DeepSeek Search + Fetch、Bocha、搜索提供商面板、时间注入、引用与来源。
-- 高德地图：`AmapWebClient`（文本 / 周边检索、地理 / 逆地理编码、驾车 / 步行路线、静态图 URL）、`map_search` / `route_plan` / `geocode` 工具、地理参照、网页 / 地点 / 路线共用编号、`AmapUrls.redact` 脱敏。
+- 高德地图：`AmapWebClient`（文本 / 周边检索、地理 / 逆地理编码、驾车 / 步行 / 公交 / 骑行路线、静态图 URL）、`map_search` / `route_plan` / `geocode` 工具、地理参照、网页 / 地点 / 路线共用编号、`AmapUrls.redact` 脱敏。
 - 地点卡（静态缩略图 + 纸色占位）、路线卡、`3dmap` 全屏交互地图、按 ABI 降级、Coil 磁盘缓存 64MB 与稳定缓存键。
 - 全屏地图「保存为附件」（FR-MAP-14）：`staticMapBytes` 拉静态图原图，`importMapSnapshot` 归一为 JPEG 后复用 `AttachmentKind.IMAGE`，无数据库迁移；入口受专家附件 / 地图规则门控。
 - 图片 / PDF / DOCX / TXT / MD 输入、压缩、附件持久化与孤儿清理。
@@ -1787,7 +1793,8 @@ docs/
 - Release 变体只含 `arm64-v8a` 并压缩原生库，`0.4.0-22` APK 约 40.4MB（其中 `3dmap` 原生库约 11.5MB；引入前 28.87MB）；Debug 仍含 `arm64-v8a` 与 `x86_64`。
 - 高德 `3dmap` 只提供 `arm64-v8a` / `armeabi-v7a` 原生库，x86_64 设备不提供交互地图：地点卡 / 路线卡的全屏地图按 ABI 降级为纸色占位与「此设备不支持交互地图」文本提示，列表缩略图（Web 静态图）不受影响。
 - 纸色地图（FR-MAP-10）受高德控制台样式文件阻塞，当前用 `RenderEffect` 降饱和 + 暖色偏移过渡。
-- 会话地图页（FR-MAP-09）、地图选点（FR-MAP-12）与公交 / 骑行路线未实现；地图快照附件（FR-MAP-14）只覆盖地点 / 路线查看器的当前视野，不含「周边 POI 摘要」。
+- 会话地图页（FR-MAP-09）与地图选点（FR-MAP-12）未实现；地图快照附件（FR-MAP-14）只覆盖地点 / 路线查看器的当前视野，不含「周边 POI 摘要」。
+- 公交只取 `route.transits[0]` 一套方案，不展示换乘备选、票价（`cost`）与首末班车；骑行接口是 v4（`errcode` / `errmsg`），与 v3 的 `status` / `info` 分属两套约定，均由 `amapResponseError` 兼容，但无真机连续请求记录。
 - `web_search` / `map_search` / `route_plan` / `geocode` 共享 `MAX_TOOL_ROUNDS = 3`，每类每轮最多 2 条；混排时是否互相饿死未做压力测试。
 - Release 与 Debug 的高德 Key 同源（Gradle 属性或 `.env`）；Web Key 随 APK 分发，反编译可提取，需通过高德控制台的配额与告警自行管控，必要时轮换。
 - 地点来源在 Markdown 导出中为带坐标的链接 + 地址 / 距离，路线为文本摘要（不外链）；把地图卡渲染为图片（FR-MAP-16）未实现。

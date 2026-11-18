@@ -107,9 +107,19 @@ class AmapWebClient(
         origin: MapPlace,
         destination: MapPlace,
         mode: MapRouteMode = MapRouteMode.DRIVING,
+        city: String? = null,
     ): MapOutcome<MapRoute> = when (mode) {
         MapRouteMode.DRIVING -> drivingRoute(apiKey, origin, destination)
         MapRouteMode.WALKING -> walkingRoute(apiKey, origin, destination)
+        MapRouteMode.BICYCLING -> bicyclingRoute(apiKey, origin, destination)
+        MapRouteMode.TRANSIT -> {
+            val transitCity = city?.trim().orEmpty()
+            if (transitCity.isEmpty()) {
+                MapOutcome.Failed(TRANSIT_CITY_REQUIRED)
+            } else {
+                transitRoute(apiKey, origin, destination, transitCity)
+            }
+        }
     }
 
     suspend fun drivingRoute(
@@ -119,6 +129,7 @@ class AmapWebClient(
     ): MapOutcome<MapRoute> = request(
         apiKey = apiKey,
         path = "/v3/direction/driving",
+        failureMessage = ROUTE_PARSE_FAILED,
         parse = { root -> root.toRoute(origin, destination, MapRouteMode.DRIVING) },
     ) {
         addQueryParameter("origin", origin.coordinate)
@@ -134,10 +145,55 @@ class AmapWebClient(
     ): MapOutcome<MapRoute> = request(
         apiKey = apiKey,
         path = "/v3/direction/walking",
+        failureMessage = ROUTE_PARSE_FAILED,
         parse = { root -> root.toRoute(origin, destination, MapRouteMode.WALKING) },
     ) {
         addQueryParameter("origin", origin.coordinate)
         addQueryParameter("destination", destination.coordinate)
+    }
+
+    /**
+     * 骑行路径规划。高德文档给的地址是 `/v4/direction/bicycling`（不是 v3），
+     * 响应把 `paths[]` 包在 `data` 里、用 `errcode` / `errmsg` 表示成败；
+     * [toRoute] 同时兼容 `data.paths[]` 与 `route.paths[]` 两种外壳。
+     */
+    suspend fun bicyclingRoute(
+        apiKey: String,
+        origin: MapPlace,
+        destination: MapPlace,
+    ): MapOutcome<MapRoute> = request(
+        apiKey = apiKey,
+        path = "/v4/direction/bicycling",
+        failureMessage = ROUTE_PARSE_FAILED,
+        parse = { root -> root.toRoute(origin, destination, MapRouteMode.BICYCLING) },
+    ) {
+        addQueryParameter("origin", origin.coordinate)
+        addQueryParameter("destination", destination.coordinate)
+    }
+
+    /**
+     * 公交综合路径规划。`city`（城市名或 citycode）是接口必填参数，缺省直接失败、不发起请求。
+     */
+    suspend fun transitRoute(
+        apiKey: String,
+        origin: MapPlace,
+        destination: MapPlace,
+        city: String,
+    ): MapOutcome<MapRoute> {
+        val transitCity = city.trim()
+        if (transitCity.isEmpty()) return MapOutcome.Failed(TRANSIT_CITY_REQUIRED)
+        return request(
+            apiKey = apiKey,
+            path = "/v3/direction/transit/integrated",
+            failureMessage = ROUTE_PARSE_FAILED,
+            parse = { root -> root.toTransitRoute(origin, destination) },
+        ) {
+            addQueryParameter("origin", origin.coordinate)
+            addQueryParameter("destination", destination.coordinate)
+            addQueryParameter("city", transitCity)
+            addQueryParameter("strategy", "0")
+            addQueryParameter("nightflag", "0")
+        }
     }
 
     fun staticMapUrl(
@@ -220,6 +276,7 @@ class AmapWebClient(
     private suspend fun <T> request(
         apiKey: String,
         path: String,
+        failureMessage: String = "没有找到匹配的地点",
         parse: (JsonObject) -> T?,
         buildQuery: HttpUrl.Builder.() -> Unit,
     ): MapOutcome<T> = withContext(Dispatchers.IO) {
@@ -241,14 +298,9 @@ class AmapWebClient(
                 }
                 val root = runCatching { json.parseToJsonElement(body).jsonObject }.getOrNull()
                     ?: return@use MapOutcome.Failed("地图响应解析失败")
-                val status = root.stringValue("status")
-                if (status != "1") {
-                    return@use MapOutcome.Failed(
-                        amapErrorMessage(status, root.stringValue("info").orEmpty()),
-                    )
-                }
+                amapResponseError(root)?.let { return@use MapOutcome.Failed(it) }
                 val parsed = runCatching { parse(root) }.getOrNull()
-                    ?: return@use MapOutcome.Failed("没有找到匹配的地点")
+                    ?: return@use MapOutcome.Failed(failureMessage)
                 MapOutcome.Success(parsed)
             }
         } catch (error: java.io.IOException) {
@@ -266,6 +318,26 @@ class AmapWebClient(
         const val MARKER_STYLE = "mid"
         const val MARKER_COLOR = "8C6E4A"
     }
+}
+
+/** 公交路线缺少 `city`（接口必填参数）时回给模型的提示，与 `ChatViewModel` 共用同一文案。 */
+internal const val TRANSIT_CITY_REQUIRED = "公交路线需要城市名"
+
+private const val ROUTE_PARSE_FAILED = "路线解析失败"
+
+/**
+ * v3 接口用 `status` + `info` 表示成败（`"1"` 为成功），v4 骑行接口用 `errcode` + `errmsg` / `errdetail`
+ * （`0` 为成功）。两种约定都认：先看 `errcode`，没有再看 `status`；返回 null 表示成功。
+ */
+internal fun amapResponseError(root: JsonObject): String? {
+    root.stringValue("errcode")?.let { code ->
+        if (code == "0") return null
+        val detail = root.stringValue("errmsg") ?: root.stringValue("errdetail").orEmpty()
+        return amapErrorMessage("0", detail)
+    }
+    val status = root.stringValue("status")
+    if (status == "1") return null
+    return amapErrorMessage(status, root.stringValue("info").orEmpty())
 }
 
 internal fun amapErrorMessage(status: String?, info: String): String = when (status) {
@@ -342,13 +414,17 @@ private fun JsonObject.toReverseGeocode(longitude: Double, latitude: Double): Ma
     )
 }
 
+/**
+ * 驾车 / 步行 / 骑行响应结构一致：`paths[0].steps[]` 带 `instruction`、`distance`、`polyline`。
+ * v3 把 `paths` 放在 `route` 下，v4 骑行放在 `data` 下，这里两种外壳都认。
+ */
 private fun JsonObject.toRoute(
     origin: MapPlace,
     destination: MapPlace,
     mode: MapRouteMode,
 ): MapRoute? {
-    val path = this["route"]?.jsonObject?.get("paths")?.jsonArray?.firstOrNull()?.jsonObject
-        ?: return null
+    val container = (this["data"] ?: this["route"]) as? JsonObject ?: return null
+    val path = container["paths"]?.jsonArray?.firstOrNull()?.jsonObject ?: return null
     val steps = path["steps"]?.jsonArray.orEmpty().mapNotNull { element ->
         val step = element.jsonObject
         val instruction = step.stringValue("instruction") ?: return@mapNotNull null
@@ -365,5 +441,74 @@ private fun JsonObject.toRoute(
         origin = origin,
         destination = destination,
         mode = mode,
+    )
+}
+
+/**
+ * 解析公交综合路径规划（`/v3/direction/transit/integrated`）。
+ *
+ * 字段依据见 `docs/PRD-and-Design.md` 的 FR-MAP-03：
+ * - 多方案只取 `route.transits[0]`，`duration` 为方案耗时（秒）；
+ * - 距离取 `transits[].distance`，缺失时累加各段 `walking.steps[].distance` 与 `bus.buslines[].distance`；
+ * - 步行段说明用 `walking.steps[].instruction`，公交段用 `bus.buslines[].name`（「乘坐 …」）；
+ * - 折线按 `segments[]` 顺序拼接各步行 steps 与 buslines 的 `polyline`，顺序即行驶顺序。
+ *
+ * steps 不在这里截断：`RouteSnapshot.stepLabels` 会按 `MAX_SNAPSHOT_STEPS` 取前 N 条做展示，
+ * 折线仍需完整保留。缺 `duration`、没有可用 steps 时返回 null，由 [request] 转成失败结果。
+ */
+private fun JsonObject.toTransitRoute(
+    origin: MapPlace,
+    destination: MapPlace,
+): MapRoute? {
+    val transit = this["route"]?.jsonObject
+        ?.get("transits")?.jsonArray
+        ?.firstOrNull()
+        ?.let { element -> runCatching { element.jsonObject }.getOrNull() }
+        ?: return null
+
+    val steps = mutableListOf<MapRouteStep>()
+    var walkingMeters = 0
+    var busMeters = 0
+    for (element in transit["segments"]?.jsonArray.orEmpty()) {
+        val segment = runCatching { element.jsonObject }.getOrNull() ?: continue
+
+        val walking = segment["walking"]?.let { runCatching { it.jsonObject }.getOrNull() }
+        for (stepElement in walking?.get("steps")?.jsonArray.orEmpty()) {
+            val step = runCatching { stepElement.jsonObject }.getOrNull() ?: continue
+            val distance = step.intValue("distance") ?: 0
+            walkingMeters += distance
+            steps += MapRouteStep(
+                instruction = step.stringValue("instruction")
+                    ?: "步行 ${formatDistance(distance)}",
+                distanceMeters = distance,
+                polyline = step.stringValue("polyline"),
+            )
+        }
+
+        val busLines = segment["bus"]?.let { runCatching { it.jsonObject }.getOrNull() }
+            ?.get("buslines")?.jsonArray.orEmpty()
+        // 同一段可能并列多条线路（同一线路的不同方向 / 区间），取第一条，与「多方案只取第一套」一致。
+        val line = busLines.firstNotNullOfOrNull { runCatching { it.jsonObject }.getOrNull() }
+        if (line != null) {
+            val distance = line.intValue("distance") ?: 0
+            busMeters += distance
+            val label = line.stringValue("name") ?: line.stringValue("type")
+            steps += MapRouteStep(
+                instruction = label?.let { "乘坐 $it" } ?: "乘坐公交",
+                distanceMeters = distance,
+                polyline = line.stringValue("polyline"),
+            )
+        }
+    }
+
+    val duration = transit.intValue("duration") ?: return null
+    if (steps.isEmpty()) return null
+    return MapRoute(
+        distanceMeters = transit.intValue("distance") ?: (walkingMeters + busMeters),
+        durationSeconds = duration,
+        steps = steps,
+        origin = origin,
+        destination = destination,
+        mode = MapRouteMode.TRANSIT,
     )
 }

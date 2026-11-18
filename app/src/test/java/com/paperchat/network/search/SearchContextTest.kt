@@ -189,7 +189,26 @@ class SearchContextTest {
         assertThat(snapshot.modeLabel).isEqualTo("驾车")
     }
 
-    private fun sampleRoute() = com.paperchat.network.map.RouteSnapshot(
+    @Test
+    fun routeUrlMapsToolIdToAmapUriMode() {
+        // 工具枚举值是 bus / bike，高德 URI 的 mode 是 bus / ride：只有骑行需要映射
+        val bus = SearchContext().registerRoute(sampleRoute(mode = "bus")).single().source
+        assertThat(bus.url).contains("mode=bus")
+        assertThat(bus.excerpt).startsWith("公交 · ")
+
+        val bike = SearchContext().registerRoute(sampleRoute(mode = "bike")).single().source
+        assertThat(bike.url).contains("mode=ride")
+        assertThat(bike.url).doesNotContain("mode=bike")
+        assertThat(bike.excerpt).startsWith("骑行 · ")
+
+        // 旧数据 car / walk 的链接不回归
+        assertThat(SearchContext().registerRoute(sampleRoute(mode = "car")).single().source.url)
+            .contains("mode=car")
+        assertThat(SearchContext().registerRoute(sampleRoute(mode = "walk")).single().source.url)
+            .contains("mode=walk")
+    }
+
+    private fun sampleRoute(mode: String = "car") = com.paperchat.network.map.RouteSnapshot(
         originName = "起点",
         originLatitude = 30.25,
         originLongitude = 120.14,
@@ -198,7 +217,7 @@ class SearchContextTest {
         destinationLongitude = 120.15,
         distanceMeters = 8_561,
         durationSeconds = 1_019,
-        mode = "car",
+        mode = mode,
         polyline = "120.14,30.25;120.15,30.26",
         stepLabels = listOf("向东行驶 500 米"),
     )

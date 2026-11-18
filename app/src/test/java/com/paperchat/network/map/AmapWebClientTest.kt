@@ -239,4 +239,198 @@ class AmapWebClientTest {
         assertThat(place.url).doesNotContain("androidamap://")
         assertThat(place.url).doesNotContain("intent://")
     }
+
+    @Test
+    fun transitRouteSendsCityAndParsesSegments() = runBlocking {
+        server.enqueue(MockResponse.Builder().body(TRANSIT_BODY).build())
+
+        val outcome = client.route(
+            apiKey = "key",
+            origin = originPlace(),
+            destination = destinationPlace(),
+            mode = MapRouteMode.TRANSIT,
+            city = "杭州",
+        )
+
+        val request = server.takeRequest()
+        assertThat(request.url.encodedPath).isEqualTo("/v3/direction/transit/integrated")
+        assertThat(request.url.queryParameter("city")).isEqualTo("杭州")
+        assertThat(request.url.queryParameter("origin")).isEqualTo("120.100000,30.200000")
+        assertThat(request.url.queryParameter("destination")).isEqualTo("120.200000,30.300000")
+
+        val route = (outcome as MapOutcome.Success).value
+        assertThat(route.mode).isEqualTo(MapRouteMode.TRANSIT)
+        assertThat(route.distanceMeters).isEqualTo(5_120)
+        assertThat(route.durationSeconds).isEqualTo(1_620)
+        assertThat(route.steps).hasSize(3)
+        assertThat(route.steps[0].instruction).isEqualTo("向东步行 180 米")
+        // 公交段用 buslines[].name：「乘坐 <线路名>」
+        assertThat(route.steps[1].instruction).isEqualTo("乘坐 地铁1号线(湘湖--下沙江滨)")
+        assertThat(route.steps[1].distanceMeters).isEqualTo(4_200)
+        assertThat(route.steps[2].instruction).isEqualTo("向北步行 240 米")
+        // 折线按 segments 顺序拼接：步行 2 点 + 线路 3 点 + 步行 2 点
+        assertThat(route.points).hasSize(7)
+        assertThat(route.points.first()).isEqualTo(120.1 to 30.2)
+        assertThat(route.points.last()).isEqualTo(120.14 to 30.24)
+        assertThat(route.url).contains("mode=bus")
+
+        val snapshot = route.snapshot
+        // 持久化继续用工具枚举 id，旧数据 car / walk 不受影响
+        assertThat(snapshot.mode).isEqualTo("bus")
+        assertThat(snapshot.modeLabel).isEqualTo("公交")
+    }
+
+    @Test
+    fun transitRouteSumsSegmentsWhenDistanceMissing() = runBlocking {
+        server.enqueue(
+            MockResponse.Builder().body(TRANSIT_BODY.replace("\"distance\":\"5120\",", "")).build(),
+        )
+
+        val outcome = client.transitRoute(
+            apiKey = "key",
+            origin = originPlace(),
+            destination = destinationPlace(),
+            city = "杭州",
+        )
+
+        // 180（步行）+ 4200（地铁）+ 240（步行）
+        assertThat((outcome as MapOutcome.Success).value.distanceMeters).isEqualTo(4_620)
+    }
+
+    @Test
+    fun transitRouteWithoutCityFailsWithoutRequest() = runBlocking {
+        val outcome = client.route(
+            apiKey = "key",
+            origin = originPlace(),
+            destination = destinationPlace(),
+            mode = MapRouteMode.TRANSIT,
+            city = "  ",
+        )
+
+        assertThat((outcome as MapOutcome.Failed).message).isEqualTo("公交路线需要城市名")
+        assertThat(server.requestCount).isEqualTo(0)
+    }
+
+    @Test
+    fun transitRouteWithoutPlansFailsWithoutCrashing() = runBlocking {
+        server.enqueue(
+            MockResponse.Builder()
+                .body("""{"status":"1","info":"OK","count":"0","route":{"transits":[]}}""")
+                .build(),
+        )
+
+        val outcome = client.transitRoute(
+            apiKey = "key",
+            origin = originPlace(),
+            destination = destinationPlace(),
+            city = "杭州",
+        )
+
+        assertThat((outcome as MapOutcome.Failed).message).isEqualTo("路线解析失败")
+    }
+
+    @Test
+    fun bicyclingRouteParsesV4DataWrapper() = runBlocking {
+        server.enqueue(MockResponse.Builder().body(BICYCLING_BODY).build())
+
+        val outcome = client.bicyclingRoute(
+            apiKey = "key",
+            origin = originPlace(),
+            destination = destinationPlace(),
+        )
+
+        val request = server.takeRequest()
+        assertThat(request.url.encodedPath).isEqualTo("/v4/direction/bicycling")
+        assertThat(request.url.queryParameter("origin")).isEqualTo("120.100000,30.200000")
+
+        val route = (outcome as MapOutcome.Success).value
+        assertThat(route.mode).isEqualTo(MapRouteMode.BICYCLING)
+        assertThat(route.distanceMeters).isEqualTo(3_320)
+        assertThat(route.durationSeconds).isEqualTo(900)
+        assertThat(route.steps).hasSize(1)
+        assertThat(route.steps.single().instruction).isEqualTo("骑行54米右转")
+        assertThat(route.points).hasSize(2)
+        // 工具枚举是 bike，高德 URI 的出行方式取 ride
+        assertThat(route.url).contains("mode=ride")
+        assertThat(route.snapshot.mode).isEqualTo("bike")
+        assertThat(route.snapshot.modeLabel).isEqualTo("骑行")
+    }
+
+    @Test
+    fun bicyclingRouteWithNonZeroErrcodeFails() = runBlocking {
+        server.enqueue(
+            MockResponse.Builder()
+                .body("""{"errcode":20000,"errmsg":"INVALID_PARAMS","data":{}}""")
+                .build(),
+        )
+
+        val outcome = client.bicyclingRoute(
+            apiKey = "key",
+            origin = originPlace(),
+            destination = destinationPlace(),
+        )
+
+        assertThat((outcome as MapOutcome.Failed).message).contains("高德地图返回错误")
+    }
+
+    @Test
+    fun routeModeIdsStayStableAndMapToUriModes() {
+        // 旧数据的 car / walk 仍能 fromId；新 id 是唯一且稳定的持久化内容
+        assertThat(MapRouteMode.fromId("car")).isEqualTo(MapRouteMode.DRIVING)
+        assertThat(MapRouteMode.fromId("walk")).isEqualTo(MapRouteMode.WALKING)
+        assertThat(MapRouteMode.fromId("bus")).isEqualTo(MapRouteMode.TRANSIT)
+        assertThat(MapRouteMode.fromId("bike")).isEqualTo(MapRouteMode.BICYCLING)
+        assertThat(MapRouteMode.fromId("unknown")).isEqualTo(MapRouteMode.DRIVING)
+
+        assertThat(MapRouteMode.TRANSIT.id).isEqualTo("bus")
+        assertThat(MapRouteMode.TRANSIT.label).isEqualTo("公交")
+        assertThat(MapRouteMode.BICYCLING.id).isEqualTo("bike")
+        assertThat(MapRouteMode.BICYCLING.label).isEqualTo("骑行")
+        // URI 的 mode 取值：驾车 car、公交 bus、步行 walk、骑行 ride
+        assertThat(MapRouteMode.DRIVING.uriMode).isEqualTo("car")
+        assertThat(MapRouteMode.WALKING.uriMode).isEqualTo("walk")
+        assertThat(MapRouteMode.TRANSIT.uriMode).isEqualTo("bus")
+        assertThat(MapRouteMode.BICYCLING.uriMode).isEqualTo("ride")
+    }
+
+    private fun originPlace() = MapPlace(id = "A", name = "起点", latitude = 30.2, longitude = 120.1)
+
+    private fun destinationPlace() = MapPlace(id = "B", name = "终点", latitude = 30.3, longitude = 120.2)
+
+    private companion object {
+        // 公交综合路径规划：route.transits[0]，segments 里 walking / bus 交替。
+        const val TRANSIT_BODY = """
+            {"status":"1","info":"OK","count":"1","route":{
+              "origin":"120.1,30.2","destination":"120.2,30.3","taxi_cost":"18",
+              "transits":[{
+                "cost":"4.0","duration":"1620","nightflag":"0","walking_distance":"420","distance":"5120",
+                "segments":[
+                  {"walking":{"origin":"120.1,30.2","destination":"120.11,30.21","distance":"180","steps":[
+                    {"instruction":"向东步行 180 米","road":"","distance":"180","polyline":"120.1,30.2;120.105,30.205"}
+                  ]}},
+                  {"bus":{"buslines":[{
+                    "name":"地铁1号线(湘湖--下沙江滨)","type":"地铁线路","distance":"4200","duration":"1200",
+                    "departure_stop":{"name":"龙翔桥"},"arrival_stop":{"name":"火车东站"},
+                    "polyline":"120.11,30.21;120.12,30.22;120.13,30.23"
+                  }]}},
+                  {"walking":{"distance":"240","steps":[
+                    {"instruction":"向北步行 240 米","distance":"240","polyline":"120.13,30.23;120.14,30.24"}
+                  ]}}
+                ]
+              }]
+            }}
+        """
+
+        // 骑行：v4 把 paths 包在 data 里，用 errcode / errmsg 表示成败。
+        const val BICYCLING_BODY = """
+            {"errcode":0,"errmsg":"OK","data":{
+              "origin":"120.1,30.2","destination":"120.2,30.3",
+              "paths":[{
+                "distance":"3320","duration":"900",
+                "steps":[{"instruction":"骑行54米右转","road":"文三路","distance":"54","polyline":"120.1,30.2;120.11,30.21"}]
+              }]
+            }}
+        """
+    }
 }
+

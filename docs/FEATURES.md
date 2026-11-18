@@ -163,7 +163,9 @@ PaperChat 是一个本地优先的 Android AI 对话应用，核心体验是「�
 - 地点与网页结果**共用同一套 `[n]` 编号**，按 URL / 地点 URL 去重；超过连接工具上限时回「本轮工具调用次数已达上限」。
 - 地点以**卡片**呈现：静态地图缩略图（带标记点）+ 编号 + 名称 + 地址 + 距离 + 外链按钮；网页来源仍是文本行。缩略图加载失败（断网、Key 无效或地点缺少坐标）时显示纸色占位 +「地图不可用」，不阻塞消息流。
 - 路线以**路线卡**呈现：起点 → 终点、出行方式、距离与耗时；点击打开全屏折线图，含起终点标记与可滚动路段列表。
-- 支持驾车与步行两种路线；公交与骑行未接入。
+- `route_plan` 支持四种方式：驾车 `car`、步行 `walk`、公交 `bus`、骑行 `bike`。驾车走 `/v3/direction/driving`（`extensions=all`、`strategy=0`），步行走 `/v3/direction/walking`，骑行走 `/v4/direction/bicycling`，公交走 `/v3/direction/transit/integrated`。
+- 公交必须带 `city`（城市名或 citycode，来自工具参数；没给城市时回 `map_unavailable: 公交路线需要城市名`，不发起请求）。公交响应多方案只取 `route.transits[0]`：`duration` 是耗时，距离取 `transits[].distance`（缺失时累加各段步行与线路距离），步行段用 `walking.steps[].instruction`、公交段用「乘坐 <buslines[].name>」，折线按 segments 顺序拼接各步行 steps 与 buslines 的 `polyline`。
+- 路线卡的出行方式文案取工具枚举 id（`car` / `walk` / `bus` / `bike`），外链的 URI `mode` 单独映射（骑行是 `ride`）；`RouteSnapshot.mode` 存工具枚举 id，旧数据 `car` / `walk` 继续可读。
 - 点击地点卡或路线卡打开**全屏交互地图**（可拖动缩放），关闭即销毁地图实例。
 - x86_64 等未随包提供 `3dmap` 原生库的设备不提供交互地图：弹窗降级为纸色占位 +「此设备不支持交互地图」文案，标题、地址 / 路段、距离与外链按钮照常显示；列表缩略图为服务端静态图，不受 ABI 影响。
 - 全屏地图（地点 / 路线）底部信息条提供「保存为附件」（FR-MAP-14）：按当前视野取高德 `/v3/staticmap` 原图，经 `AttachmentProcessor.importMapSnapshot` 归一为 JPEG 后进入当前会话的草稿附件，随消息发送；点完按钮弹窗自动关闭。

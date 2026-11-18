@@ -75,6 +75,7 @@ import com.paperchat.network.map.MapOutcome
 import com.paperchat.network.map.MapPlace
 import com.paperchat.network.map.MapRouteMode
 import com.paperchat.network.map.RouteSnapshot
+import com.paperchat.network.map.TRANSIT_CITY_REQUIRED
 import com.paperchat.network.map.mapZoomForSpan
 import com.paperchat.network.search.SearchConfig
 import com.paperchat.network.search.SearchContext
@@ -2908,12 +2909,16 @@ class ChatViewModel(
                 async {
                     if (request == null) {
                         MapOutcome.Failed("路线参数不完整，需要起终点坐标")
+                    } else if (request.mode == MapRouteMode.TRANSIT && request.city.isNullOrBlank()) {
+                        // city 是公交接口的必填参数：缺城市直接回给模型，不发起请求。
+                        MapOutcome.Failed(TRANSIT_CITY_REQUIRED)
                     } else {
                         amapWebClient.route(
                             apiKey = mapKey,
                             origin = request.origin,
                             destination = request.destination,
                             mode = request.mode,
+                            city = request.city,
                         )
                     }
                 }
@@ -3009,7 +3014,9 @@ class ChatViewModel(
         val mode = MapRouteMode.fromId(
             root["mode"]?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() },
         )
-        return RouteRequest(origin, destination, mode)
+        // 只有公交用到 city，其它模式解析出来也会被忽略。
+        val city = root["city"]?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
+        return RouteRequest(origin, destination, mode, city)
     }
 
     private fun parseRoutePoint(element: JsonElement): MapPlace? {
@@ -3903,6 +3910,7 @@ class ChatViewModel(
         val origin: MapPlace,
         val destination: MapPlace,
         val mode: MapRouteMode,
+        val city: String? = null,
     )
 
     data class MapReference(

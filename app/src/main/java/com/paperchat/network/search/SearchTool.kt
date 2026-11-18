@@ -42,6 +42,8 @@ sealed interface SourceItem {
 
 private fun routeUrl(route: com.paperchat.network.map.RouteSnapshot): String {
     val encoder = { value: String -> java.net.URLEncoder.encode(value, "UTF-8") }
+    // 工具枚举 id 与高德 URI 的 mode 取值不完全一致（bike → ride），链接统一取 uriMode。
+    val uriMode = com.paperchat.network.map.MapRouteMode.fromId(route.mode).uriMode
     return "https://uri.amap.com/navigation" +
         "?from=%.6f,%.6f,%s&to=%.6f,%.6f,%s&mode=%s&policy=1".format(
             route.originLongitude,
@@ -50,7 +52,7 @@ private fun routeUrl(route: com.paperchat.network.map.RouteSnapshot): String {
             route.destinationLongitude,
             route.destinationLatitude,
             encoder(route.destinationName),
-            route.mode,
+            uriMode,
         )
 }
 
@@ -228,8 +230,10 @@ val WEB_SEARCH_TOOL = ToolDefinition(
 
 val ROUTE_PLAN_TOOL = ToolDefinition(
     name = "route_plan",
-    description = "规划起点到终点的驾车或步行路线，返回距离、耗时与主要路段。" +
+    description = "规划起点到终点的驾车、步行、公交或骑行路线，返回距离、耗时与主要路段。" +
         "先确认起终点名称与坐标（可来自 map_search 结果），再调用。" +
+        "公交路线（mode=bus）必须同时给出起点城市名 city，城市不明时先追问，不要猜；" +
+        "其它方式会忽略 city。" +
         "只提供查询到的路线信息，不要声称已开始导航。",
     parameters = buildJsonObject {
         put("type", "object")
@@ -262,11 +266,17 @@ val ROUTE_PLAN_TOOL = ToolDefinition(
             }
             putJsonObject("mode") {
                 put("type", "string")
-                put("description", "car（驾车，默认）或 walk（步行）")
+                put("description", "car（驾车，默认）、walk（步行）、bus（公交）或 bike（骑行）")
                 putJsonArray("enum") {
                     add("car")
                     add("walk")
+                    add("bus")
+                    add("bike")
                 }
+            }
+            putJsonObject("city") {
+                put("type", "string")
+                put("description", "公交路线的起点城市名或城市编码，例如「杭州」；mode=bus 时必填，其它方式可省略")
             }
         }
         putJsonArray("required") {

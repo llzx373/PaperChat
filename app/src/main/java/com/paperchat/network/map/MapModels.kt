@@ -49,7 +49,7 @@ data class MapRoute(
     val url: String
         get() = "https://uri.amap.com/navigation?from=${origin.coordinate},${encodeQuery(origin.name)}" +
             "&to=${destination.coordinate},${encodeQuery(destination.name)}" +
-            "&mode=${mode.id}&policy=1"
+            "&mode=${mode.uriMode}&policy=1"
 
     val points: List<Pair<Double, Double>>
         get() = steps.flatMap { it.points }
@@ -70,9 +70,16 @@ data class MapRoute(
         )
 }
 
-enum class MapRouteMode(val id: String, val label: String) {
-    DRIVING("car", "驾车"),
-    WALKING("walk", "步行");
+/**
+ * [id] 是工具枚举值，也是 `RouteSnapshot.mode` 的持久化内容（旧数据里的 `car` / `walk` 必须继续可读）。
+ * [uriMode] 是高德 URI API 的 `mode` 取值（文档：驾车 car、公交 bus、步行 walk、骑行 ride）。
+ * 骑行的工具枚举用 `bike`，与 URI 的 `ride` 不一致，因此两者解耦，不为了链接改动工具语义。
+ */
+enum class MapRouteMode(val id: String, val label: String, val uriMode: String) {
+    DRIVING("car", "驾车", "car"),
+    WALKING("walk", "步行", "walk"),
+    TRANSIT("bus", "公交", "bus"),
+    BICYCLING("bike", "骑行", "ride");
 
     companion object {
         fun fromId(id: String?): MapRouteMode = entries.firstOrNull { it.id == id } ?: DRIVING
