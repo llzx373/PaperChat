@@ -128,7 +128,8 @@ v1.0 明确不做：
 | 地图 | 路线规划 `route_plan`、路线卡（静态缩略图 + 失败纸色占位）、全屏折线 | `[x]` |
 | 地图 | 地理编码 `geocode`（地址 → 坐标 / 坐标 → 地址），与地点共用 `[n]` 编号 | `[x]` |
 | 地图 | 地图快照附件（全屏地图存为 `IMAGE` 附件，复用现有附件管道，无迁移） | `[x]` |
-| 地图 | 纸色样式（控制台样式文件）、会话地图页 | `[ ]` |
+| 地图 | 会话地图页（汇总当前会话全部地点，点标记跳回消息并高亮来源） | `[x]` |
+| 地图 | 纸色样式（控制台样式文件） | `[ ]` |
 | 渲染 | Markdown、表格、任务列表、代码高亮、图片、链接 | `[x]` |
 | 渲染 | LaTeX 公式（离线） | `[x]` |
 | 渲染 | Mermaid 图表（离线） | `[x]` |
@@ -576,11 +577,26 @@ URL: https://...
 - 测试：`ConversationMapImagesTest`（MockWebServer）覆盖空 Key 不发请求、缺坐标地点 / 网页来源 / 坏 `routeJson` / 缺必填字段跳过、entry 命名与清洗、标题截断 40 字、单张失败不占编号、最多 20 张且按 `idx` 顺序、路线的 markers / paths / 中点 / 跨度 zoom；`ConversationMarkdownTest` 覆盖有 / 无 `mapImageEntries` 的输出差异；`ConversationBundleTest` 用 `ByteArrayOutputStream` + `ZipInputStream` 断言 `maps/…jpg` 写进 zip。断言里不出现真实 Key。
 - 对应 FR-MAP-16、backlog C-8。
 
+#### FR-MAP-09 会话地图页 `[x]`
+
+backlog C-5。把当前会话里所有带坐标的地点标在一张交互地图上，点标记跳回对应消息并高亮来源。
+
+- 新增 `feature/chat/ConversationMapPage.kt`：纯逻辑 `placesForMap(citations)` 过滤掉网页 / 路线来源与缺经纬度的地点，同一坐标合并成一条（保留**入参中最后出现**的那条，即最近消息里的来源，其余计入 `sourceCount`）；`messageListIndex(messageIds, messageId, headerCount)` 把消息换算成 `LazyColumn` 下标（含空会话头部、省略提示等前置条目）。
+- 入口：对话页顶栏 `end` 区新增 `Icons.Rounded.Map` 的 `PaperIcon`，**仅当当前会话存在带坐标的地点来源时**出现（`mapPlaces.isNotEmpty()`），点击 `COVER_FROM_RIGHT` 进入；`BackHandler` 里 `PaperPage.Map` 与左上角返回都按 `EXIT_TO_RIGHT` 回到对话页。
+- 页面：顶栏「会话地图」+ 副标题「共 N 个地点」，空列表显示纸色空状态「本会话还没有带坐标的地点」；`MapCapability.isSupported == false` 时整页换成 `UnsupportedMapPlaceholder`，不创建任何原生 View。
+- 地图：`TextureMapView` 只在 `AndroidView(factory, onRelease)` 内 `onCreate` / `onDestroy`，离开页面即释放，消息列表不常驻；套用 `mapPaperRenderEffect` 纸色滤镜；水印与审图号靠「地图底部留出导航栏 / 顶栏不覆盖左下角」保证不被遮挡。
+- **D-2 转场重入**：进入页面先渲染纸色占位，`LaunchedEffect` + `MAP_MOUNT_DELAY_MILLIS = 350L` 之后才把地图挂进组合树。页面覆盖转场在精简模式下约 264ms（480ms × 0.55），350ms 已跨过转场：进入时只剩一层 content，退出时残留的那一层还没到 350ms 就被移出组合，因此不会创建第二个 `MapView`（需求文档 §12.3）。
+- 标记与相机：每个地点一个 marker（`title` 为 `citation.title`，`snippet` 为地址或「N 处来源」，`setObject(citation)`）；`setOnMarkerClickListener` 读回 `citation.messageId` / `citation.idx`，回调 `onOpenPlace` 并返回 `true`（不弹高德信息窗）；全部点用 `LatLngBounds` + `newLatLngBounds(bounds, 96)` 适配，单点 `zoom = 15`。
+- **全幅特例**：地图页要横向出血，放在 `PaperAdaptivePage` **之外**（`if (current == PaperPage.Map) ConversationMapPage(...) else PaperAdaptivePage { when { … } }`），其余页面保持原来的 760dp 内容列。需求文档建议把 `PaperAdaptivePage` 下移到 11 个分支内部，那会触碰全部页面、回归面过大，因此只对地图页开例外；`when` 里保留一个不可达的 `PaperPage.Map -> Unit` 分支维持穷尽性。
+- 跳回与高亮：`ChatScreen` 持 `focusCitation: Pair<messageId, citationIdx>`，地图回调先写入它再 `EXIT_TO_RIGHT` 回对话页；`ChatPage` 用 `messageListIndex` + `listState.animateScrollToItem` 把目标消息滚进视野，滚完才置 `focusTarget` 并消费上游状态；`MessageItem` 新增 `focusCitationIdx` / `onFocusConsumed`，命中时复用既有的 `sourcesExpanded = true` + `highlighted = idx`（不新造高亮样式），随后消费。目标消息被历史裁剪时直接消费，不留悬空的高亮请求。
+- 不改数据库、备份格式与 `map_search` 工具行为，不申请定位权限；`apiKey` 参数与地点 / 路线查看器同一签名，原生地图由 manifest 的 `com.amap.api.v2.apikey` 初始化，Web Key 当前不参与渲染。
+- 测试：`ConversationMapLogicTest`（9 个用例）覆盖过滤（网页 / 路线 / 缺经纬度）、同坐标保留最近消息与 `sourceCount`、不同坐标不合并、合并后位置沿用首次出现、`messageListIndex` 的 header 偏移与消息缺失。
+- 对应 FR-MAP-09、backlog C-5。
+
 #### FR-MAP 未交付 `[ ]`
 
 | 编号 | 需求 | 状态 |
 | --- | --- | --- |
-| FR-MAP-09 | 会话地图页（汇总当前会话全部地点） | `[ ]`，单地点查看已由 Dialog 覆盖 |
 | FR-MAP-10 | 纸色地图样式（控制台样式文件） | `[ ]`，当前用 `RenderEffect` 过渡 |
 
 C-10（把 `geocode` / `regeo` 暴露给模型）已交付，见上文「FR-MAP-01 / FR-MAP-02 地理编码工具 `geocode`」，未列入本表。
@@ -592,6 +608,8 @@ C-2（旅行 / 本地生活专家）已交付，见上文「FR-MAP-15 旅行 / �
 C-3（正文内联地点卡）已交付，见上文「FR-MAP-08 正文内联地点卡」，未列入本表。
 
 C-4（地图选点）已交付，见上文「FR-MAP-12 地图选点」，未列入本表。
+
+C-5（FR-MAP-09 会话地图页）已交付，见上文「FR-MAP-09 会话地图页」，未列入本表。
 
 C-7（地图内 POI 搜索框）已交付，见上文「FR-MAP-13 地图内 POI 搜索框」，未列入本表。
 
@@ -946,7 +964,9 @@ InkPageTransition(
 - 理由：
   - `MapView` 必须随查看结束销毁；`InkPageTransition` 的 content lambda 在转场期间会为旧页与新页各渲染一次，页面内的 `AndroidView` 会被重建并重新拉瓦片（见 §9 风险表）。
   - 地图是「查看一份来源」的临时层，不是新页面；用 Dialog 不会打断消息滚动位置与阅读上下文。
-- 会话地图页（FR-MAP-09）仍未交付；若实现，需先把 `PaperAdaptivePage` 下移到页面分支内，并按需求文档的 D-2 方案在转场结束后创建 `MapView`。
+- 会话地图页（FR-MAP-09）是唯一进 `InkPageTransition` 的地图页：`PaperPage.Map` + `COVER_FROM_RIGHT` / `EXIT_TO_RIGHT`，返回键回到对话页。两处特例：
+  - **全幅特例**：地图页要横向出血，因此不套 `PaperAdaptivePage`，而是放在它的外面（`if (current == PaperPage.Map) ConversationMapPage(...) else PaperAdaptivePage { when (…) { … } }`）；其余页面仍共用 760dp 内容列，没有为此把 `PaperAdaptivePage` 下移到 11 个分支内部（那样会触碰全部页面、回归面过大）。`when` 内保留一个不可达的 `PaperPage.Map -> Unit` 分支维持穷尽性。
+  - **D-2 延迟挂载**：进入后先铺纸色占位，`MAP_MOUNT_DELAY_MILLIS = 350L` 之后再创建 `TextureMapView`。页面覆盖转场在精简模式下约 264ms（480ms × 0.55），350ms 已跨过转场：进入时只剩一层 content，退出时残留那一层还没到 350ms 就被移出组合，避免 `AndroidView` 往返销毁重建。
 
 #### 典型场景
 
@@ -959,6 +979,7 @@ InkPageTransition(
 | 发送按钮 | 260ms | springMedium | scale 0.9→1 |
 | 搜索中 | 1600ms 循环 | easeInOut | 三个墨点依次扩散 |
 | 页面转场 | 精简模式约 264ms | InkEase | 覆盖进入 / 退出显露，接缝轻阴影 |
+| 会话地图挂载 | 转场后再等 350ms | — | 先纸色占位「正在铺开地图…」，之后创建 `TextureMapView`（D-2） |
 | 来源定位高亮 | 约 1.4s | 240ms 颜色过渡 | 背景 wash 高亮后渐隐 |
 
 ### 4.5 页面与交互
@@ -1597,18 +1618,18 @@ class AmapWebClient(
 - 基线测试：Macrobenchmark 覆盖启动、设置页滚动与长回答流式 Markdown。
 - 地图缩略图用高德静态图（地点卡 `zoom=15`、单标记；路线卡起终点双标记 + 抽稀折线），统一按 168×124 拉图、显示为 84×62，列表里不创建任何原生地图 View。
 - 图片统一写入 `cacheDir/image_cache`，Coil 磁盘缓存上限 64MB（内存缓存保留 Coil 默认）；缓存键剔除 `key`，Key 轮换后同一张图不重复占盘。
-- 交互地图只在全屏 Dialog 内创建，`AndroidView.onRelease` 调 `onDestroy`，关闭即释放纹理与原生库；`MapView` 不常驻消息列表，也不参与页面转场。
+- 交互地图只在全屏 Dialog 与会话地图页内创建，`AndroidView.onRelease` 调 `onDestroy`，关闭即释放纹理与原生库；`MapView` 不常驻消息列表。会话地图页虽然参与页面转场，但按 D-2 在转场结束（+350ms）后才挂载，避开 `InkPageTransition` 双层渲染造成的重复创建。
 - 「清理缓存」整目录删除 `image_cache`，Coil 随后自动重建（`ImageDiskCacheRebuildTest` 覆盖）。
 
 ### 5.11 测试现状
 
-当前共有 50 个单元测试文件（338 个用例）与 28 个仪器测试文件，覆盖：
+当前共有 51 个单元测试文件（347 个用例）与 28 个仪器测试文件，覆盖：
 
 #### 单元测试（JVM）
 
 - 协议与网络：`ChatCompletionsClientTest`、`DeepSeekResponsesClientTest`、`AnthropicClientTest`、`TokenUsageParsingTest`、`ConnectionTesterTest`、`NetworkSecurityTest`。
 - 搜索：`DeepSeekSearchClientTest`、`BochaSearchClientTest`、`SearchServiceTest`、`SearchProviderPolicyTest`、`CitationParserTest`。
-- 地图与图片：`AmapWebClientTest`、`AmapUrlsTest`、`MapZoomTest`、`MapPolylineTest`、`MapCapabilityTest`、`ConversationMapImagesTest`（导出时地点 / 路线静态图的筛选、命名与降级）、`ImageCacheKeysTest`、`ImageDiskCacheRebuildTest`、`SearchContextTest`（网页 / 地点 / 路线共用编号）、`ExpertRuleTest`（`MAP` 规则与旧数据继承）。
+- 地图与图片：`AmapWebClientTest`、`AmapUrlsTest`、`MapZoomTest`、`MapPolylineTest`、`MapCapabilityTest`、`MapSearchLogicTest`（查看器搜索框的结果副标题与圆心兜底）、`ConversationMapLogicTest`（会话地图的地点过滤、同坐标合并与消息下标换算）、`ConversationMapImagesTest`（导出时地点 / 路线静态图的筛选、命名与降级）、`ImageCacheKeysTest`、`ImageDiskCacheRebuildTest`、`SearchContextTest`（网页 / 地点 / 路线共用编号）、`ExpertRuleTest`（`MAP` 规则与旧数据继承）。
 - 上下文与附件：`ContextBudgetTest`、`ContextComposerTest`、`ContextOverflowTest`、`AttachmentBudgetTest`。
 - 对话数据：`ConversationMarkdownTest`（含 `map` 围栏导出为「名称 · 地址」、有 / 无 `mapImageEntries` 的来源行差异）、`ConversationBundleTest`（含 `maps/…jpg` 写入 zip 与题注引用）、`GenerationOverridesTest`、`ModelDefaults2026Test`、`ModelFallbackTest`、`ClarifyProtocolTest`、`SystemPromptBuilderTest`。
 - 备份：`BackupCodecTest`、`UsageBackupCodecTest`。
@@ -1633,7 +1654,7 @@ class AmapWebClient(
 | UI | Compose UI Test | TalkBack 完整朗读顺序（`0.4.0-21` 不验证）；Android 17 + HyperOS 上 Compose 测试类仍可能卡住 |
 | 性能 | Macrobenchmark + Baseline Profile | 定期复跑；Android 17 真机基线已建立（冷启动 / 滚动 / 流式），Baseline Profile 含启动规则 |
 | 真机 | 手动验收 | Android 15 / 16 真机、弱网与证书场景；Android 17 主要路径已验收 |
-| 地图 | Compose / 仪器测试 | 需求文档 §16.4 的 D-1…D-5：`DatabaseMigrationTest` 的 1→17、16→17 已写但在真机未跑；`PlaceCard` / `RouteCard` 无 Compose 测试（长地名、空地址、无坐标、夜纸）；网页 + 地点 + 路线混排只有 `SearchContextTest` 的编号覆盖，缺 UI 验证；`MapView` 生命周期与 `InkPageTransition` 重入未测；ABI 降级路径未测 |
+| 地图 | Compose / 仪器测试 | 需求文档 §16.4 的 D-1…D-5：`DatabaseMigrationTest` 的 1→17、16→17 已写但在真机未跑；`PlaceCard` / `RouteCard` 无 Compose 测试（长地名、空地址、无坐标、夜纸）；网页 + 地点 + 路线混排只有 `SearchContextTest` 的编号覆盖，缺 UI 验证；`MapView` 生命周期与 `InkPageTransition` 重入未测（会话地图页只有 `ConversationMapLogicTest` 的纯逻辑覆盖，D-2 延迟挂载与 marker 点击跳回没有自动化测试）；ABI 降级路径未测 |
 
 #### 地图验证记录
 
@@ -1852,6 +1873,7 @@ docs/
 - 设置「地理参照」支持地图选点（FR-MAP-12）：长按取点 + 逆地理反查城市 / 地址，城市为空时依次退到区县与已有城市名；可「清除坐标」只留城市；复用 `3dmap` 全屏交互地图与 ABI 降级，无数据库 / 备份变更。
 - 正文内联地点卡（FR-MAP-08）：`map` 围栏解析为 `MdBlock.MapPlaces`，正文里渲染为地点卡（最多 5 个，缩略图、纸色滤镜与图钉外链与来源卡同口径）；非法 JSON、字段不合规或未闭合围栏退回代码块；Markdown 导出转成「名称 · 地址」。
 - 会话包导出地图图片（FR-MAP-16）：地点 / 路线来源在 zip 的 `maps/` 下各出一张 480×360 静态图（最多 20 张），Markdown 按 zip 内相对路径引用；Key 未配置或单张失败只跳过图片，导出照常完成，单文件 Markdown 导出不含图。
+- 会话地图页（FR-MAP-09）：对话页顶栏按需出现地图入口，`PaperPage.Map` 承载全部带坐标的地点，标记点击回到对应消息、自动滚到位置并展开来源高亮；同坐标来源合并为「N 处来源」；全幅特例（不套 `PaperAdaptivePage`）+ D-2 350ms 延迟挂载避开转场重入。
 - 图片 / PDF / DOCX / TXT / MD 输入、压缩、附件持久化与孤儿清理。
 - 会话列表、搜索与最近搜索、置顶、归档、重命名、删除、清空、Markdown 导出与会话包导出。
 - 本地使用统计与年度热力图、`.paperchat` v2 备份与恢复。
@@ -1865,7 +1887,8 @@ docs/
 - Release 变体只含 `arm64-v8a` 并压缩原生库，`0.4.0-22` APK 约 40.4MB（其中 `3dmap` 原生库约 11.5MB；引入前 28.87MB）；Debug 仍含 `arm64-v8a` 与 `x86_64`。
 - 高德 `3dmap` 只提供 `arm64-v8a` / `armeabi-v7a` 原生库，x86_64 设备不提供交互地图：地点卡 / 路线卡的全屏地图按 ABI 降级为纸色占位与「此设备不支持交互地图」文本提示，列表缩略图（Web 静态图）不受影响。
 - 纸色地图（FR-MAP-10）受高德控制台样式文件阻塞，当前用 `RenderEffect` 降饱和 + 暖色偏移过渡。
-- 会话地图页（FR-MAP-09）未实现；地图选点（FR-MAP-12）只提供单点参照，选点弹窗里没有搜索框（搜索框只在地点 / 路线查看器里，见 FR-MAP-13），也不支持多地点收藏；查看器的附近搜索固定半径 3 km、最多 5 条，不翻页、不按类目筛选；地图快照附件（FR-MAP-14）只覆盖地点 / 路线查看器的当前视野，不含「周边 POI 摘要」。
+- 会话地图页（FR-MAP-09）在 x86_64 等缺少 `3dmap` 原生库的设备上降级为纸色占位与「此设备不支持交互地图」，不创建原生 View；标记与跳回高亮随之不可用，来源卡片、静态缩略图与导出不受影响。
+- 会话地图页（FR-MAP-09）只汇总**当前会话**带坐标的地点来源：正文 `map` 围栏里的地点、路线起终点与未引用的检索结果都不上图；同一坐标按经纬度精确值合并（不做距离聚类），标记不做名称聚合；页面不提供筛选、搜索框与「保存为附件」；进入后固定等 350ms 才挂载地图，低端机首帧会看到「正在铺开地图…」。地图选点（FR-MAP-12）只提供单点参照，选点弹窗里没有搜索框（搜索框只在地点 / 路线查看器里，见 FR-MAP-13），也不支持多地点收藏；查看器的附近搜索固定半径 3 km、最多 5 条，不翻页、不按类目筛选；地图快照附件（FR-MAP-14）只覆盖地点 / 路线查看器的当前视野，不含「周边 POI 摘要」。
 - 公交只取 `route.transits[0]` 一套方案，不展示换乘备选、票价（`cost`）与首末班车；骑行接口是 v4（`errcode` / `errmsg`），与 v3 的 `status` / `info` 分属两套约定，均由 `amapResponseError` 兼容，但无真机连续请求记录。
 - `web_search` / `map_search` / `route_plan` / `geocode` 共享 `MAX_TOOL_ROUNDS = 3`，每类每轮最多 2 条；混排时是否互相饿死未做压力测试。
 - Release 与 Debug 的高德 Key 同源（Gradle 属性或 `.env`）；Web Key 随 APK 分发，反编译可提取，需通过高德控制台的配额与告警自行管控，必要时轮换。
@@ -1951,7 +1974,7 @@ docs/
 | 纸色地图依赖高德控制台样式 | 视觉与纸张不一致，进度不可控 | 当前用 `RenderEffect` 降饱和过渡；样式文件到位后替换 |
 | 高德 Key 出现在请求 URL | 日志或错误信息泄露 Key | `AmapUrls.redact` 统一脱敏、错误只回可读文案、单测断言不含 `key=` |
 | 高德配额 / Key 失效 | 地点卡空白、回答没有地点 | 中文错误映射、静态图纸色占位、`map_unavailable` 降级为纯文本 |
-| `InkPageTransition` content lambda 重入 | 页内 `MapView` 被重建，闪烁与流量浪费 | 地图走全屏 Dialog 不参与转场；会话地图页若实现按需求文档的 D-2 在转场结束后创建 `MapView` |
+| `InkPageTransition` content lambda 重入 | 页内 `MapView` 被重建，闪烁与流量浪费 | 地点 / 路线地图走全屏 Dialog，不参与转场；会话地图页按 D-2 先铺纸色占位、350ms 后才挂载 `TextureMapView`（跨过约 264ms 的转场），离开即 `onDestroy` |
 | 工具轮次共享上限 | 网页与地点混排时互相挤占 | 每类每轮 2 条、共享 3 轮上限；尚未做压力测试（见 §7.2） |
 
 ---
@@ -1995,13 +2018,14 @@ docs/
 | D-31 | `0.4.0-21` 作为收口 RC：Debug 签名、Release 仅 `arm64-v8a` + 原生库压缩、本机出包并手动发布到 Gitea |
 | D-32 | `0.4.0-21` 不验证 TalkBack 完整朗读顺序，仅保留语义覆盖与 Compose 断言；该限制不阻塞 RC |
 | D-33 | 高德地图跳过 Web-only 试点，直接接入 `3dmap` 渲染层 + Web 数据层（`AmapWebClient`），两条线都保留 |
-| D-34 | 地点 / 路线地图使用全屏 Dialog（沿 `AttachmentViewerDialog` 范式），不新增 `PaperPage`、不进返回栈；会话地图页延后 |
+| D-34 | 地点 / 路线地图使用全屏 Dialog（沿 `AttachmentViewerDialog` 范式），不进返回栈；只有会话地图页（FR-MAP-09）作为 `PaperPage` 页面参与转场 |
 | D-35 | 地图不设独立总开关，由专家 `SEARCH` / `MAP` 规则 + 会话搜索开关门控，避免第三层开关 |
 | D-36 | 不申请定位权限；位置语义来自用户手动填写的「地理参照」 |
 | D-37 | `3dmap` 进 Release 使用 `implementation`（`debugImplementation` 会导致 Release 编译失败）；ProGuard 保留 `com.amap.api.**` / `com.autonavi.**` |
 | D-38 | Release 体积门限由 30MB 调整为 45MB（`0.4.0-22` 实测 40.4MB，其中 `3dmap` 约 11.5MB） |
 | D-39 | 纸色地图（FR-MAP-10）等待控制台样式文件，当前用 `RenderEffect` + `ColorMatrix` 降饱和过渡 |
 | D-40 | x86_64 保留在 Debug ABI 中，运行期按 ABI 降级，不为地图单独拆包或移除 ABI |
+| D-41 | 会话地图页保留为 `PaperPage.Map` 并进返回栈；全幅只对地图页开例外（不套 `PaperAdaptivePage`），`MapView` 按 D-2 延迟 350ms 挂载，不把 `PaperAdaptivePage` 下移到全部页面分支 |
 
 ### 10.2 仍需确认
 

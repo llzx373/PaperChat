@@ -40,6 +40,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.AlertDialog
@@ -114,6 +115,7 @@ private sealed interface PaperPage {
     data object UsageStats : PaperPage
     data object SearchProviders : PaperPage
     data object Providers : PaperPage
+    data object Map : PaperPage
     data class ProviderDetail(val providerId: String) : PaperPage
     data object AddProvider : PaperPage
     data class Experts(val fromChat: Boolean = false) : PaperPage
@@ -137,6 +139,12 @@ fun ChatScreen(
     var pageTransition by remember { mutableStateOf(PageTransitionMotion.FADE) }
     var revealed by remember { mutableStateOf(false) }
     var emptyChatEmerged by remember { mutableStateOf(false) }
+    // 会话地图点标记后要跳回的消息与来源编号（messageId to citation.idx）；消费后置空。
+    var focusCitation by remember { mutableStateOf<Pair<String, Int>?>(null) }
+    // 地图页的输入：按消息先后拼装来源，由 placesForMap 过滤掉非地点 / 无坐标并合并同一坐标。
+    val mapPlaces = remember(state.messages, state.citations) {
+        placesForMap(state.messages.flatMap { message -> state.citations[message.id].orEmpty() })
+    }
 
     fun navigateTo(target: PaperPage, transition: PageTransitionMotion) {
         pageTransition = transition
@@ -203,6 +211,7 @@ fun ChatScreen(
 
             PaperPage.Settings -> navigateTo(PaperPage.Chat, PageTransitionMotion.EXIT_TO_RIGHT)
             PaperPage.Conversations -> navigateTo(PaperPage.Chat, PageTransitionMotion.EXIT_TO_LEFT)
+            PaperPage.Map -> navigateTo(PaperPage.Chat, PageTransitionMotion.EXIT_TO_RIGHT)
             PaperPage.Onboarding, null -> Unit
             else -> navigateTo(PaperPage.Chat, PageTransitionMotion.EXIT_TO_RIGHT)
         }
@@ -241,6 +250,21 @@ fun ChatScreen(
                     transition = pageTransition,
                     modifier = Modifier.fillMaxSize(),
                 ) { current ->
+                // FR-MAP-09：会话地图页要横向出血铺满整张纸，是全幅特例 —— 放在 PaperAdaptivePage
+                // 之外（其余 11 个页面仍共用 760dp 内容列，不为此改动每个分支）。
+                if (current == PaperPage.Map) {
+                    ConversationMapPage(
+                        places = mapPlaces,
+                        apiKey = com.paperchat.BuildConfig.AMAP_WEB_KEY,
+                        onBack = {
+                            navigateTo(PaperPage.Chat, PageTransitionMotion.EXIT_TO_RIGHT)
+                        },
+                        onOpenPlace = { messageId, citationIdx ->
+                            focusCitation = messageId to citationIdx
+                            navigateTo(PaperPage.Chat, PageTransitionMotion.EXIT_TO_RIGHT)
+                        },
+                    )
+                } else {
                 PaperAdaptivePage {
                 when (current) {
                     PaperPage.Onboarding -> OnboardingPage(
@@ -263,6 +287,12 @@ fun ChatScreen(
                         animateEmptyEntrance = !emptyChatEmerged,
                         onEmptyChatEmerged = { emptyChatEmerged = true },
                         onMessageEmerged = { emergedMessageIds[it] = Unit },
+                        mapPlaceCount = mapPlaces.size,
+                        onOpenMap = {
+                            navigateTo(PaperPage.Map, PageTransitionMotion.COVER_FROM_RIGHT)
+                        },
+                        focusCitation = focusCitation,
+                        onFocusConsumed = { focusCitation = null },
                         onOpenConversations = {
                             navigateTo(PaperPage.Conversations, PageTransitionMotion.COVER_FROM_LEFT)
                         },
@@ -594,6 +624,9 @@ fun ChatScreen(
                             }
                         },
                     )
+                    // 不可达：地图页在上面按全幅特例单独渲染，这里只用于让 when 保持穷尽。
+                    PaperPage.Map -> Unit
+                }
                 }
                 }
                 }
@@ -611,6 +644,10 @@ private fun ChatPage(
     animateEmptyEntrance: Boolean,
     onEmptyChatEmerged: () -> Unit,
     onMessageEmerged: (String) -> Unit,
+    mapPlaceCount: Int,
+    onOpenMap: () -> Unit,
+    focusCitation: Pair<String, Int>?,
+    onFocusConsumed: () -> Unit,
     onOpenConversations: () -> Unit,
     onNewChat: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -628,6 +665,25 @@ private fun ChatPage(
     val showEmptyHeader = messages.isEmpty() && !clarifyBusy
     val headerCount = (if (showEmptyHeader) 1 else 0) +
         (if (hasOmitted) 1 else 0) + (if (hasHistoryOmitted) 1 else 0)
+    // FR-MAP-09：从会话地图点标记回来时，先把目标消息滚到眼前，再交给 MessageItem 展开来源并高亮。
+    var focusTarget by remember { mutableStateOf<Pair<String, Int>?>(null) }
+    LaunchedEffect(focusCitation, messages) {
+        val target = focusCitation ?: return@LaunchedEffect
+        val index = messageListIndex(
+            messageIds = messages.map { it.id },
+            messageId = target.first,
+            headerCount = headerCount,
+        )
+        if (index == null) {
+            // 目标消息被历史裁剪或不属于当前会话：直接消费，免得下次进来又触发一次跳转。
+            onFocusConsumed()
+            return@LaunchedEffect
+        }
+        listState.animateScrollToItem(index)
+        // 滚动到位后才展开来源：展开会改变条目高度，先展开会把滚动目标顶跑。
+        focusTarget = target
+        onFocusConsumed()
+    }
     val pendingClarification = state.pendingClarification
         ?.takeIf { state.clarifyPhase == ClarifyPhase.AWAITING }
     BackHandler(enabled = clarifyBusy) {
@@ -908,6 +964,8 @@ private fun ChatPage(
                         onSwitchBranch = viewModel::switchBranch,
                         actionsEnabled = !clarifyBusy,
                         usage = state.messageUsage[message.id],
+                        focusCitationIdx = focusTarget?.takeIf { it.first == message.id }?.second,
+                        onFocusConsumed = { focusTarget = null },
                         modifier = if (shouldEmerge) Modifier.paperEmerge() else Modifier,
                     )
                     if (message.role == MessageRole.USER) {
@@ -1160,6 +1218,17 @@ private fun ChatPage(
                         style = MaterialTheme.typography.labelSmall,
                         color = colors.inkTertiary,
                         modifier = Modifier.padding(end = 4.dp),
+                    )
+                }
+                // FR-MAP-09：只有当前会话确实存在带坐标的地点来源时才给入口。
+                if (mapPlaceCount > 0) {
+                    PaperIcon(
+                        icon = Icons.Rounded.Map,
+                        contentDescription = "会话地图",
+                        onClick = onOpenMap,
+                        glass = true,
+                        opacity = state.settings.chatButtonOpacity,
+                        enabled = !clarifyBusy,
                     )
                 }
                 PaperIcon(

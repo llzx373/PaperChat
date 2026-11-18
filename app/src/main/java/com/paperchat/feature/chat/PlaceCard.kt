@@ -1,6 +1,8 @@
 package com.paperchat.feature.chat
 
 import android.util.Log
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -71,16 +73,23 @@ fun PlaceCard(
     apiKey: String,
     onOpen: () -> Unit,
     modifier: Modifier = Modifier,
+    highlighted: Boolean = false,
 ) {
     val colors = PaperTheme.colors
     val uriHandler = LocalUriHandler.current
     val shape = RoundedCornerShape(12.dp)
+    // 与来源行同一套高亮：wash 从 SUBTLE 提到 HIGHLIGHT，240ms 颜色过渡，不新造样式。
+    val background by animateColorAsState(
+        targetValue = if (highlighted) colors.washHighlight else colors.washSubtle,
+        animationSpec = tween(240),
+        label = "placeHighlight",
+    )
 
     Row(
         modifier = modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(colors.washSubtle)
+            .background(background)
             .clickable(role = Role.Button, onClick = onOpen)
             .padding(9.dp),
         verticalAlignment = Alignment.CenterVertically,

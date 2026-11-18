@@ -104,6 +104,8 @@ fun MessageItem(
     animateEntrance: Boolean = true,
     actionsEnabled: Boolean = true,
     usage: MessageUsage? = null,
+    focusCitationIdx: Int? = null,
+    onFocusConsumed: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val content = streamingContent ?: message.content
@@ -132,6 +134,8 @@ fun MessageItem(
                 animateEntrance = animateEntrance,
                 actionsEnabled = actionsEnabled,
                 usage = usage,
+                focusCitationIdx = focusCitationIdx,
+                onFocusConsumed = onFocusConsumed,
                 modifier = Modifier,
             )
         } else {
@@ -286,6 +290,8 @@ private fun AssistantMessage(
     animateEntrance: Boolean,
     actionsEnabled: Boolean,
     usage: MessageUsage? = null,
+    focusCitationIdx: Int? = null,
+    onFocusConsumed: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val colors = PaperTheme.colors
@@ -295,6 +301,17 @@ private fun AssistantMessage(
     val sourceRequester = remember { BringIntoViewRequester() }
     val statusHeight = with(LocalDensity.current) {
         MaterialTheme.typography.bodySmall.lineHeight.toDp()
+    }
+
+    // FR-MAP-09：从会话地图跳回来时，直接复用来源区的既有机制 —— 展开来源 + 标记高亮，
+    // 不新造视觉样式。ChatPage 已经把这条消息滚进视野，这里只管展开并消费掉请求。
+    LaunchedEffect(focusCitationIdx) {
+        val index = focusCitationIdx ?: return@LaunchedEffect
+        if (citations.any { it.idx == index }) {
+            sourcesExpanded = true
+            highlighted = index
+        }
+        onFocusConsumed()
     }
 
     LaunchedEffect(highlighted) {
@@ -595,6 +612,8 @@ private fun SourcesSection(
                     citation = citation,
                     apiKey = com.paperchat.BuildConfig.AMAP_WEB_KEY,
                     onOpen = { onOpenPlace(citation) },
+                    // 高亮沿用来源行那一套（wash 加深 240ms），从会话地图跳回来时能看出是哪一条。
+                    highlighted = highlighted == citation.idx,
                     modifier = Modifier.padding(vertical = 3.dp),
                 )
 
