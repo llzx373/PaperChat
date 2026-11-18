@@ -11,8 +11,10 @@
 - 安装 Debug 包：`PaperChat-0.4.0-22-debug.apk`。
 
 ```powershell
-adb install -r app\build\outputs\apk\debug\PaperChat-0.4.0-22-debug.apk
+.\scripts\install-apk.ps1 app\build\outputs\apk\debug\PaperChat-0.4.0-22-debug.apk
 ```
+
+小米 / HyperOS 会弹出安全中心的「USB安装提示」，脚本会自动点击「继续安装」，无需手动确认。
 
 ### 1.2 首次启动
 

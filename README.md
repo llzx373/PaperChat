@@ -34,9 +34,11 @@
 $env:JAVA_HOME='F:\SDK\jdk-21'
 .\gradlew.bat :app:assembleDebug
 
-# 3. 安装
-adb install -r app\build\outputs\apk\debug\PaperChat-0.4.0-22-debug.apk
+# 3. 安装（小米 / HyperOS 自动确认 USB 安装弹窗）
+.\scripts\install-apk.ps1 app\build\outputs\apk\debug\PaperChat-0.4.0-22-debug.apk
 ```
+
+`scripts/install-apk.ps1` 会在安装期间自动点击小米安全中心的「继续安装」，非小米设备或无需确认时行为与 `adb install -r` 一致。
 
 首次启动会展示三条说明：AI 可能出错、数据仅存本机、搜索会联网。随后在「设置 → 服务商与模型」中配置供应商与模型；Debug 构建检测到 `.env` 中的 DeepSeek Key 时会自动预置可用服务。
 

@@ -1,5 +1,10 @@
 # PaperChat 开发约定
 
+## ADB 安装
+
+- 本机为小米 / HyperOS，`adb install` 会弹出安全中心的「USB安装提示」并倒计时，超时按用户取消处理。
+- 一律使用 `scripts/install-apk.ps1` 安装 APK；脚本会自动点击「继续安装」，不要直接调用 `adb install`。
+
 ## 页面转场
 
 - 所有页面级切换必须使用 `com.paperchat.ui.motion.InkPageTransition`，不要直接使用 `Crossfade`、`AnimatedVisibility`、`AnimatedContent`、`slideIn*` 或任何横滑/缩放转场。

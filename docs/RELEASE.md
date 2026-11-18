@@ -17,8 +17,10 @@ $env:JAVA_HOME='F:\SDK\jdk-21'
 
 ```powershell
 .\gradlew.bat :app:assembleDebug
-adb install -r app\build\outputs\apk\debug\PaperChat-0.4.0-22-debug.apk
+.\scripts\install-apk.ps1 app\build\outputs\apk\debug\PaperChat-0.4.0-22-debug.apk
 ```
+
+小米 / HyperOS 通过 USB 安装时会弹出安全中心的「USB安装提示」，必须在倒计时内点击「继续安装」，否则会按用户取消处理。`scripts/install-apk.ps1` 会在安装期间轮询设备 UI 层级并自动点击该按钮；非小米设备或无需确认时行为与 `adb install -r` 一致。若本机执行策略禁止运行脚本，可改用 `powershell -ExecutionPolicy Bypass -File .\scripts\install-apk.ps1 <apk>`。
 
 Debug 构建会从仓库根目录 `.env` 注入开发用 Key：
 
