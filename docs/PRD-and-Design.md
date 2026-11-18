@@ -128,7 +128,7 @@ v1.0 明确不做：
 | 地图 | 路线规划 `route_plan`、路线卡（静态缩略图 + 失败纸色占位）、全屏折线 | `[x]` |
 | 地图 | 地理编码 `geocode`（地址 → 坐标 / 坐标 → 地址），与地点共用 `[n]` 编号 | `[x]` |
 | 地图 | 地图快照附件（全屏地图存为 `IMAGE` 附件，复用现有附件管道，无迁移） | `[x]` |
-| 地图 | 纸色样式、会话地图页、地图选点、公交 / 骑行 | `[ ]` |
+| 地图 | 纸色样式（控制台样式文件）、会话地图页 | `[ ]` |
 | 渲染 | Markdown、表格、任务列表、代码高亮、图片、链接 | `[x]` |
 | 渲染 | LaTeX 公式（离线） | `[x]` |
 | 渲染 | Mermaid 图表（离线） | `[x]` |
@@ -473,7 +473,7 @@ URL: https://...
 
 #### FR-MAP-04 地理参照 `[x]`
 
-- 「设置 → 搜索服务 → 地理参照」填写城市名（经纬度字段已存储并注入提示，但暂无 UI）。
+- 「设置 → 搜索服务 → 地理参照」填写城市名，也可用「在地图上选点」长按取经纬度（FR-MAP-12）；已设坐标时可「清除坐标」，只保留城市名。
 - 保存在 `SettingsStore`，随 `.paperchat` 备份导出 / 恢复；未填写时由模型追问，不猜测。
 - 城市与坐标写入系统提示（`mapReferencePrompt`），让「附近 / 这边」有确定含义。
 - 不申请定位权限，也不读取真实位置。
@@ -520,6 +520,19 @@ URL: https://...
 - 测试：`ExpertRuleTest` 覆盖种子顺序、名称、六项规则与 `CLARIFY` 初始值。
 - 对应 FR-MAP-15、backlog C-2。
 
+#### FR-MAP-12 地图选点 `[x]`
+
+- backlog C-4：「搜索服务 → 地理参照」新增操作行「在地图上选点」，副标题在已设坐标时显示 `纬度, 经度`（6 位小数，如 `30.250959, 120.144675`），未设置时显示「长按地图选择位置」；点击打开全屏 `Dialog`（`MapPickerDialog.kt`，`usePlatformDefaultWidth = false`）。
+- 初始视野：`initialLatitude` / `initialLongitude` 都有值时直接定位该点（zoom 15），并把它当作初始选中点（打开即带 marker，可原样确认）；否则用 `AmapWebClient.geocode(apiKey, initialCity)` 取城市中心（zoom 12）；城市名为空、Key 未配置或地理编码失败时退到 `34.0, 108.0`（zoom 4）。
+- 长按取点：`AMap.setOnMapLongClickListener` 只更新选中点，`AndroidView` 的 `update` 负责同步 `Marker`（无则 `addMarker`、有则 `setPosition`），`onRelease` 里 `onDestroy` 并置空句柄；地图实例仍在 `AndroidView(factory, onRelease)` 内创建 / 销毁，沿用 `mapPaperRenderEffect(PaperTheme.colors.isDark)` 纸色滤镜。
+- 反查：选中点变化触发 `LaunchedEffect`，协程调用 `AmapWebClient.reverseGeocode(apiKey, latitude, longitude)`；切换选点或关闭弹窗时协程自动取消，旧结果不会覆盖新结果。底部信息条依次显示坐标、「正在解析地址…」/ 地址 /「地址解析失败，仍可保存坐标」（第二行附失败原因）与「将保存城市：X」，全程不弹 Toast。
+- 城市取值：`resolvePickerCity(result, fallback)`（`MapPickerLogic.kt` 顶层 internal 纯函数）按 `city` → `district` → `initialCity` 取第一个非空值并 trim；反查失败时城市沿用设置里已有的城市，坐标仍可保存。
+- 「设为地理参照」只在选中点非空时可用，回调 `onConfirm(city, latitude, longitude)`；「取消」、右上角关闭与系统返回键都走 `onDismiss`，不修改设置。`MapCapability.isSupported == false` 时不创建 `TextureMapView`，显示 `UnsupportedMapPlaceholder`，底部只留「此设备不支持交互地图，无法长按选点」与「关闭」。
+- 接入方式：`SettingsPage` 用 `var showMapPicker by remember { mutableStateOf(false) }` 控制；确认后只写 `draft = draft.copy(mapCity = city, mapLatitude = lat, mapLongitude = lng)`，仍由 350ms 防抖 `onSave` → `ChatViewModel.saveSettings` → `SettingsStore.saveMapReference` 落库。有坐标时操作行下方出现「清除坐标」，只把两个字段置 null、保留城市名。
+- 无数据库迁移、无备份结构变更（`mapLatitude` / `mapLongitude` 已在备份模型中）；不改 `ExpertRule`。
+- 测试：`MapPickerLogicTest` 覆盖 `city` 优先、`city` 为空退 `district`、`district` 为空 / 反查为空退初始城市、兜底 trim 与空串、坐标格式化与设置页副标题；`TextureMapView` 长按、真实反查与 ABI 降级只有编译保证，真机未验证。
+- 对应 FR-MAP-12、backlog C-4。
+
 #### FR-MAP 未交付 `[ ]`
 
 | 编号 | 需求 | 状态 |
@@ -527,7 +540,6 @@ URL: https://...
 | FR-MAP-08 | 正文 `map` 围栏块渲染为地点卡 | `[ ]` |
 | FR-MAP-09 | 会话地图页（汇总当前会话全部地点） | `[ ]`，单地点查看已由 Dialog 覆盖 |
 | FR-MAP-10 | 纸色地图样式（控制台样式文件） | `[ ]`，当前用 `RenderEffect` 过渡 |
-| FR-MAP-12 | 地图选点写回地理参照 | `[ ]`，设置项已预留经纬度 |
 | FR-MAP-13 | 地图内 POI 搜索框 | `[ ]` |
 | FR-MAP-16 | 导出时把地图卡渲染为图片 | `[ ]`，当前导出为文本 / 链接摘要 |
 
@@ -536,6 +548,8 @@ C-10（把 `geocode` / `regeo` 暴露给模型）已交付，见上文「FR-MAP-
 C-1（地图快照附件）已交付，见上文「FR-MAP-14 地图快照附件」，未列入本表。
 
 C-2（旅行 / 本地生活专家）已交付，见上文「FR-MAP-15 旅行 / 本地生活专家」，未列入本表。
+
+C-4（地图选点）已交付，见上文「FR-MAP-12 地图选点」，未列入本表。
 
 补强与测试缺口见 §5.11。
 
@@ -648,7 +662,7 @@ C-2（旅行 / 本地生活专家）已交付，见上文「FR-MAP-15 旅行 / �
 | 分组 | 项目 |
 | --- | --- |
 | AI 服务 | 服务商与模型入口；专家入口与默认专家 |
-| 搜索服务 | 搜索提供商面板；默认提供商；返回条目数 3–10；读取网页正文；新会话默认搜索；地理参照（城市） |
+| 搜索服务 | 搜索提供商面板；默认提供商；返回条目数 3–10；读取网页正文；新会话默认搜索；地理参照（城市 + 地图选点坐标，可清除坐标） |
 | 外观 | 10 种纸张背景；对话按钮不透明度；对话背景图片与 0–30 模糊度；深色模式；字号 |
 | 生成参数 | Temperature、Top P、Top K、最大输出、惩罚、Anthropic 思考预算；恢复默认 |
 | 对话 | 自动裁剪上下文；自动压缩；保留原文 0–20；压缩模型与提示词；澄清模式、问题上限、判定模型与提示词；自动标题；保持键盘；流式渲染 |
@@ -660,7 +674,7 @@ C-2（旅行 / 本地生活专家）已交付，见上文「FR-MAP-15 旅行 / �
 - 字号四档：小 0.9 / 标准 1.0 / 大 1.15 / 特大 1.3，叠加系统字体缩放。
 - 深色模式：跟随系统 / 浅色 / 深色。
 - 纸张背景：晨纸、米纸、冷纸、横线纸、方格纸、点阵纸、牛皮纸、羊皮纸、柠檬便签、薄荷便签。
-- 「地理参照」位于「搜索服务」分组内，只保存城市名（经纬度字段已预留），随 `.paperchat` 备份导出 / 恢复。
+- 「地理参照」位于「搜索服务」分组内，保存城市名与可选经纬度（经纬度由「在地图上选点」写入，可单独清除坐标），随 `.paperchat` 备份导出 / 恢复。
 - 地图没有独立总开关：`map_search` / `route_plan` / `geocode` 由专家「搜索」与「地图」规则 + 会话搜索开关共同门控，关闭任一项都不声明工具、不发起地图请求。
 
 ### 3.10 使用统计
@@ -1585,6 +1599,7 @@ class AmapWebClient(
 | 公交 / 骑行路线（C-9） | MockWebServer 单测 + `:app:testDebugUnitTest` / `:app:compileDebugKotlin` / `:app:lintDebug` | 公交：`city` 参数、距离 / 耗时、3 段步骤、折线 7 点、缺 `distance` 时按分段求和、缺 `city` 不发请求、无方案回「路线解析失败」；骑行：v4 `data.paths` 解析与 `errcode != 0` 失败；URI mode 映射 `bus` / `ride`；真机与真实 Key 未验证 |
 | 地图快照附件（FR-MAP-14） | MockWebServer 单测 + `MapZoomTest` 纯函数单测 + `compileDebugKotlin` / `lintDebug` | `staticMapBytes` 的字节、HTTP 500 与非 `image/*` 三条路径通过；`importMapSnapshot` 与「保存为附件」按钮仅有编译保证，真机保存 / 发送与失败提示未验证 |
 | 路线卡缩略图（C-11） | `AmapWebClientTest` + `MapPolylineTest` + `:app:testDebugUnitTest` / `:app:compileDebugKotlin` / `:app:lintDebug` | `staticMapUrl` 的 `paths` 编码形态与 `markers` 不变、单点 / 空折线不拼 `paths`；`samplePolyline` 首尾保留、数量上限、均匀取样、空 / 短列表原样返回；真机实际出图与弱网失败占位未验证 |
+| 地图选点（C-4） | `MapPickerLogicTest` 纯函数单测 + `:app:testDebugUnitTest` / `:app:compileDebugKotlin` / `:app:lintDebug` | `resolvePickerCity` 的 `city` → `district` → 兜底三条路径、trim 与空串、坐标格式化、设置页副标题均通过；`TextureMapView` 长按取点、真实反查地址与 ABI 降级只有编译保证，真机未验证 |
 | 未验证 | — | x86_64 降级路径、`MapView` 与转场重入、地点 / 路线卡 Compose 测试、真机迁移 1→17 与 16→17 均未执行 |
 
 ---
@@ -1784,6 +1799,7 @@ docs/
 - 高德地图：`AmapWebClient`（文本 / 周边检索、地理 / 逆地理编码、驾车 / 步行 / 公交 / 骑行路线、静态图 URL）、`map_search` / `route_plan` / `geocode` 工具、地理参照、网页 / 地点 / 路线共用编号、`AmapUrls.redact` 脱敏。
 - 地点卡（静态缩略图 + 纸色占位）、路线卡（静态缩略图 + 起终点标记 + 抽稀折线、失败纸色占位）、`3dmap` 全屏交互地图、按 ABI 降级、Coil 磁盘缓存 64MB 与稳定缓存键。
 - 全屏地图「保存为附件」（FR-MAP-14）：`staticMapBytes` 拉静态图原图，`importMapSnapshot` 归一为 JPEG 后复用 `AttachmentKind.IMAGE`，无数据库迁移；入口受专家附件 / 地图规则门控。
+- 设置「地理参照」支持地图选点（FR-MAP-12）：长按取点 + 逆地理反查城市 / 地址，城市为空时依次退到区县与已有城市名；可「清除坐标」只留城市；复用 `3dmap` 全屏交互地图与 ABI 降级，无数据库 / 备份变更。
 - 图片 / PDF / DOCX / TXT / MD 输入、压缩、附件持久化与孤儿清理。
 - 会话列表、搜索与最近搜索、置顶、归档、重命名、删除、清空、Markdown 导出与会话包导出。
 - 本地使用统计与年度热力图、`.paperchat` v2 备份与恢复。
@@ -1797,7 +1813,7 @@ docs/
 - Release 变体只含 `arm64-v8a` 并压缩原生库，`0.4.0-22` APK 约 40.4MB（其中 `3dmap` 原生库约 11.5MB；引入前 28.87MB）；Debug 仍含 `arm64-v8a` 与 `x86_64`。
 - 高德 `3dmap` 只提供 `arm64-v8a` / `armeabi-v7a` 原生库，x86_64 设备不提供交互地图：地点卡 / 路线卡的全屏地图按 ABI 降级为纸色占位与「此设备不支持交互地图」文本提示，列表缩略图（Web 静态图）不受影响。
 - 纸色地图（FR-MAP-10）受高德控制台样式文件阻塞，当前用 `RenderEffect` 降饱和 + 暖色偏移过渡。
-- 会话地图页（FR-MAP-09）与地图选点（FR-MAP-12）未实现；地图快照附件（FR-MAP-14）只覆盖地点 / 路线查看器的当前视野，不含「周边 POI 摘要」。
+- 会话地图页（FR-MAP-09）未实现；地图选点（FR-MAP-12）已交付，但只提供单点参照，不支持搜索框选点与多地点收藏；地图快照附件（FR-MAP-14）只覆盖地点 / 路线查看器的当前视野，不含「周边 POI 摘要」。
 - 公交只取 `route.transits[0]` 一套方案，不展示换乘备选、票价（`cost`）与首末班车；骑行接口是 v4（`errcode` / `errmsg`），与 v3 的 `status` / `info` 分属两套约定，均由 `amapResponseError` 兼容，但无真机连续请求记录。
 - `web_search` / `map_search` / `route_plan` / `geocode` 共享 `MAX_TOOL_ROUNDS = 3`，每类每轮最多 2 条；混排时是否互相饿死未做压力测试。
 - Release 与 Debug 的高德 Key 同源（Gradle 属性或 `.env`）；Web Key 随 APK 分发，反编译可提取，需通过高德控制台的配额与告警自行管控，必要时轮换。

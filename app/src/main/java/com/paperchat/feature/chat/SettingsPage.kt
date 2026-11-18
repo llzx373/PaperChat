@@ -124,6 +124,7 @@ fun SettingsPage(
     )
     var draft by remember(simplifiedInitial) { mutableStateOf(simplifiedInitial) }
     var dialog by remember { mutableStateOf<SettingsDialog?>(null) }
+    var showMapPicker by remember { mutableStateOf(false) }
     var confirmDeleteAll by remember { mutableStateOf(false) }
     var confirmReplace by remember { mutableStateOf(false) }
     val exportLauncher = rememberLauncherForActivityResult(
@@ -336,9 +337,23 @@ fun SettingsPage(
                 placeholder = "城市名，例如 杭州",
                 singleLine = true,
             )
+            Spacer(Modifier.height(12.dp))
+            NavigationRow(
+                title = "在地图上选点",
+                subtitle = pickerSubtitle(draft.mapLatitude, draft.mapLongitude),
+                onClick = { showMapPicker = true },
+            )
+            if (draft.mapLatitude != null && draft.mapLongitude != null) {
+                PaperTextButton(
+                    text = "清除坐标",
+                    onClick = { draft = draft.copy(mapLatitude = null, mapLongitude = null) },
+                    color = colors.inkTertiary,
+                    style = MaterialTheme.typography.labelMedium,
+                )
+            }
             Spacer(Modifier.height(8.dp))
             Text(
-                text = "只用于让「附近」「这边」有参照。不会申请定位权限，也不会上报真实位置。",
+                text = "只用于让「附近」「这边」有参照：周边检索会把所选坐标当作圆心。不会申请定位权限，也不会上报真实位置。",
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.inkTertiary,
             )
@@ -908,6 +923,25 @@ fun SettingsPage(
         onRestore = onRestoreBackup,
         onDismiss = onDismissBackupPreview,
     )
+
+    // 选点结果只写回草稿，仍由顶部的 350ms 防抖自动保存落库。
+    if (showMapPicker) {
+        MapPickerDialog(
+            initialCity = draft.mapCity,
+            initialLatitude = draft.mapLatitude,
+            initialLongitude = draft.mapLongitude,
+            apiKey = BuildConfig.AMAP_WEB_KEY,
+            onConfirm = { city, latitude, longitude ->
+                draft = draft.copy(
+                    mapCity = city,
+                    mapLatitude = latitude,
+                    mapLongitude = longitude,
+                )
+                showMapPicker = false
+            },
+            onDismiss = { showMapPicker = false },
+        )
+    }
 
     when (dialog) {
         SettingsDialog.CompactModel -> CompactModelDialog(
