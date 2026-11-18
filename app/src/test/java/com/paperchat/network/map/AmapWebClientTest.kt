@@ -176,7 +176,7 @@ class AmapWebClientTest {
 
         assertThat(url).contains("/v3/staticmap")
         assertThat(url).contains("key=web-key")
-        assertThat(url).contains("markers=l%3A120.14%2C30.25")
+        assertThat(url).contains("markers=mid%2C0x8C6E4A%2C0%3A120.14%2C30.25")
     }
 
     @Test

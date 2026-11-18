@@ -253,7 +253,7 @@ val distanceMeters: Int? = null
 | --- | --- | --- | --- |
 | Phase 0 探针 | 引入 `3dmap`，`MapProbe3d` 在真机 + Release 变体渲染，验证样式 ID 与权限清单 | 渲染成功、无鉴权错误、无新增权限、体积实测 | **已完成**，见 §12 |
 | Phase 1 数据层 | `AmapWebClient`、`map_search`、`MAP_RULE`、地理参照、来源扩展与迁移 | 纯文本回答能带真实地点来源 | **已完成**，见 §13 |
-| Phase 2 呈现 | 地点卡、来源行、地点全屏地图、纸色样式 | 视觉验收通过 | 待开始 |
+| Phase 2 呈现 | 地点卡、来源行、地点全屏地图、纸色样式 | 视觉验收通过 | **已完成（纸色样式除外）**，见 §14 |
 | Phase 3 地图页 | `PaperPage.Map`、标记跳转、路线绘制 | 转场与返回栈验收通过 | 待开始 |
 | Phase 4 扩展 | 选点、快照附件、旅行专家 | 按需启动 | 待开始 |
 
@@ -393,3 +393,55 @@ progress == 1f -> 创建 TextureMapView
 - 「地理参照」暂只支持城市名，经纬度字段已预留但未提供 UI（等地图选点落地）。
 - `map_search` 与 `web_search` 共享 `MAX_TOOL_ROUNDS = 3`，但各自每轮最多 2 条；实测未出现配额争抢。
 - 尚未验证多轮混排（同一回答里既有网页来源又有地点来源）在真机上的视觉表现。
+
+---
+
+## 14. Phase 2 实施记录（2026-11-18）
+
+### 14.1 关键结论：纸色地图仍受控制台阻塞
+
+§12.5 曾假设 `CustomMapStyleOptions.setStyleData(byte[])` 能本地加载手写样式 JSON。查官方文档后确认**该假设不成立**：
+
+- 样式文件只能在高德控制台「地图自定义平台」创建、发布后下载；
+- 离线 ZIP 内含 `style.data` / `style_extra.data` / `textures.zip`，分别对应 `setStyleData*` / `setStyleExtraData*` / `setStyleTextureData*`；
+- 纹理功能还需单独申请权限。
+
+因此 **FR-MAP-10（纸色地图）依然依赖外部审批**，只是从「在线样式 ID」变为「一次性下载离线文件并打进 APK」——后者反而更适合离线优先的产品，因为不依赖网络拉取样式。
+
+**替代方案（已落地）**：用 `RenderEffect` + `ColorMatrix` 对原生地图做降饱和与暖色偏移，使 `3dmap` 的高饱和配色接近纸面。实测效果见 §14.4，属"可用但非最优"。
+
+### 14.2 已落地
+
+| 层 | 文件 | 内容 |
+| --- | --- | --- |
+| 数据 | `CitationEntity.kt` | 新增 `kind` / `latitude` / `longitude` / `address` / `distanceMeters`，`CitationKind.WEB/PLACE` |
+| 迁移 | `DatabaseMigrations.kt` | `15 → 16`，`ALTER TABLE citations` 增 5 列；新增 `16.json` |
+| 编排 | `ChatViewModel.kt` | `buildCitations` 按来源类型分别落库，地点携带坐标与距离 |
+| 卡片 | `feature/chat/PlaceCard.kt` | `PlaceCard`（缩略图 + 编号 + 名称 + 地址 + 距离 + 外链按钮） |
+| 全屏 | 同上 | `PlaceViewerDialog`：`3dmap` 交互地图 + 底部信息条 + 关闭 |
+| 纸色 | 同上 | `Modifier.paperRenderEffect`：`ColorMatrix.setSaturation` + 暖色偏移 |
+| 来源 | `MessageItem.kt` | `SourcesSection` 按 `isPlace` 分派：地点走 `PlaceCard`，网页保持 `SourceRow` |
+| 状态 | `ChatScreen.kt` | `viewerPlace` + `PlaceViewerDialog`，与附件查看器并列 |
+| 依赖 | `build.gradle.kts` | `3dmap` 从 `debugImplementation` 提升为 `implementation`（Release 编译必需） |
+
+### 14.3 两个踩到的坑
+
+1. **`markers` 参数必须带颜色**。`markers=l:lng,lat` 与 `markers=mid,0,0:lng,lat` 都返回 `UNKNOWN_ERROR`；正确格式是 `markers=mid,0xRRGGBB,0:lng,lat`。已修正并加测试断言。
+2. **`3dmap` 必须进 Release**。`PlaceCard`/`PlaceViewerDialog` 是主源码，`debugImplementation` 会让 `assembleRelease` 直接编译失败（`Unresolved reference 'onDestroy'`）。提升为 `implementation` 后 Release `40.34MB → 40.37MB`（+0.03MB，因 Phase 0 已计入该 `.so`）。
+
+### 14.4 视觉验证
+
+| 场景 | 结果 |
+| --- | --- |
+| 地点卡（正常） | 通过：缩略图带标记点、编号、名称、地址、"高德地图 · 103 m" |
+| 长地名 / 长地址 | 通过：最多 2 行省略，不撑破卡片 |
+| 无地址 / 无距离 | 通过：降级为只显示名称与「高德地图」 |
+| 全屏地图 | 通过：`PlaceCard: map loaded`，标记居中，底部信息条可读 |
+| 纸色滤镜 | 通过：绿色地块→灰黄绿、水面→青灰，与暖白纸张协调 |
+
+### 14.5 未完成 / 后续
+
+- **纸色地图（FR-MAP-10）**：等控制台样式文件。当前 `RenderEffect` 是过渡方案。
+- **路线卡（FR-MAP-11）**：`drivingRoute` 已实现并有单测，但尚无 UI。
+- **会话地图页（Phase 3）**：`InkPageTransition` 方案已定（转场结束后创建），但 Phase 2 用 Dialog 已覆盖"单地点查看"的核心需求，地图页优先级可降。
+- 地点来源尚未进入 Markdown 导出与会话包；`ConversationMarkdown` 目前仍按网页格式输出。

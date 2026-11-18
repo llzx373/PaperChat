@@ -79,6 +79,7 @@ import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.paperchat.data.AttachmentEntity
 import com.paperchat.data.AttachmentKind
+import com.paperchat.data.CitationEntity
 import com.paperchat.data.ExpertResult
 import com.paperchat.data.MessageRole
 import com.paperchat.data.settings.GenerationCapabilities
@@ -645,6 +646,7 @@ private fun ChatPage(
     var unreadCount by remember { mutableStateOf(0) }
     var lastMessageCount by remember { mutableStateOf(messages.size) }
     var viewerAttachment by remember { mutableStateOf<AttachmentEntity?>(null) }
+    var viewerPlace by remember { mutableStateOf<CitationEntity?>(null) }
     var conversationSettingsOpen by remember { mutableStateOf(false) }
     var contextUsageOpen by rememberSaveable { mutableStateOf(false) }
     var cameraUri by remember { mutableStateOf<Uri?>(null) }
@@ -900,6 +902,7 @@ private fun ChatPage(
                                 }
                             }
                         },
+                        onOpenPlace = { citation -> viewerPlace = citation },
                         branchInfo = state.branchInfos[message.id],
                         branchSwitchEnabled = !state.isStreaming && !clarifyBusy,
                         onSwitchBranch = viewModel::switchBranch,
@@ -1267,6 +1270,14 @@ private fun ChatPage(
         AttachmentViewerDialog(
             attachment = attachment,
             onDismiss = { viewerAttachment = null },
+        )
+    }
+
+    viewerPlace?.let { place ->
+        PlaceViewerDialog(
+            citation = place,
+            apiKey = com.paperchat.BuildConfig.AMAP_WEB_KEY,
+            onDismiss = { viewerPlace = null },
         )
     }
 }

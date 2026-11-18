@@ -2,10 +2,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <application>
-        <meta-data
-            android:name="com.amap.api.v2.apikey"
-            android:value="${amapApiKey}" />
-
         <activity
             android:name=".MapProbe3dActivity"
             android:exported="true"

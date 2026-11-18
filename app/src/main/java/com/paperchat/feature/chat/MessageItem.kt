@@ -97,6 +97,7 @@ fun MessageItem(
     onQuote: () -> Unit,
     onEdit: () -> Unit,
     onOpenAttachment: (AttachmentEntity) -> Unit,
+    onOpenPlace: (CitationEntity) -> Unit = {},
     branchInfo: MessageBranchInfo? = null,
     branchSwitchEnabled: Boolean = true,
     onSwitchBranch: (String) -> Unit = {},
@@ -127,6 +128,7 @@ fun MessageItem(
                 onRegenerate = onRegenerate,
                 onContinue = onContinue,
                 onQuote = onQuote,
+                onOpenPlace = onOpenPlace,
                 animateEntrance = animateEntrance,
                 actionsEnabled = actionsEnabled,
                 usage = usage,
@@ -280,6 +282,7 @@ private fun AssistantMessage(
     onRegenerate: () -> Unit,
     onContinue: () -> Unit,
     onQuote: () -> Unit,
+    onOpenPlace: (CitationEntity) -> Unit,
     animateEntrance: Boolean,
     actionsEnabled: Boolean,
     usage: MessageUsage? = null,
@@ -414,6 +417,7 @@ private fun AssistantMessage(
                         expanded = sourcesExpanded,
                         requester = sourceRequester,
                         onToggle = { sourcesExpanded = !sourcesExpanded },
+                        onOpenPlace = onOpenPlace,
                     )
                 }
 
@@ -560,6 +564,7 @@ private fun SourcesSection(
     expanded: Boolean,
     requester: BringIntoViewRequester,
     onToggle: () -> Unit,
+    onOpenPlace: (CitationEntity) -> Unit,
 ) {
     val colors = PaperTheme.colors
     val visible = if (expanded) citations else citations.take(2)
@@ -578,11 +583,20 @@ private fun SourcesSection(
         )
 
         visible.forEach { citation ->
-            SourceRow(
-                citation = citation,
-                highlighted = highlighted == citation.idx,
-                requester = requester,
-            )
+            if (citation.isPlace) {
+                PlaceCard(
+                    citation = citation,
+                    apiKey = com.paperchat.BuildConfig.AMAP_WEB_KEY,
+                    onOpen = { onOpenPlace(citation) },
+                    modifier = Modifier.padding(vertical = 3.dp),
+                )
+            } else {
+                SourceRow(
+                    citation = citation,
+                    highlighted = highlighted == citation.idx,
+                    requester = requester,
+                )
+            }
         }
 
         if (citations.size > 2) {

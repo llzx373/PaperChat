@@ -116,4 +116,27 @@ class SearchContextTest {
 
         assertThat(indexes).containsExactly(1)
     }
+
+    @Test
+    fun placeSourceExposesDistanceInExcerpt() {
+        val context = SearchContext()
+        val added = context.registerPlaces(
+            listOf(
+                MapPlace(
+                    id = "B001",
+                    name = "咖啡馆",
+                    address = "西湖区某路1号",
+                    latitude = 30.25,
+                    longitude = 120.14,
+                    distanceMeters = 103,
+                ),
+            ),
+        )
+
+        val source = added.single().source
+        assertThat(source.providerId).isEqualTo("amap")
+        assertThat(source.excerpt).contains("西湖区某路1号")
+        assertThat(source.excerpt).contains("103 m")
+        assertThat(source.url).startsWith("https://uri.amap.com/marker")
+    }
 }

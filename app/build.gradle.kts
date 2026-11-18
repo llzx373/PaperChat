@@ -77,6 +77,7 @@ android {
             ndk {
                 abiFilters.add("arm64-v8a")
             }
+            manifestPlaceholders["amapApiKey"] = envMap["AMAP_ANDROID_SDK_KEY"].orEmpty()
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
@@ -188,7 +189,7 @@ dependencies {
     implementation(libs.haze)
     implementation(libs.androidx.profileinstaller)
 
-    debugImplementation(libs.amap.map3d)
+    implementation(libs.amap.map3d)
     testImplementation(libs.junit)
     testImplementation(libs.truth)
     testImplementation(libs.turbine)

@@ -134,7 +134,7 @@ class AmapWebClient(
         builder.addQueryParameter("scale", if (scale == 2) "2" else "1")
         if (markers.isNotEmpty()) {
             val encoded = markers.take(MAX_STATIC_MARKERS).joinToString(";") { marker ->
-                "l:${marker.longitude},${marker.latitude}"
+                "$MARKER_STYLE,0x$MARKER_COLOR,0:${marker.longitude},${marker.latitude}"
             }
             builder.addQueryParameter("markers", encoded)
         }
@@ -188,6 +188,8 @@ class AmapWebClient(
     private companion object {
         const val DEFAULT_BASE_URL = "https://restapi.amap.com"
         const val MAX_STATIC_MARKERS = 10
+        const val MARKER_STYLE = "mid"
+        const val MARKER_COLOR = "8C6E4A"
     }
 }
 

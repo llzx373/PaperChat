@@ -1,0 +1,358 @@
+package com.paperchat.feature.chat
+
+import android.util.Log
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Place
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
+import androidx.compose.ui.graphics.asComposeRenderEffect
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import coil3.compose.AsyncImage
+import com.amap.api.maps.AMap
+import com.amap.api.maps.CameraUpdateFactory
+import com.amap.api.maps.MapsInitializer
+import com.amap.api.maps.TextureMapView
+import com.amap.api.maps.model.LatLng
+import com.amap.api.maps.model.MarkerOptions
+import com.paperchat.data.CitationEntity
+import com.paperchat.network.map.AmapWebClient
+import com.paperchat.network.map.formatDistance
+import com.paperchat.ui.theme.PaperTheme
+
+private const val TAG = "PlaceCard"
+
+@Composable
+fun PlaceCard(
+    citation: CitationEntity,
+    apiKey: String,
+    onOpen: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = PaperTheme.colors
+    val uriHandler = LocalUriHandler.current
+    val shape = RoundedCornerShape(12.dp)
+
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(colors.washSubtle)
+            .clickable(role = Role.Button, onClick = onOpen)
+            .padding(9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(width = 84.dp, height = 62.dp)
+                .clip(RoundedCornerShape(9.dp))
+                .background(colors.washContent),
+        ) {
+            val latitude = citation.latitude
+            val longitude = citation.longitude
+            if (latitude != null && longitude != null && apiKey.isNotBlank()) {
+                val url = remember(latitude, longitude, apiKey) {
+                    AmapWebClient().staticMapUrl(
+                        apiKey = apiKey,
+                        latitude = latitude,
+                        longitude = longitude,
+                        zoom = 15,
+                        width = 168,
+                        height = 124,
+                        markers = listOf(
+                            com.paperchat.network.map.MapPlace(
+                                id = citation.id,
+                                name = citation.title,
+                                latitude = latitude,
+                                longitude = longitude,
+                            ),
+                        ),
+                    )
+                }
+                AsyncImage(
+                    model = url,
+                    contentDescription = "${citation.title} 位置缩略图",
+                    contentScale = ContentScale.Crop,
+                    colorFilter = paperColorFilter(colors.isDark),
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        }
+
+        Spacer(Modifier.width(10.dp))
+
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = "[${citation.idx}] ${citation.title}",
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.ink,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            val address = citation.address
+            if (!address.isNullOrBlank()) {
+                Text(
+                    text = address,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.inkSecondary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 1.dp),
+                )
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.padding(top = 2.dp),
+            ) {
+                Text(
+                    text = citation.domain ?: "高德地图",
+                    style = MaterialTheme.typography.labelMedium.copy(fontSize = 10.sp),
+                    color = colors.inkTertiary,
+                )
+                citation.distanceMeters?.let { distance ->
+                    Text(
+                        text = "· ${formatDistance(distance)}",
+                        style = MaterialTheme.typography.labelMedium.copy(fontSize = 10.sp),
+                        color = colors.inkTertiary,
+                    )
+                }
+            }
+        }
+
+        IconButton(
+            onClick = {
+                val url = citation.url
+                if (url.startsWith("https://uri.amap.com/")) uriHandler.openUri(url)
+            },
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Place,
+                contentDescription = "在浏览器中查看 ${citation.title}",
+                tint = colors.accent,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+    }
+}
+
+@Composable
+fun PlaceViewerDialog(
+    citation: CitationEntity,
+    apiKey: String,
+    onDismiss: () -> Unit,
+) {
+    val colors = PaperTheme.colors
+    val latitude = citation.latitude
+    val longitude = citation.longitude
+    val context = LocalContext.current
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(colors.paper),
+        ) {
+            if (latitude != null && longitude != null) {
+                LaunchedEffect(Unit) {
+                    MapsInitializer.updatePrivacyShow(context, true, true)
+                    MapsInitializer.updatePrivacyAgree(context, true)
+                }
+                SettledMap(
+                    latitude = latitude,
+                    longitude = longitude,
+                    title = citation.title,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                Text(
+                    text = "该地点没有坐标",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.inkTertiary,
+                    modifier = Modifier.align(Alignment.Center),
+                )
+            }
+
+            Row(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 36.dp, end = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(onClick = onDismiss) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "关闭",
+                        tint = colors.ink,
+                    )
+                }
+            }
+
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .background(colors.paperElevated.copy(alpha = 0.94f))
+                    .padding(horizontal = 20.dp, vertical = 16.dp),
+            ) {
+                Text(
+                    text = citation.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = colors.ink,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                citation.address?.takeIf { it.isNotBlank() }?.let { address ->
+                    Text(
+                        text = address,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.inkSecondary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 2.dp),
+                    )
+                }
+                Text(
+                    text = buildString {
+                        append("高德地图")
+                        citation.distanceMeters?.let { append(" · ${formatDistance(it)}") }
+                    },
+                    style = MaterialTheme.typography.labelMedium.copy(fontSize = 10.sp),
+                    color = colors.inkTertiary,
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettledMap(
+    latitude: Double,
+    longitude: Double,
+    title: String,
+    modifier: Modifier = Modifier,
+) {
+    val colors = PaperTheme.colors
+    Box(modifier = modifier.background(colors.washSubtle)) {
+        AndroidView(
+            modifier = Modifier
+                .fillMaxSize()
+                .paperRenderEffect(colors.isDark),
+            factory = { context ->
+                val view = TextureMapView(context)
+                view.onCreate(null)
+                view.map.apply {
+                    setOnMapLoadedListener { Log.i(TAG, "map loaded") }
+                    addMarker(
+                        MarkerOptions()
+                            .position(LatLng(latitude, longitude))
+                            .title(title),
+                    )
+                    moveCamera(
+                        CameraUpdateFactory.newLatLngZoom(LatLng(latitude, longitude), 16f),
+                    )
+                    uiSettings.isZoomControlsEnabled = true
+                    uiSettings.isMyLocationButtonEnabled = false
+                }
+                view
+            },
+            onRelease = { view -> view.onDestroy() },
+        )
+    }
+}
+
+@Composable
+private fun Modifier.paperRenderEffect(isDark: Boolean): Modifier {
+    val filter = remember(isDark) {
+        val saturation = android.graphics.ColorMatrix().apply {
+            setSaturation(if (isDark) 0.45f else 0.34f)
+        }
+        val warm = android.graphics.ColorMatrix(
+            floatArrayOf(
+                1.00f, 0f, 0f, 0f, if (isDark) -8f else 10f,
+                0f, 0.985f, 0f, 0f, if (isDark) -6f else 5f,
+                0f, 0f, 0.955f, 0f, if (isDark) -4f else -8f,
+                0f, 0f, 0f, 1f, 0f,
+            ),
+        )
+        saturation.postConcat(warm)
+        android.graphics.ColorMatrixColorFilter(saturation)
+    }
+    return this.graphicsLayer {
+        renderEffect = android.graphics.RenderEffect
+            .createColorFilterEffect(filter)
+            .asComposeRenderEffect()
+    }
+}
+
+private fun paperColorFilter(isDark: Boolean): ColorFilter {
+    val matrix = if (isDark) {
+        ColorMatrix().apply {
+            setToSaturation(0.55f)
+            timesAssign(
+                ColorMatrix(
+                    floatArrayOf(
+                        0.92f, 0f, 0f, 0f, -18f,
+                        0f, 0.92f, 0f, 0f, -18f,
+                        0f, 0f, 0.94f, 0f, -14f,
+                        0f, 0f, 0f, 0.72f, 0f,
+                    ),
+                ),
+            )
+        }
+    } else {
+        ColorMatrix().apply {
+            setToSaturation(0.42f)
+            timesAssign(
+                ColorMatrix(
+                    floatArrayOf(
+                        1.02f, 0f, 0f, 0f, 6f,
+                        0f, 0.98f, 0f, 0f, 2f,
+                        0f, 0f, 0.92f, 0f, -6f,
+                        0f, 0f, 0f, 0.92f, 0f,
+                    ),
+                ),
+            )
+        }
+    }
+    return ColorFilter.colorMatrix(matrix)
+}

@@ -12,6 +12,7 @@ import com.paperchat.BuildConfig
 import com.paperchat.data.ActiveProvider
 import com.paperchat.data.AttachmentEntity
 import com.paperchat.data.AttachmentKind
+import com.paperchat.data.CitationKind
 import com.paperchat.data.CitationEntity
 import com.paperchat.data.ClarificationEntity
 import com.paperchat.data.ContextCapsuleEntity
@@ -2761,19 +2762,34 @@ class ChatViewModel(
         messageId: String,
         cited: List<IndexedSource>,
     ): List<CitationEntity> = cited.map { (index, source) ->
-        CitationEntity(
-            id = UUID.randomUUID().toString(),
-            messageId = messageId,
-            idx = index,
-            title = source.title.ifBlank { source.url },
-            url = source.url,
-            domain = when (val item = source) {
-                is SourceItem.Web -> item.result.domain.ifBlank { null }
-                is SourceItem.Place -> item.place.provider.label
-            },
-            snippet = source.excerpt.take(320).ifBlank { null },
-            provider = source.providerId,
-        )
+        when (source) {
+            is SourceItem.Web -> CitationEntity(
+                id = UUID.randomUUID().toString(),
+                messageId = messageId,
+                idx = index,
+                title = source.title.ifBlank { source.url },
+                url = source.url,
+                domain = source.result.domain.ifBlank { null },
+                snippet = source.excerpt.take(320).ifBlank { null },
+                provider = source.providerId,
+            )
+
+            is SourceItem.Place -> CitationEntity(
+                id = UUID.randomUUID().toString(),
+                messageId = messageId,
+                idx = index,
+                title = source.place.name.ifBlank { source.url },
+                url = source.url,
+                domain = source.place.provider.label,
+                snippet = source.excerpt.take(320).ifBlank { null },
+                provider = source.providerId,
+                kind = CitationKind.PLACE,
+                latitude = source.place.latitude,
+                longitude = source.place.longitude,
+                address = source.place.address.ifBlank { null },
+                distanceMeters = source.place.distanceMeters,
+            )
+        }
     }
 
     fun stop() {

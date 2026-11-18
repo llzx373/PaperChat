@@ -379,6 +379,16 @@ object DatabaseMigrations {
         }
     }
 
+    val MIGRATION_15_16 = object : Migration(15, 16) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE citations ADD COLUMN kind TEXT NOT NULL DEFAULT 'web'")
+            db.execSQL("ALTER TABLE citations ADD COLUMN latitude REAL")
+            db.execSQL("ALTER TABLE citations ADD COLUMN longitude REAL")
+            db.execSQL("ALTER TABLE citations ADD COLUMN address TEXT")
+            db.execSQL("ALTER TABLE citations ADD COLUMN distanceMeters INTEGER")
+        }
+    }
+
     val ALL = arrayOf(
         MIGRATION_1_2,
         MIGRATION_2_3,
@@ -394,5 +404,6 @@ object DatabaseMigrations {
         MIGRATION_12_13,
         MIGRATION_13_14,
         MIGRATION_14_15,
+        MIGRATION_15_16,
     )
 }

@@ -28,4 +28,17 @@ data class CitationEntity(
     val domain: String?,
     val snippet: String?,
     val provider: String,
-)
+    val kind: String = CitationKind.WEB,
+    val latitude: Double? = null,
+    val longitude: Double? = null,
+    val address: String? = null,
+    val distanceMeters: Int? = null,
+) {
+    val isPlace: Boolean
+        get() = kind == CitationKind.PLACE
+}
+
+object CitationKind {
+    const val WEB = "web"
+    const val PLACE = "place"
+}
