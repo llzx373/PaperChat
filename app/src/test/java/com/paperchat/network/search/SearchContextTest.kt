@@ -139,4 +139,67 @@ class SearchContextTest {
         assertThat(source.excerpt).contains("103 m")
         assertThat(source.url).startsWith("https://uri.amap.com/marker")
     }
+
+    @Test
+    fun routeSourceSharesIndexWithPlacesAndWeb() {
+        val context = SearchContext()
+        context.register(
+            listOf(
+                SearchResult(
+                    title = "网页",
+                    url = "https://example.com/a",
+                    snippet = "",
+                    provider = SearchKind.BOCHA,
+                ),
+            ),
+        )
+        context.registerPlaces(
+            listOf(MapPlace(id = "A", name = "起点", latitude = 30.25, longitude = 120.14)),
+        )
+        val route = context.registerRoute(sampleRoute())
+
+        assertThat(route.single().index).isEqualTo(3)
+        assertThat(route.single().source.title).isEqualTo("起点 → 终点")
+        assertThat(route.single().source.excerpt).isEqualTo("驾车 · 8.6 km · 16 分钟")
+    }
+
+    @Test
+    fun routeFormatListsStepsAndNeverUsesNativeScheme() {
+        val context = SearchContext()
+        val added = context.registerRoute(sampleRoute())
+
+        val text = context.format(added, maxChars = 4_000)
+
+        assertThat(text).contains("[1] 起点 → 终点")
+        assertThat(text).contains("距离: 8.6 km")
+        assertThat(text).contains("主要路段:")
+        assertThat(text).contains("向东行驶")
+        assertThat(text).doesNotContain("androidamap://")
+        assertThat(text).doesNotContain("intent://")
+    }
+
+    @Test
+    fun routeSnapshotRoundTripsThroughPolyline() {
+        val route = sampleRoute()
+        val snapshot = route
+
+        assertThat(snapshot.points).hasSize(2)
+        assertThat(snapshot.points.first().first).isEqualTo(120.14)
+        assertThat(snapshot.points.first().second).isEqualTo(30.25)
+        assertThat(snapshot.modeLabel).isEqualTo("驾车")
+    }
+
+    private fun sampleRoute() = com.paperchat.network.map.RouteSnapshot(
+        originName = "起点",
+        originLatitude = 30.25,
+        originLongitude = 120.14,
+        destinationName = "终点",
+        destinationLatitude = 30.26,
+        destinationLongitude = 120.15,
+        distanceMeters = 8_561,
+        durationSeconds = 1_019,
+        mode = "car",
+        polyline = "120.14,30.25;120.15,30.26",
+        stepLabels = listOf("向东行驶 500 米"),
+    )
 }

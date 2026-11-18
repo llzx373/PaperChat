@@ -102,6 +102,16 @@ class AmapWebClient(
         addQueryParameter("extensions", "base")
     }
 
+    suspend fun route(
+        apiKey: String,
+        origin: MapPlace,
+        destination: MapPlace,
+        mode: MapRouteMode = MapRouteMode.DRIVING,
+    ): MapOutcome<MapRoute> = when (mode) {
+        MapRouteMode.DRIVING -> drivingRoute(apiKey, origin, destination)
+        MapRouteMode.WALKING -> walkingRoute(apiKey, origin, destination)
+    }
+
     suspend fun drivingRoute(
         apiKey: String,
         origin: MapPlace,
@@ -109,12 +119,25 @@ class AmapWebClient(
     ): MapOutcome<MapRoute> = request(
         apiKey = apiKey,
         path = "/v3/direction/driving",
-        parse = { root -> root.toRoute(origin, destination) },
+        parse = { root -> root.toRoute(origin, destination, MapRouteMode.DRIVING) },
     ) {
         addQueryParameter("origin", origin.coordinate)
         addQueryParameter("destination", destination.coordinate)
         addQueryParameter("extensions", "all")
         addQueryParameter("strategy", "0")
+    }
+
+    suspend fun walkingRoute(
+        apiKey: String,
+        origin: MapPlace,
+        destination: MapPlace,
+    ): MapOutcome<MapRoute> = request(
+        apiKey = apiKey,
+        path = "/v3/direction/walking",
+        parse = { root -> root.toRoute(origin, destination, MapRouteMode.WALKING) },
+    ) {
+        addQueryParameter("origin", origin.coordinate)
+        addQueryParameter("destination", destination.coordinate)
     }
 
     fun staticMapUrl(
@@ -267,7 +290,11 @@ private fun JsonObject.toReverseGeocode(longitude: Double, latitude: Double): Ma
     )
 }
 
-private fun JsonObject.toRoute(origin: MapPlace, destination: MapPlace): MapRoute? {
+private fun JsonObject.toRoute(
+    origin: MapPlace,
+    destination: MapPlace,
+    mode: MapRouteMode,
+): MapRoute? {
     val path = this["route"]?.jsonObject?.get("paths")?.jsonArray?.firstOrNull()?.jsonObject
         ?: return null
     val steps = path["steps"]?.jsonArray.orEmpty().mapNotNull { element ->
@@ -285,5 +312,6 @@ private fun JsonObject.toRoute(origin: MapPlace, destination: MapPlace): MapRout
         steps = steps,
         origin = origin,
         destination = destination,
+        mode = mode,
     )
 }

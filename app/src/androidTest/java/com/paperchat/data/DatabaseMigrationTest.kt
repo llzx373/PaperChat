@@ -17,43 +17,43 @@ class DatabaseMigrationTest {
     private val context = ApplicationProvider.getApplicationContext<Context>()
 
     @Test
-    fun migratesFromVersion14To16() = verifyMigration(startVersion = 14)
+    fun migratesFromVersion14To17() = verifyMigration(startVersion = 14)
 
     @Test
-    fun migratesFromVersion15To16() = verifyMigration(startVersion = 15)
+    fun migratesFromVersion15To17() = verifyMigration(startVersion = 15)
 
     @Test
-    fun migratesFromVersion1To16() = verifyMigration(startVersion = 1)
+    fun migratesFromVersion1To17() = verifyMigration(startVersion = 1)
 
     @Test
-    fun migratesFromVersion2To16() = verifyMigration(startVersion = 2)
+    fun migratesFromVersion2To17() = verifyMigration(startVersion = 2)
 
     @Test
-    fun migratesFromVersion3To16() = verifyMigration(startVersion = 3)
+    fun migratesFromVersion3To17() = verifyMigration(startVersion = 3)
 
     @Test
-    fun migratesFromVersion4To16() = verifyMigration(startVersion = 4)
+    fun migratesFromVersion4To17() = verifyMigration(startVersion = 4)
 
     @Test
-    fun migratesFromVersion5To16() = verifyMigration(startVersion = 5)
+    fun migratesFromVersion5To17() = verifyMigration(startVersion = 5)
 
     @Test
-    fun migratesFromVersion6To16() = verifyMigration(startVersion = 6)
+    fun migratesFromVersion6To17() = verifyMigration(startVersion = 6)
 
     @Test
-    fun migratesFromVersion7To16() = verifyMigration(startVersion = 7)
+    fun migratesFromVersion7To17() = verifyMigration(startVersion = 7)
 
     @Test
-    fun migratesFromVersion10To16() = verifyMigration(startVersion = 10)
+    fun migratesFromVersion10To17() = verifyMigration(startVersion = 10)
 
     @Test
-    fun migratesFromVersion11To16() = verifyMigration(startVersion = 11)
+    fun migratesFromVersion11To17() = verifyMigration(startVersion = 11)
 
     @Test
-    fun migratesFromVersion12To16() = verifyMigration(startVersion = 12)
+    fun migratesFromVersion12To17() = verifyMigration(startVersion = 12)
 
     @Test
-    fun migratesFromVersion13To16() = verifyMigration(startVersion = 13)
+    fun migratesFromVersion13To17() = verifyMigration(startVersion = 13)
 
     private fun verifyMigration(startVersion: Int) = runBlocking {
         val name = "migration-$startVersion.db"
@@ -199,7 +199,7 @@ class DatabaseMigrationTest {
             assertThat(dao.observeConversations().first()).isEmpty()
             assertThat(dao.observeArchivedConversations().first().map { it.id })
                 .containsExactly(CONVERSATION_ID)
-            assertThat(room.openHelper.writableDatabase.version).isEqualTo(16)
+            assertThat(room.openHelper.writableDatabase.version).isEqualTo(17)
         } finally {
             room.close()
             context.deleteDatabase(name)
@@ -505,6 +505,9 @@ class DatabaseMigrationTest {
             db.execSQL("ALTER TABLE citations ADD COLUMN longitude REAL")
             db.execSQL("ALTER TABLE citations ADD COLUMN address TEXT")
             db.execSQL("ALTER TABLE citations ADD COLUMN distanceMeters INTEGER")
+        }
+        if (version >= 16) {
+            db.execSQL("ALTER TABLE citations ADD COLUMN routeJson TEXT")
         }
     }
 

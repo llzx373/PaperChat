@@ -1274,11 +1274,18 @@ private fun ChatPage(
     }
 
     viewerPlace?.let { place ->
-        PlaceViewerDialog(
-            citation = place,
-            apiKey = com.paperchat.BuildConfig.AMAP_WEB_KEY,
-            onDismiss = { viewerPlace = null },
-        )
+        if (place.isRoute) {
+            RouteViewerDialog(
+                citation = place,
+                onDismiss = { viewerPlace = null },
+            )
+        } else {
+            PlaceViewerDialog(
+                citation = place,
+                apiKey = com.paperchat.BuildConfig.AMAP_WEB_KEY,
+                onDismiss = { viewerPlace = null },
+            )
+        }
     }
 }
 

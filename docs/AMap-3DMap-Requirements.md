@@ -254,7 +254,7 @@ val distanceMeters: Int? = null
 | Phase 0 探针 | 引入 `3dmap`，`MapProbe3d` 在真机 + Release 变体渲染，验证样式 ID 与权限清单 | 渲染成功、无鉴权错误、无新增权限、体积实测 | **已完成**，见 §12 |
 | Phase 1 数据层 | `AmapWebClient`、`map_search`、`MAP_RULE`、地理参照、来源扩展与迁移 | 纯文本回答能带真实地点来源 | **已完成**，见 §13 |
 | Phase 2 呈现 | 地点卡、来源行、地点全屏地图、纸色样式 | 视觉验收通过 | **已完成（纸色样式除外）**，见 §14 |
-| Phase 3 地图页 | `PaperPage.Map`、标记跳转、路线绘制 | 转场与返回栈验收通过 | 待开始 |
+| Phase 3 地图页 | `PaperPage.Map`、标记跳转、路线绘制 | 转场与返回栈验收通过 | **路线卡已完成**，地图页待定 |
 | Phase 4 扩展 | 选点、快照附件、旅行专家 | 按需启动 | 待开始 |
 
 Phase 0 是硬门禁：如果 `3dmap` 在 R8 Release 下无法稳定渲染，后续全部退回 Web-only 方案，不在原生渲染上继续投入。
@@ -445,3 +445,36 @@ progress == 1f -> 创建 TextureMapView
 - **路线卡（FR-MAP-11）**：`drivingRoute` 已实现并有单测，但尚无 UI。
 - **会话地图页（Phase 3）**：`InkPageTransition` 方案已定（转场结束后创建），但 Phase 2 用 Dialog 已覆盖"单地点查看"的核心需求，地图页优先级可降。
 - 地点来源尚未进入 Markdown 导出与会话包；`ConversationMarkdown` 目前仍按网页格式输出。
+
+---
+
+## 15. 路线卡实施记录（2026-11-18）
+
+### 15.1 已落地
+
+| 层 | 文件 | 内容 |
+| --- | --- | --- |
+| 模型 | `MapModels.kt` | `MapRouteMode`（`car`/`walk`）、`RouteSnapshot`（可序列化，含折线与路段）、`MapRoute.snapshot` |
+| 网络 | `AmapWebClient.kt` | 新增 `walkingRoute`，`route(...)` 按模式分派；`toRoute` 携带模式 |
+| 来源 | `SearchTool.kt` | `SourceItem.Route`，`registerRoute`，`ROUTE_PLAN_TOOL` |
+| 编排 | `ChatViewModel.kt` | `executeRoutePlan`、`parseRouteRequest`；路线作为独立工具配额 |
+| 数据 | `CitationEntity.kt` | `kind = "route"` + `routeJson` 列；迁移 `16 → 17` |
+| UI | `RouteCard.kt` | `RouteCard`（标题/方式·距离·耗时/来源）、`RouteViewerDialog`（折线 + 起终点 + 路段列表） |
+| 共享 | `PlaceCard.kt` | `mapPaperRenderEffect` 提为 `internal`，路线地图复用同一纸色滤镜 |
+| 导出 | `ConversationMarkdown.kt` | 路线来源按「标题（高德地图 · 驾车 · 9.8 km · 26 分钟）」输出，不写成外链 |
+
+### 15.2 验证
+
+| 项 | 方式 | 结果 |
+| --- | --- | --- |
+| 单测 | 新增 4 项（路线索引、格式化、折线解析、excerpt） | 通过；总计 222 项 |
+| 真实接口 | 驾车 `8556m/1019s/14 段`；步行 `9531m/7625s/26 段` | 均 `status=1` |
+| 真机 | `RouteCardProbeActivity`：卡片 → 全屏 | 通过，日志 `RouteCard: route loaded` |
+| 折线绘制 | 截图确认 | 通过：折线连通、起终点标记在两端、相机自动适配 |
+| Release | `assembleRelease -PuseDebugReleaseSigning` | 通过 |
+
+### 15.3 待定
+
+- **会话地图页（Phase 3 剩余）**：单地点与单路线查看已由 Dialog 覆盖，地图页只剩"汇总全部地点"的价值。建议先看真实使用后再决定。
+- `route_plan` 目前只支持驾车与步行；公交 / 骑行接口未接入。
+- 路线卡尚无缩略图（只有折线全屏），若需要列表内预览，可用静态图接口叠加折线。

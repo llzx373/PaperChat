@@ -33,12 +33,17 @@ data class CitationEntity(
     val longitude: Double? = null,
     val address: String? = null,
     val distanceMeters: Int? = null,
+    val routeJson: String? = null,
 ) {
     val isPlace: Boolean
         get() = kind == CitationKind.PLACE
+
+    val isRoute: Boolean
+        get() = kind == CitationKind.ROUTE
 }
 
 object CitationKind {
     const val WEB = "web"
     const val PLACE = "place"
+    const val ROUTE = "route"
 }

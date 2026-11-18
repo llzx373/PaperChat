@@ -76,12 +76,41 @@ object ConversationMarkdown {
                 if (messageCitations.isNotEmpty()) {
                     append("**来源**\n\n")
                     messageCitations.forEach { citation ->
-                        append(citation.idx)
-                            .append(". [")
-                            .append(citation.title.ifBlank { citation.url })
-                            .append("](")
-                            .append(citation.url)
-                            .append(")\n")
+                        append(citation.idx).append(". ")
+                        when {
+                            citation.isRoute -> {
+                                append(citation.title)
+                                append("（高德地图")
+                                citation.snippet?.takeIf { it.isNotBlank() }?.let {
+                                    append(" · ").append(it)
+                                }
+                                append("）\n")
+                            }
+
+                            citation.isPlace -> {
+                                append("[")
+                                append(citation.title.ifBlank { citation.url })
+                                append("](")
+                                append(citation.url)
+                                append(")")
+                                val details = listOfNotNull(
+                                    citation.address?.takeIf { it.isNotBlank() },
+                                    citation.distanceMeters?.let {
+                                        "距离 ${com.paperchat.network.map.formatDistance(it)}"
+                                    },
+                                ).joinToString(" · ")
+                                if (details.isNotEmpty()) append(" · ").append(details)
+                                append("\n")
+                            }
+
+                            else -> {
+                                append("[")
+                                append(citation.title.ifBlank { citation.url })
+                                append("](")
+                                append(citation.url)
+                                append(")\n")
+                            }
+                        }
                     }
                     append("\n")
                 }

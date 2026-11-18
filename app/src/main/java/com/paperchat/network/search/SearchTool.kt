@@ -26,6 +26,28 @@ sealed interface SourceItem {
         override val providerId: String get() = place.provider.id
         override val excerpt: String get() = place.excerpt
     }
+
+    data class Route(val route: com.paperchat.network.map.RouteSnapshot) : SourceItem {
+        override val title: String get() = "${route.originName} → ${route.destinationName}"
+        override val url: String get() = routeUrl(route)
+        override val providerId: String get() = com.paperchat.network.map.MapKind.AMAP.id
+        override val excerpt: String
+            get() = "${route.modeLabel} · ${route.summary}"
+    }
+}
+
+private fun routeUrl(route: com.paperchat.network.map.RouteSnapshot): String {
+    val encoder = { value: String -> java.net.URLEncoder.encode(value, "UTF-8") }
+    return "https://uri.amap.com/navigation" +
+        "?from=%.6f,%.6f,%s&to=%.6f,%.6f,%s&mode=%s&policy=1".format(
+            route.originLongitude,
+            route.originLatitude,
+            encoder(route.originName),
+            route.destinationLongitude,
+            route.destinationLatitude,
+            encoder(route.destinationName),
+            route.mode,
+        )
 }
 
 data class IndexedSource(
@@ -42,6 +64,10 @@ class SearchContext {
 
     fun registerPlaces(places: List<com.paperchat.network.map.MapPlace>): List<IndexedSource> =
         registerAll(places.map { SourceItem.Place(it) })
+
+    fun registerRoute(
+        route: com.paperchat.network.map.RouteSnapshot,
+    ): List<IndexedSource> = registerAll(listOf(SourceItem.Route(route)))
 
     private fun registerAll(sources: List<SourceItem>): List<IndexedSource> {
         val added = mutableListOf<IndexedSource>()
@@ -79,6 +105,7 @@ class SearchContext {
             val block = when (val source = entry.source) {
                 is SourceItem.Web -> source.formatWebBlock(entry.index)
                 is SourceItem.Place -> source.formatPlaceBlock(entry.index)
+                is SourceItem.Route -> source.formatRouteBlock(entry.index)
             }
             if (used + block.length > maxChars) break
             builder.append(block)
@@ -124,6 +151,21 @@ private fun SourceItem.Place.formatPlaceBlock(index: Int): String {
     }
 }
 
+private fun SourceItem.Route.formatRouteBlock(index: Int): String {
+    val route = this.route
+    return buildString {
+        append('[').append(index).append("] ")
+        append(route.originName).append(" → ").append(route.destinationName).append('\n')
+        append("方式: ").append(route.modeLabel).append('\n')
+        append("距离: ").append(com.paperchat.network.map.formatDistance(route.distanceMeters)).append('\n')
+        append("耗时: ").append(com.paperchat.network.map.formatDuration(route.durationSeconds)).append('\n')
+        if (route.stepLabels.isNotEmpty()) {
+            append("主要路段:\n")
+            route.stepLabels.forEach { label -> append("- ").append(label).append('\n') }
+        }
+    }
+}
+
 internal fun normalizeUrl(url: String): String =
     url.trim().substringBefore('#').trimEnd('/')
 
@@ -161,6 +203,58 @@ val WEB_SEARCH_TOOL = ToolDefinition(
         }
     },
 )
+
+val ROUTE_PLAN_TOOL = ToolDefinition(
+    name = "route_plan",
+    description = "规划起点到终点的驾车或步行路线，返回距离、耗时与主要路段。" +
+        "先确认起终点名称与坐标（可来自 map_search 结果），再调用。" +
+        "只提供查询到的路线信息，不要声称已开始导航。",
+    parameters = buildJsonObject {
+        put("type", "object")
+        putJsonObject("properties") {
+            putJsonObject("origin") {
+                put("type", "object")
+                put("description", "起点")
+                putJsonObject("properties") {
+                    putJsonObject("name") { put("type", "string") }
+                    putJsonObject("latitude") { put("type", "number") }
+                    putJsonObject("longitude") { put("type", "number") }
+                }
+                putJsonArray("required") {
+                    add("latitude")
+                    add("longitude")
+                }
+            }
+            putJsonObject("destination") {
+                put("type", "object")
+                put("description", "终点")
+                putJsonObject("properties") {
+                    putJsonObject("name") { put("type", "string") }
+                    putJsonObject("latitude") { put("type", "number") }
+                    putJsonObject("longitude") { put("type", "number") }
+                }
+                putJsonArray("required") {
+                    add("latitude")
+                    add("longitude")
+                }
+            }
+            putJsonObject("mode") {
+                put("type", "string")
+                put("description", "car（驾车，默认）或 walk（步行）")
+                putJsonArray("enum") {
+                    add("car")
+                    add("walk")
+                }
+            }
+        }
+        putJsonArray("required") {
+            add("origin")
+            add("destination")
+        }
+    },
+)
+
+val MERGE_SOURCES_RULE = "map_search 与 route_plan 的结果与 web_search 共用同一套 [1]、[2] 编号，引用方式完全相同。"
 
 val MAP_SEARCH_TOOL = ToolDefinition(
     name = "map_search",

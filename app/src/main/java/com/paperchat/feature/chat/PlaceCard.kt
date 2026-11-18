@@ -276,7 +276,7 @@ private fun SettledMap(
         AndroidView(
             modifier = Modifier
                 .fillMaxSize()
-                .paperRenderEffect(colors.isDark),
+                .mapPaperRenderEffect(colors.isDark),
             factory = { context ->
                 val view = TextureMapView(context)
                 view.onCreate(null)
@@ -301,7 +301,7 @@ private fun SettledMap(
 }
 
 @Composable
-private fun Modifier.paperRenderEffect(isDark: Boolean): Modifier {
+internal fun Modifier.mapPaperRenderEffect(isDark: Boolean): Modifier {
     val filter = remember(isDark) {
         val saturation = android.graphics.ColorMatrix().apply {
             setSaturation(if (isDark) 0.45f else 0.34f)

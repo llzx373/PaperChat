@@ -583,15 +583,21 @@ private fun SourcesSection(
         )
 
         visible.forEach { citation ->
-            if (citation.isPlace) {
-                PlaceCard(
+            when {
+                citation.isRoute -> RouteCard(
+                    citation = citation,
+                    onOpen = { onOpenPlace(citation) },
+                    modifier = Modifier.padding(vertical = 3.dp),
+                )
+
+                citation.isPlace -> PlaceCard(
                     citation = citation,
                     apiKey = com.paperchat.BuildConfig.AMAP_WEB_KEY,
                     onOpen = { onOpenPlace(citation) },
                     modifier = Modifier.padding(vertical = 3.dp),
                 )
-            } else {
-                SourceRow(
+
+                else -> SourceRow(
                     citation = citation,
                     highlighted = highlighted == citation.idx,
                     requester = requester,

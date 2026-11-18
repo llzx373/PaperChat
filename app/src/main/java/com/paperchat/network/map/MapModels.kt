@@ -39,16 +39,94 @@ data class MapRoute(
     val steps: List<MapRouteStep>,
     val origin: MapPlace,
     val destination: MapPlace,
+    val mode: MapRouteMode = MapRouteMode.DRIVING,
 ) {
     val summary: String
         get() = "${formatDistance(distanceMeters)} · ${formatDuration(durationSeconds)}"
+
+    val url: String
+        get() = "https://uri.amap.com/navigation?from=${origin.coordinate},${encodeQuery(origin.name)}" +
+            "&to=${destination.coordinate},${encodeQuery(destination.name)}" +
+            "&mode=${mode.id}&policy=1"
+
+    val points: List<Pair<Double, Double>>
+        get() = steps.flatMap { it.points }
+
+    val snapshot: RouteSnapshot
+        get() = RouteSnapshot(
+            originName = origin.name,
+            originLatitude = origin.latitude,
+            originLongitude = origin.longitude,
+            destinationName = destination.name,
+            destinationLatitude = destination.latitude,
+            destinationLongitude = destination.longitude,
+            distanceMeters = distanceMeters,
+            durationSeconds = durationSeconds,
+            mode = mode.id,
+            polyline = steps.mapNotNull { it.polyline }.joinToString(";"),
+            stepLabels = steps.map { it.instruction }.take(MAX_SNAPSHOT_STEPS),
+        )
+}
+
+enum class MapRouteMode(val id: String, val label: String) {
+    DRIVING("car", "驾车"),
+    WALKING("walk", "步行");
+
+    companion object {
+        fun fromId(id: String?): MapRouteMode = entries.firstOrNull { it.id == id } ?: DRIVING
+    }
 }
 
 data class MapRouteStep(
     val instruction: String,
     val distanceMeters: Int,
     val polyline: String?,
-)
+) {
+    val points: List<Pair<Double, Double>>
+        get() = parsePolyline(polyline.orEmpty())
+}
+
+@kotlinx.serialization.Serializable
+data class RouteSnapshot(
+    val originName: String,
+    val originLatitude: Double,
+    val originLongitude: Double,
+    val destinationName: String,
+    val destinationLatitude: Double,
+    val destinationLongitude: Double,
+    val distanceMeters: Int,
+    val durationSeconds: Int,
+    val mode: String,
+    val polyline: String,
+    val stepLabels: List<String> = emptyList(),
+) {
+    val summary: String
+        get() = "${formatDistance(distanceMeters)} · ${formatDuration(durationSeconds)}"
+
+    val origin: MapPlace
+        get() = MapPlace(
+            id = "origin",
+            name = originName,
+            latitude = originLatitude,
+            longitude = originLongitude,
+        )
+
+    val destination: MapPlace
+        get() = MapPlace(
+            id = "destination",
+            name = destinationName,
+            latitude = destinationLatitude,
+            longitude = destinationLongitude,
+        )
+
+    val points: List<Pair<Double, Double>>
+        get() = parsePolyline(polyline)
+
+    val modeLabel: String
+        get() = MapRouteMode.fromId(mode).label
+}
+
+internal const val MAX_SNAPSHOT_STEPS = 12
 
 data class MapGeocode(
     val formattedAddress: String,
@@ -84,3 +162,15 @@ internal fun formatDuration(seconds: Int): String {
 
 private fun encodeQuery(value: String): String =
     java.net.URLEncoder.encode(value, "UTF-8")
+
+private fun parsePolyline(polyline: String): List<Pair<Double, Double>> {
+    val points = mutableListOf<Pair<Double, Double>>()
+    for (pair in polyline.split(";")) {
+        val parts = pair.split(",")
+        if (parts.size != 2) continue
+        val lng = parts[0].trim().toDoubleOrNull()
+        val lat = parts[1].trim().toDoubleOrNull()
+        if (lng != null && lat != null) points += lng to lat
+    }
+    return points
+}

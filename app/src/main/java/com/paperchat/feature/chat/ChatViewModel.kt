@@ -72,10 +72,13 @@ import com.paperchat.network.ProviderProtocol
 import com.paperchat.network.ToolCall
 import com.paperchat.network.map.AmapWebClient
 import com.paperchat.network.map.MapOutcome
+import com.paperchat.network.map.MapPlace
+import com.paperchat.network.map.MapRouteMode
 import com.paperchat.network.search.SearchConfig
 import com.paperchat.network.search.SearchContext
 import com.paperchat.network.search.IndexedSource
 import com.paperchat.network.search.MAP_SEARCH_TOOL
+import com.paperchat.network.search.ROUTE_PLAN_TOOL
 import com.paperchat.network.search.SourceItem
 import com.paperchat.network.search.SearchKind
 import com.paperchat.network.search.SearchOutcome
@@ -108,6 +111,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.jsonPrimitive
 import java.io.File
 import java.util.UUID
@@ -2259,7 +2263,10 @@ class ChatViewModel(
                         toolRounds < MAX_TOOL_ROUNDS
                     val tools = buildList {
                         if (allowTools) add(WEB_SEARCH_TOOL)
-                        if (allowTools && expertAllowsMap(expert)) add(MAP_SEARCH_TOOL)
+                        if (allowTools && expertAllowsMap(expert)) {
+                            add(MAP_SEARCH_TOOL)
+                            add(ROUTE_PLAN_TOOL)
+                        }
                     }
                     val provider = active.provider
                     val endpointError = NetworkSecurity.validateEndpoint(
@@ -2533,7 +2540,9 @@ class ChatViewModel(
         mapKey: String,
         mapReference: MapReference?,
     ): ToolExecution {
-        val supported = calls.filter { it.name == WEB_SEARCH_NAME || it.name == MAP_SEARCH_NAME }
+        val supported = calls.filter {
+            it.name == WEB_SEARCH_NAME || it.name == MAP_SEARCH_NAME || it.name == ROUTE_PLAN_NAME
+        }
         if (supported.isEmpty()) {
             return ToolExecution(
                 messages = calls.map {
@@ -2565,6 +2574,16 @@ class ChatViewModel(
             val mapResult = executeMapSearch(mapCalls, userQuestion, mapKey, mapReference, context)
             bodiesByCallId += mapResult.bodies
             anySuccess = anySuccess || mapResult.anySuccess
+        }
+
+        val routeCalls = supported
+            .filter { it.name == ROUTE_PLAN_NAME }
+            .take(MAX_QUERIES_PER_ROUND)
+        if (routeCalls.isNotEmpty()) {
+            anyAttempted = true
+            val routeResult = executeRoutePlan(routeCalls, mapKey, context)
+            bodiesByCallId += routeResult.bodies
+            anySuccess = anySuccess || routeResult.anySuccess
         }
 
         if (!anyAttempted) {
@@ -2727,6 +2746,83 @@ class ChatViewModel(
         return ToolRoundResult(bodies, anySuccess)
     }
 
+    private suspend fun executeRoutePlan(
+        calls: List<ToolCall>,
+        mapKey: String,
+        context: SearchContext,
+    ): ToolRoundResult {
+        if (mapKey.isBlank()) {
+            return ToolRoundResult(
+                bodies = calls.associate {
+                    it.id to "map_unavailable: 地图服务未配置，请基于已有知识回答。"
+                },
+                anySuccess = false,
+            )
+        }
+
+        val requests = calls.map { call -> parseRouteRequest(call.arguments) }
+        val outcomes = coroutineScope {
+            requests.map { request ->
+                async {
+                    if (request == null) {
+                        MapOutcome.Failed("路线参数不完整，需要起终点坐标")
+                    } else {
+                        amapWebClient.route(
+                            apiKey = mapKey,
+                            origin = request.origin,
+                            destination = request.destination,
+                            mode = request.mode,
+                        )
+                    }
+                }
+            }.awaitAll()
+        }
+
+        var anySuccess = false
+        val indexed = outcomes.map { outcome ->
+            when (outcome) {
+                is MapOutcome.Success -> {
+                    anySuccess = true
+                    context.registerRoute(outcome.value.snapshot)
+                }
+                is MapOutcome.Failed -> emptyList()
+            }
+        }
+
+        val bodies = calls.indices.associate { index ->
+            val call = calls[index]
+            val body = when (val outcome = outcomes[index]) {
+                is MapOutcome.Failed -> "map_unavailable: ${outcome.message}"
+                is MapOutcome.Success -> context.format(indexed[index], MAP_MAX_CHARS)
+            }
+            call.id to body
+        }
+        return ToolRoundResult(bodies, anySuccess)
+    }
+
+    private fun parseRouteRequest(arguments: String): RouteRequest? {
+        val root = runCatching { json.parseToJsonElement(arguments).jsonObject }.getOrNull() ?: return null
+        val origin = root["origin"]?.let { parseRoutePoint(it) } ?: return null
+        val destination = root["destination"]?.let { parseRoutePoint(it) } ?: return null
+        val mode = MapRouteMode.fromId(
+            root["mode"]?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() },
+        )
+        return RouteRequest(origin, destination, mode)
+    }
+
+    private fun parseRoutePoint(element: JsonElement): MapPlace? {
+        val obj = runCatching { element.jsonObject }.getOrNull() ?: return null
+        val lat = obj["latitude"]?.jsonPrimitive?.contentOrNull?.toDoubleOrNull() ?: return null
+        val lng = obj["longitude"]?.jsonPrimitive?.contentOrNull?.toDoubleOrNull() ?: return null
+        val name = obj["name"]?.jsonPrimitive?.contentOrNull?.trim().orEmpty()
+        return MapPlace(
+            id = "",
+            name = name.ifBlank { "%.4f,%.4f".format(lat, lng) },
+            latitude = lat,
+            longitude = lng,
+        )
+    }
+
     private fun parseMapRequest(
         arguments: String,
         userQuestion: String,
@@ -2788,6 +2884,21 @@ class ChatViewModel(
                 longitude = source.place.longitude,
                 address = source.place.address.ifBlank { null },
                 distanceMeters = source.place.distanceMeters,
+            )
+
+            is SourceItem.Route -> CitationEntity(
+                id = UUID.randomUUID().toString(),
+                messageId = messageId,
+                idx = index,
+                title = source.title,
+                url = source.url,
+                domain = "高德地图",
+                snippet = source.excerpt.take(320).ifBlank { null },
+                provider = source.providerId,
+                kind = CitationKind.ROUTE,
+                routeJson = runCatching {
+                    json.encodeToString(source.route)
+                }.getOrNull(),
             )
         }
     }
@@ -3586,6 +3697,12 @@ class ChatViewModel(
         val radiusMeters: Int,
     )
 
+    private data class RouteRequest(
+        val origin: MapPlace,
+        val destination: MapPlace,
+        val mode: MapRouteMode,
+    )
+
     data class MapReference(
         val city: String,
         val latitude: Double? = null,
@@ -3605,6 +3722,7 @@ class ChatViewModel(
     companion object {
         private const val WEB_SEARCH_NAME = "web_search"
         private const val MAP_SEARCH_NAME = "map_search"
+        private const val ROUTE_PLAN_NAME = "route_plan"
         private const val MAP_MAX_CHARS = 6_000
         private const val MAP_DEFAULT_RADIUS = 3_000
         private const val MAX_TOOL_ROUNDS = 3
