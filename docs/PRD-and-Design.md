@@ -4,11 +4,11 @@
 | --- | --- |
 | 文档版本 | v1.0（当前实现基线） |
 | 日期 | 2026-11-18 |
-| 状态 | 与 `0.4.0-24` 实现同步 |
+| 状态 | 与 `0.4.0-25` 实现同步 |
 | 平台 | Android |
 | 应用名 | PaperChat |
 | 包名 | `com.paperchat` |
-| 当前版本 | `0.4.0-24`（仅 Debug） |
+| 当前版本 | `0.4.0-25`（仅 Debug） |
 | 目标版本 | `1.0.0` |
 | SDK | minSdk 35 / targetSdk 36 / compileSdk 37 |
 | 数据库 | Room v17 |
@@ -28,7 +28,7 @@
 - 版本名格式 `n.n.n-x`，例如 `0.4.0-22`；除非明确要求，否则只递增 `x`。
 - `versionCode` 每次构建递增，保持单调，避免覆盖安装失败。
 - APK 命名：`PaperChat-<versionName>-<variant>.apk`。
-- 当前 `versionCode = 27`，`versionName = 0.4.0-24`。
+- 当前 `versionCode = 29`，`versionName = 0.4.0-25`。
 - Release 变体已启用 R8、resource shrink、arm64-only 与原生库压缩；Baseline Profile、Macrobenchmark 已配置。`0.4.0-22` 以 Debug 签名 RC 形式手动发布到 Gitea，正式签名包尚未对外发布。
 
 ### 0.2 当前范围
