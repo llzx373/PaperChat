@@ -1,6 +1,7 @@
 package com.paperchat.data
 
 import com.paperchat.data.clarify.ClarifyStatus
+import com.paperchat.ui.markdown.mapFencesToReadableText
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -41,7 +42,8 @@ object ConversationMarkdown {
             }.forEach { message ->
                 append("## ").append(roleLabel(message.role)).append("\n\n")
                 if (message.content.isNotBlank()) {
-                    append(message.content.trim()).append("\n\n")
+                    // ```map 围栏在正文里是地点卡，导出时换成「名称 · 地址」文本，避免读成一段 JSON。
+                    append(mapFencesToReadableText(message.content.trim())).append("\n\n")
                 }
 
                 val messageAttachments = attachmentsByMessage[message.id].orEmpty()

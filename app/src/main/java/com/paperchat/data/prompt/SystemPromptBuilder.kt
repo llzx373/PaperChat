@@ -19,7 +19,10 @@ object SystemPromptBuilder {
         "已有 map_search 结果时不要重复解析。" +
         "地点结果与网页结果共用同一套 [1]、[2] 编号，引用方式完全相同。" +
         "绝对不要编造地点名称、地址或坐标；没有搜索结果时直接说明无法确认。" +
-        "不要声称已规划路线或已导航，只给出查询到的事实信息。"
+        "不要声称已规划路线或已导航，只给出查询到的事实信息。" +
+        "需要把地点放进正文时，使用 ```map 围栏包一段 JSON 数组，每个地点一个对象，" +
+        "字段为 name、address、latitude、longitude（可选 distanceMeters），最多 5 个；" +
+        "围栏里的地点只能来自 map_search 或 geocode 的返回结果，禁止编造。"
 
     fun build(
         expert: ExpertEntity?,

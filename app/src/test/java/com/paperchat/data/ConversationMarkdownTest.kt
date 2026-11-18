@@ -200,6 +200,34 @@ class ConversationMarkdownTest {
     }
 
     @Test
+    fun rendersMapFenceAsReadablePlaceLines() {
+        val messages = listOf(
+            MessageEntity(
+                id = "assistant",
+                conversationId = conversation.id,
+                role = MessageRole.ASSISTANT,
+                content = "推荐两个地方：\n\n" +
+                    "```map\n" +
+                    "[{\"name\": \"西湖\", \"address\": \"杭州西湖区\"}, {\"name\": \"灵隐寺\"}]\n" +
+                    "```",
+                createdAt = 2_000,
+            ),
+        )
+
+        val export = ConversationMarkdown.build(
+            conversation = conversation,
+            messages = messages,
+            citations = emptyList(),
+            exportedAt = 0,
+        )
+
+        assertTrue(export.markdown.contains("推荐两个地方："))
+        assertTrue(export.markdown.contains("西湖 · 杭州西湖区"))
+        assertTrue(export.markdown.contains("灵隐寺"))
+        assertFalse(export.markdown.contains("```map"))
+    }
+
+    @Test
     fun sanitizesFileName() {
         assertEquals("a_b_c_d.md", ConversationMarkdown.fileName("a/b:c*d"))
         assertEquals("PaperChat.md", ConversationMarkdown.fileName("   "))

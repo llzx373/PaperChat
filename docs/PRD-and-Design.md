@@ -486,7 +486,7 @@ URL: https://...
 - 长地名 / 长地址最多 2 行省略；无地址或无距离时只显示名称与「高德地图」。
 - 缩略图加载失败（断网、Key 无效、缺坐标）显示纸色占位 +「地图不可用」，不阻塞消息流。
 - 外链只允许 `https://uri.amap.com/...`，不引入 `androidamap://` / `intent://` 深链。
-- 正文内联 `map` 围栏块（FR-MAP-08）未实现。
+- 正文内联 `map` 围栏块（FR-MAP-08）已交付，见下文「FR-MAP-08 正文内联地点卡」。
 - 对应 FR-MAP-05、FR-MAP-06。
 
 #### FR-MAP-07 / FR-MAP-11 全屏交互地图 `[x]`
@@ -533,11 +533,25 @@ URL: https://...
 - 测试：`MapPickerLogicTest` 覆盖 `city` 优先、`city` 为空退 `district`、`district` 为空 / 反查为空退初始城市、兜底 trim 与空串、坐标格式化与设置页副标题；`TextureMapView` 长按、真实反查与 ABI 降级只有编译保证，真机未验证。
 - 对应 FR-MAP-12、backlog C-4。
 
+#### FR-MAP-08 正文内联地点卡 `[x]`
+
+- backlog C-3：`MdBlock` 新增 `MapPlaces(places: List<MdPlace>)`；`MdPlace(name, address = "", latitude = null, longitude = null, distanceMeters = null)` 与 `hasCoordinates` 定义在 `ui/markdown/Markdown.kt`，不进数据库、不进备份、不改 `CitationEntity`。
+- 解析：`MarkdownParser.fencedBlock` 在 language == `map` 且 `isFenceClosed(node)` 时用 `Json { ignoreUnknownKeys = true; isLenient = false }` 解析围栏正文，支持数组 `[{...}]` 与单个对象 `{...}`；`name` 必填非空（`stringField` 会 trim，全空白视为缺失），`latitude` / `longitude` 必须成对且落在 -90..90 / -180..180，`distanceMeters` 可选。先截断到前 5 个再逐项校验：第 6 个之后的条目本来就渲染不到，不该因为它的错误丢掉整块。
+- 降级：非法 JSON、空数组、缺 `name`、坐标只给一半或越界、坐标不是数字、条目不是对象、以及未闭合围栏（`isFenceClosed == false`）一律返回 `MdBlock.Code(language, code)`，与现有 Mermaid 未闭合口径一致；流式解析每 50ms 复用同一个 parser，未闭合围栏不抛异常、不产生空卡片。
+- 渲染：新增 `InlinePlaceCard`（`ui/markdown/InlinePlaceCard.kt`），沿用 `PlaceCard` 的 84×62 缩略图、`paperColorFilter` 纸色滤镜与 `MAP_UNAVAILABLE` 占位文案，输入换成 `MdPlace`；`MarkdownBlockView` 增加 `MdBlock.MapPlaces` 分支，逐卡纵向排列（间距 8dp）。
+  - 缩略图：坐标与 `BuildConfig.AMAP_WEB_KEY` 都有时用 `AmapWebClient.staticMapUrl`（`zoom=15`、168×124、单标记）+ `AsyncImage`；缺坐标、Key 为空或 `onError` 时显示纸色 +「地图不可用」。
+  - 文本：名称、地址各最多 2 行省略；底行有 `distanceMeters` 显示「距离 620 m」，否则显示 `formatCoordinate` 的 `经度, 纬度`；两者都没有时整行省略。
+  - 点击：`inlinePlaceUri`（顶层 internal 纯函数）复用 `MapPlace.url` 拼 `https://uri.amap.com/marker?position=lng,lat&name=...`，经 `isSafeWebUrl` 判定后才交给 `LocalUriHandler`；卡片整体与右侧图钉按钮都可点，没有坐标时不加点击、不报错，只显示文字卡。
+  - 正文地点卡不打开全屏交互地图，也不提供「保存为附件」：这两条仍属于来源区 `PlaceCard` / `RouteCard`。
+- 提示词：`SystemPromptBuilder.MAP_RULE` 增加围栏格式说明（```map + JSON 数组、字段 name / address / latitude / longitude、可选 distanceMeters、最多 5 个、只能用 `map_search` / `geocode` 返回的真实地点）；未新增 `ExpertRule`，地图规则关闭时整条 `MAP_RULE` 都不注入。
+- 导出：`ConversationMarkdown` 经 `mapFencesToReadableText`（与解析器同文件，保证围栏格式只有一处定义）把 `map` 围栏换成每个地点一行「名称 · 地址」；解析失败或未闭合的围栏原样保留，导出信息量只增不减。
+- 测试：`MarkdownParserTest` 覆盖合法数组 / 单对象、缺 name、name 全空白、坐标越界、坐标只给一半、非数字坐标、非法 JSON、空数组、非对象条目、超过 5 个截断、未闭合围栏、逐字符流式解析不抛异常、`inlinePlaceUri` 仅 https 且需要成对坐标、导出文本；`ConversationMarkdownTest` 覆盖导出后的「名称 · 地址」形态。`InlinePlaceCard` 的 Compose 渲染只有编译保证，未加仪器测试。
+- 对应 FR-MAP-08、backlog C-3。
+
 #### FR-MAP 未交付 `[ ]`
 
 | 编号 | 需求 | 状态 |
 | --- | --- | --- |
-| FR-MAP-08 | 正文 `map` 围栏块渲染为地点卡 | `[ ]` |
 | FR-MAP-09 | 会话地图页（汇总当前会话全部地点） | `[ ]`，单地点查看已由 Dialog 覆盖 |
 | FR-MAP-10 | 纸色地图样式（控制台样式文件） | `[ ]`，当前用 `RenderEffect` 过渡 |
 | FR-MAP-13 | 地图内 POI 搜索框 | `[ ]` |
@@ -548,6 +562,8 @@ C-10（把 `geocode` / `regeo` 暴露给模型）已交付，见上文「FR-MAP-
 C-1（地图快照附件）已交付，见上文「FR-MAP-14 地图快照附件」，未列入本表。
 
 C-2（旅行 / 本地生活专家）已交付，见上文「FR-MAP-15 旅行 / 本地生活专家」，未列入本表。
+
+C-3（正文内联地点卡）已交付，见上文「FR-MAP-08 正文内联地点卡」，未列入本表。
 
 C-4（地图选点）已交付，见上文「FR-MAP-12 地图选点」，未列入本表。
 
@@ -1513,6 +1529,7 @@ class AmapWebClient(
 - 数学公式在 CommonMark 解析前以保护状态机排除代码、链接 URL 与图片地址，处理转义美元、货币及未闭合流式尾部。
 - 公式使用 RaTeX 原生 Rust + Canvas 在 Default 线程解析与栅格化，Bitmap 缓存上限 16MB；不使用 WebView、CDN 或远程脚本。
 - 行内公式使用带缓存 `ReplacementSpan` 对齐基线；块公式支持居中、横向滚动、复制源码和失败回退；TalkBack 朗读「数学公式 + LaTeX 源码」。
+- 正文 `map` 围栏（FR-MAP-08）在围栏闭合后用 kotlinx.serialization 解析成 `MdBlock.MapPlaces`，渲染为内联地点卡；未闭合、非法 JSON 或字段不合规时退回 `MdBlock.Code`，因此流式高频解析时不会出现空卡片或异常。
 
 ### 5.9 密钥与安全
 
@@ -1555,7 +1572,7 @@ class AmapWebClient(
 
 ### 5.11 测试现状
 
-当前共有 47 个单元测试文件（295 个用例）与 28 个仪器测试文件，覆盖：
+当前共有 48 个单元测试文件（315 个用例）与 28 个仪器测试文件，覆盖：
 
 #### 单元测试（JVM）
 
@@ -1563,9 +1580,9 @@ class AmapWebClient(
 - 搜索：`DeepSeekSearchClientTest`、`BochaSearchClientTest`、`SearchServiceTest`、`SearchProviderPolicyTest`、`CitationParserTest`。
 - 地图与图片：`AmapWebClientTest`、`AmapUrlsTest`、`MapZoomTest`、`MapPolylineTest`、`MapCapabilityTest`、`ImageCacheKeysTest`、`ImageDiskCacheRebuildTest`、`SearchContextTest`（网页 / 地点 / 路线共用编号）、`ExpertRuleTest`（`MAP` 规则与旧数据继承）。
 - 上下文与附件：`ContextBudgetTest`、`ContextComposerTest`、`ContextOverflowTest`、`AttachmentBudgetTest`。
-- 对话数据：`ConversationMarkdownTest`、`ConversationBundleTest`、`GenerationOverridesTest`、`ModelDefaults2026Test`、`ModelFallbackTest`、`ClarifyProtocolTest`、`SystemPromptBuilderTest`。
+- 对话数据：`ConversationMarkdownTest`（含 `map` 围栏导出为「名称 · 地址」）、`ConversationBundleTest`、`GenerationOverridesTest`、`ModelDefaults2026Test`、`ModelFallbackTest`、`ClarifyProtocolTest`、`SystemPromptBuilderTest`。
 - 备份：`BackupCodecTest`、`UsageBackupCodecTest`。
-- 渲染：`MarkdownParserTest`、`MarkdownParserPerformanceTest`、`CodeHighlighterTest`、`TableColumnWidthTest`、`PaperColorContrastTest`、`PaperToneTest`、`PaperPageInsetTest`、`EmptyChatLayoutTest`。
+- 渲染：`MarkdownParserTest`（含 `map` 围栏：合法数组 / 单对象、缺 name、坐标越界或只给一半、非数字坐标、非法 JSON、空数组、非对象条目、超过 5 个截断、未闭合围栏、逐字符流式不抛异常、`inlinePlaceUri` 与导出文本）、`MarkdownParserPerformanceTest`、`CodeHighlighterTest`、`TableColumnWidthTest`、`PaperColorContrastTest`、`PaperToneTest`、`PaperPageInsetTest`、`EmptyChatLayoutTest`。
 - 设置 / 动效：`MotionPolicyTest`、`PageTransitionStyleTest`、`UsageHeatmapTest`。
 
 #### 仪器测试（Room / Compose）
@@ -1600,6 +1617,7 @@ class AmapWebClient(
 | 地图快照附件（FR-MAP-14） | MockWebServer 单测 + `MapZoomTest` 纯函数单测 + `compileDebugKotlin` / `lintDebug` | `staticMapBytes` 的字节、HTTP 500 与非 `image/*` 三条路径通过；`importMapSnapshot` 与「保存为附件」按钮仅有编译保证，真机保存 / 发送与失败提示未验证 |
 | 路线卡缩略图（C-11） | `AmapWebClientTest` + `MapPolylineTest` + `:app:testDebugUnitTest` / `:app:compileDebugKotlin` / `:app:lintDebug` | `staticMapUrl` 的 `paths` 编码形态与 `markers` 不变、单点 / 空折线不拼 `paths`；`samplePolyline` 首尾保留、数量上限、均匀取样、空 / 短列表原样返回；真机实际出图与弱网失败占位未验证 |
 | 地图选点（C-4） | `MapPickerLogicTest` 纯函数单测 + `:app:testDebugUnitTest` / `:app:compileDebugKotlin` / `:app:lintDebug` | `resolvePickerCity` 的 `city` → `district` → 兜底三条路径、trim 与空串、坐标格式化、设置页副标题均通过；`TextureMapView` 长按取点、真实反查地址与 ABI 降级只有编译保证，真机未验证 |
+| 正文内联地点卡（C-3） | `MarkdownParserTest` / `ConversationMarkdownTest` + `:app:testDebugUnitTest` / `:app:compileDebugKotlin` / `:app:lintDebug` | 合法数组与单对象解析、缺 name / name 全空白、坐标越界 / 只给一半 / 非数字、非法 JSON、空数组、非对象条目、超过 5 个截断、未闭合围栏、逐字符流式解析不抛异常、`inlinePlaceUri` 仅 https 且需要成对坐标、导出为「名称 · 地址」均通过；`InlinePlaceCard` 的实际排版、缩略图出图与弱网占位未做仪器测试与真机验证 |
 | 未验证 | — | x86_64 降级路径、`MapView` 与转场重入、地点 / 路线卡 Compose 测试、真机迁移 1→17 与 16→17 均未执行 |
 
 ---
@@ -1800,6 +1818,7 @@ docs/
 - 地点卡（静态缩略图 + 纸色占位）、路线卡（静态缩略图 + 起终点标记 + 抽稀折线、失败纸色占位）、`3dmap` 全屏交互地图、按 ABI 降级、Coil 磁盘缓存 64MB 与稳定缓存键。
 - 全屏地图「保存为附件」（FR-MAP-14）：`staticMapBytes` 拉静态图原图，`importMapSnapshot` 归一为 JPEG 后复用 `AttachmentKind.IMAGE`，无数据库迁移；入口受专家附件 / 地图规则门控。
 - 设置「地理参照」支持地图选点（FR-MAP-12）：长按取点 + 逆地理反查城市 / 地址，城市为空时依次退到区县与已有城市名；可「清除坐标」只留城市；复用 `3dmap` 全屏交互地图与 ABI 降级，无数据库 / 备份变更。
+- 正文内联地点卡（FR-MAP-08）：`map` 围栏解析为 `MdBlock.MapPlaces`，正文里渲染为地点卡（最多 5 个，缩略图、纸色滤镜与图钉外链与来源卡同口径）；非法 JSON、字段不合规或未闭合围栏退回代码块；Markdown 导出转成「名称 · 地址」。
 - 图片 / PDF / DOCX / TXT / MD 输入、压缩、附件持久化与孤儿清理。
 - 会话列表、搜索与最近搜索、置顶、归档、重命名、删除、清空、Markdown 导出与会话包导出。
 - 本地使用统计与年度热力图、`.paperchat` v2 备份与恢复。
@@ -1817,7 +1836,8 @@ docs/
 - 公交只取 `route.transits[0]` 一套方案，不展示换乘备选、票价（`cost`）与首末班车；骑行接口是 v4（`errcode` / `errmsg`），与 v3 的 `status` / `info` 分属两套约定，均由 `amapResponseError` 兼容，但无真机连续请求记录。
 - `web_search` / `map_search` / `route_plan` / `geocode` 共享 `MAX_TOOL_ROUNDS = 3`，每类每轮最多 2 条；混排时是否互相饿死未做压力测试。
 - Release 与 Debug 的高德 Key 同源（Gradle 属性或 `.env`）；Web Key 随 APK 分发，反编译可提取，需通过高德控制台的配额与告警自行管控，必要时轮换。
-- 地点来源在 Markdown 导出中为带坐标的链接 + 地址 / 距离，路线为文本摘要（不外链）；把地图卡渲染为图片（FR-MAP-16）未实现。
+- 地点来源在 Markdown 导出中为带坐标的链接 + 地址 / 距离，路线为文本摘要（不外链），正文 `map` 围栏导出为「名称 · 地址」每行一条；把地图卡渲染为图片（FR-MAP-16）未实现。
+- 正文地点卡（FR-MAP-08）只在消息正文里展示：点击打开高德网页，不打开全屏交互地图、也没有「保存为附件」；单条正文最多 5 个，超出截断；`InlinePlaceCard` 的实际排版、缩略图出图与弱网占位只有编译保证，未加仪器测试与真机验证。
 - `0.4.0-21` RC 使用 Debug 签名，无法覆盖安装到未来的正式签名包；切换前需备份并卸载重装。
 - 搜索使用 SQL LIKE；Android SQLite 无 FTS5，FTS4 中文分词不支持子串匹配，bigram 方案在当前数据量下收益不足，暂不建立 FTS 索引（见 [FTS 验证归档](./archive/Fts-Spike.md)）。
 - 2026 模型默认值表为静态规则，需要随服务商模型更新复核。

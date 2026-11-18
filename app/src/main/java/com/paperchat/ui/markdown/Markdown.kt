@@ -87,6 +87,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import org.commonmark.ext.autolink.AutolinkExtension
 import org.commonmark.ext.gfm.strikethrough.Strikethrough
 import org.commonmark.ext.gfm.strikethrough.StrikethroughExtension
@@ -128,6 +133,20 @@ data class MdListItem(
     val blocks: List<MdBlock>,
 )
 
+/**
+ * ```map 围栏里的一个地点（FR-MAP-08）。
+ *
+ * 只声明模型能可靠给出的字段：`name` 必填，`address` / 坐标 / 距离都可缺省。
+ * 没有坐标时正文地点卡只显示文字，缩略图退到纸色占位。
+ */
+data class MdPlace(
+    val name: String,
+    val address: String = "",
+    val latitude: Double? = null,
+    val longitude: Double? = null,
+    val distanceMeters: Int? = null,
+)
+
 sealed interface MdBlock {
     data class Paragraph(val inlines: List<MdInline>) : MdBlock
     data class Heading(val level: Int, val inlines: List<MdInline>) : MdBlock
@@ -136,6 +155,7 @@ sealed interface MdBlock {
     data class Quote(val children: List<MdBlock>) : MdBlock
     data class Code(val language: String?, val code: String) : MdBlock
     data class Mermaid(val source: String) : MdBlock
+    data class MapPlaces(val places: List<MdPlace>) : MdBlock
     data class MathBlock(val latex: String) : MdBlock
     data class Image(val url: String, val alt: String) : MdBlock
     data class Table(
@@ -276,11 +296,74 @@ object MarkdownParser {
     private fun fencedBlock(node: FencedCodeBlock): MdBlock {
         val language = node.info?.trim()?.substringBefore(' ')?.takeIf { it.isNotBlank() }
         val code = node.literal.orEmpty()
-        return if (language.equals("mermaid", ignoreCase = true) && isFenceClosed(node)) {
-            MdBlock.Mermaid(code.trimEnd())
-        } else {
-            MdBlock.Code(language, code)
+        // 未闭合的围栏一律当代码块：流式解析每 50ms 跑一次，半截围栏不能让正文卡闪成空块。
+        if (!isFenceClosed(node)) return MdBlock.Code(language, code)
+        return when {
+            language.equals("mermaid", ignoreCase = true) -> MdBlock.Mermaid(code.trimEnd())
+            language.equals("map", ignoreCase = true) ->
+                parseInlinePlaces(code)?.let { MdBlock.MapPlaces(it) } ?: MdBlock.Code(language, code)
+            else -> MdBlock.Code(language, code)
         }
+    }
+
+    /**
+     * 解析 ```map 围栏正文：JSON 数组 `[{...}]` 或单个对象 `{...}`，最多取前 [MAX_INLINE_PLACES] 个地点。
+     *
+     * 每项 `name` 必填且非空；`latitude` / `longitude` 可选，但必须成对且落在 -90..90 / -180..180；
+     * `distanceMeters` 可选。非法 JSON、空数组、缺 name、坐标只给一半或越界都返回 null，
+     * 由 [fencedBlock] 退回 [MdBlock.Code]，与 Mermaid 未闭合时的降级口径一致。
+     */
+    internal fun parseInlinePlaces(raw: String): List<MdPlace>? {
+        val text = raw.trim()
+        if (text.isEmpty()) return null
+        val root = runCatching { mapFenceJson.parseToJsonElement(text) }.getOrNull() ?: return null
+        val entries = when (root) {
+            is JsonArray -> root
+            is JsonObject -> JsonArray(listOf(root))
+            else -> return null
+        }
+        if (entries.isEmpty()) return null
+        // 先截断再校验：第 6 个之后的条目本来就渲染不到，不该因为它的错误丢掉整块地点。
+        return runCatching {
+            entries.take(MAX_INLINE_PLACES).map { entry -> (entry as JsonObject).toMdPlace() }
+        }.getOrNull()?.takeIf { it.isNotEmpty() }
+    }
+
+    private val mapFenceJson = Json {
+        ignoreUnknownKeys = true
+        isLenient = false
+    }
+
+    private const val MAX_INLINE_PLACES = 5
+
+    private fun JsonObject.toMdPlace(): MdPlace {
+        val name = stringField("name") ?: error("name 缺失")
+        val latitude = numberField("latitude")
+        val longitude = numberField("longitude")
+        check((latitude == null) == (longitude == null)) { "经纬度必须成对" }
+        check(latitude == null || latitude in -90.0..90.0) { "纬度越界" }
+        check(longitude == null || longitude in -180.0..180.0) { "经度越界" }
+        return MdPlace(
+            name = name,
+            address = stringField("address").orEmpty(),
+            latitude = latitude,
+            longitude = longitude,
+            distanceMeters = numberField("distanceMeters")?.toInt(),
+        )
+    }
+
+    private fun JsonObject.stringField(key: String): String? {
+        val element = this[key] ?: return null
+        if (element is JsonNull) return null
+        val primitive = element as? JsonPrimitive ?: return null
+        return primitive.content.trim().takeIf { it.isNotEmpty() }
+    }
+
+    private fun JsonObject.numberField(key: String): Double? {
+        val element = this[key] ?: return null
+        if (element is JsonNull) return null
+        val primitive = element as? JsonPrimitive ?: error("$key 不是数字")
+        return primitive.content.toDoubleOrNull()?.takeIf { it.isFinite() } ?: error("$key 不是数字")
     }
 
     private fun isFenceClosed(node: FencedCodeBlock): Boolean {
@@ -557,6 +640,60 @@ internal fun isSafeWebUrl(url: String): Boolean {
         scheme?.equals("https", ignoreCase = true) == true
 }
 
+private val mapFenceOpening = Regex("^ {0,3}(`{3,})[ \\t]*map([ \\t].*)?$", RegexOption.IGNORE_CASE)
+
+private fun mapFenceOpeningLength(line: String): Int? =
+    mapFenceOpening.matchEntire(line)?.groupValues?.get(1)?.length
+
+private fun isMapFenceClosing(line: String, fenceLength: Int): Boolean {
+    val trimmed = line.trimStart(' ')
+    if (line.length - trimmed.length > 3) return false
+    val fence = trimmed.takeWhile { it == '`' }
+    if (fence.length < fenceLength || fence.length < 3) return false
+    return trimmed.drop(fence.length).isBlank()
+}
+
+/**
+ * 把正文里的 ```map 围栏换成可读文本（每个地点一行「名称 · 地址」），供 Markdown 导出使用。
+ *
+ * 导出直接写原文时 `map` 围栏会变成代码块，读起来就是一段 JSON；
+ * 解析失败或围栏未闭合时原样保留，不吞内容（导出的信息量只增不减）。
+ */
+internal fun mapFencesToReadableText(content: String): String {
+    if (!content.contains("```")) return content
+    val lines = content.lines()
+    val output = StringBuilder(content.length)
+    var replaced = false
+    var index = 0
+    while (index < lines.size) {
+        val fenceLength = mapFenceOpeningLength(lines[index])
+        if (fenceLength == null) {
+            output.append(lines[index]).append('\n')
+            index++
+            continue
+        }
+        var closing = index + 1
+        while (closing < lines.size && !isMapFenceClosing(lines[closing], fenceLength)) closing++
+        if (closing >= lines.size) {
+            lines.subList(index, lines.size).forEach { output.append(it).append('\n') }
+            break
+        }
+        val places = MarkdownParser.parseInlinePlaces(lines.subList(index + 1, closing).joinToString("\n"))
+        if (places == null) {
+            lines.subList(index, closing + 1).forEach { output.append(it).append('\n') }
+        } else {
+            places.forEach { place ->
+                output.append(place.name)
+                if (place.address.isNotBlank()) output.append(" · ").append(place.address)
+                output.append('\n')
+            }
+            replaced = true
+        }
+        index = closing + 1
+    }
+    return if (replaced) output.toString().trimEnd('\n') else content
+}
+
 private val LocalMarkdownImageOpener = staticCompositionLocalOf<(MdBlock.Image) -> Unit> { {} }
 
 @Composable
@@ -768,6 +905,13 @@ private fun MarkdownBlockView(
         is MdBlock.Code -> CodeBlockView(block, decorated)
 
         is MdBlock.Mermaid -> MermaidBlockView(block, decorated)
+
+        is MdBlock.MapPlaces -> Column(
+            modifier = decorated.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            block.places.forEach { place -> InlinePlaceCard(place = place) }
+        }
 
         is MdBlock.MathBlock -> MathBlockView(block, decorated)
 

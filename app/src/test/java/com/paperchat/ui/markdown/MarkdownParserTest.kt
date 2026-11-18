@@ -100,6 +100,157 @@ class MarkdownParserTest {
     }
 
     @Test
+    fun parsesClosedMapFenceIntoInlinePlaces() {
+        val blocks = MarkdownParser.parse(
+            """
+            ```map
+            [
+              {"name": "西湖", "address": "杭州西湖区", "latitude": 30.2509, "longitude": 120.1446, "distanceMeters": 620},
+              {"name": "灵隐寺"}
+            ]
+            ```
+            """.trimIndent(),
+        )
+
+        val map = blocks.single() as MdBlock.MapPlaces
+        assertThat(map.places).hasSize(2)
+        assertThat(map.places[0]).isEqualTo(
+            MdPlace(
+                name = "西湖",
+                address = "杭州西湖区",
+                latitude = 30.2509,
+                longitude = 120.1446,
+                distanceMeters = 620,
+            ),
+        )
+        assertThat(map.places[1]).isEqualTo(MdPlace(name = "灵隐寺"))
+        assertThat(map.places[1].latitude).isNull()
+        assertThat(map.places[1].longitude).isNull()
+    }
+
+    @Test
+    fun parsesSingleMapObjectAsOnePlace() {
+        val map = MarkdownParser.parse(
+            """
+            ```map
+            {"name": "西湖", "latitude": 30.2509, "longitude": 120.1446}
+            ```
+            """.trimIndent(),
+        ).single() as MdBlock.MapPlaces
+
+        assertThat(map.places).containsExactly(
+            MdPlace(name = "西湖", latitude = 30.2509, longitude = 120.1446),
+        )
+    }
+
+    @Test
+    fun invalidMapFenceFallsBackToCodeBlock() {
+        val bodies = listOf(
+            """[{"address": "杭州"}]""",
+            """[{"name": "   "}]""",
+            """[{"name": "西湖", "latitude": 91.0, "longitude": 120.0}]""",
+            """[{"name": "西湖", "latitude": -90.5, "longitude": 120.0}]""",
+            """[{"name": "西湖", "latitude": 30.0, "longitude": 181.0}]""",
+            """[{"name": "西湖", "latitude": 30.0}]""",
+            """[{"name": "西湖", "longitude": 120.0}]""",
+            """[{"name": "西湖", "latitude": "北纬30度", "longitude": 120.0}]""",
+            """not json""",
+            """[]""",
+            """{"address": "杭州"}""",
+            """["西湖"]""",
+        )
+
+        bodies.forEach { body ->
+            val code = MarkdownParser.parse("```map\n$body\n```").single() as MdBlock.Code
+            assertThat(code.language).isEqualTo("map")
+            assertThat(code.code).contains(body)
+        }
+    }
+
+    @Test
+    fun truncatesMapFenceToFivePlaces() {
+        val body = (1..7).joinToString(",", prefix = "[", postfix = "]") { """{"name": "P$it"}""" }
+
+        val map = MarkdownParser.parse("```map\n$body\n```").single() as MdBlock.MapPlaces
+
+        assertThat(map.places.map { it.name }).containsExactly("P1", "P2", "P3", "P4", "P5").inOrder()
+    }
+
+    @Test
+    fun keepsUnclosedMapFenceAsCodeWhileStreaming() {
+        val code = MarkdownParser.parse(
+            """
+            ```map
+            [{"name": "西湖", "latitude": 30.2509, "longitude": 120.1446}]
+            """.trimIndent(),
+        ).single() as MdBlock.Code
+
+        assertThat(code.language).isEqualTo("map")
+        assertThat(code.code).contains("西湖")
+    }
+
+    @Test
+    fun streamingMapFenceDoesNotThrowBeforeClosure() {
+        val document = "前言。\n\n" +
+            "```map\n" +
+            "[{\"name\": \"西湖\", \"latitude\": 30.2509, \"longitude\": 120.1446}]\n" +
+            "```\n\n尾声。"
+        val closingIndex = document.lastIndexOf("```")
+        var parsed: ParsedMarkdown? = null
+        var end = 0
+        while (end < document.length) {
+            end = (end + 1).coerceAtMost(document.length)
+            parsed = MarkdownParser.parseStreaming(parsed, document.substring(0, end))
+            if (end < closingIndex + 3) {
+                assertThat(parsed.blocks.filterIsInstance<MdBlock.MapPlaces>()).isEmpty()
+            }
+        }
+
+        assertThat(parsed!!.blocks.filterIsInstance<MdBlock.MapPlaces>().single().places)
+            .containsExactly(MdPlace(name = "西湖", latitude = 30.2509, longitude = 120.1446))
+        assertThat(parsed!!.blocks).isEqualTo(MarkdownParser.parse(document))
+    }
+
+    @Test
+    fun inlinePlaceCardUsesHttpsAmapUriOnlyWithCoordinates() {
+        val place = MdPlace(
+            name = "西湖 景区",
+            address = "杭州西湖区",
+            latitude = 30.2509,
+            longitude = 120.1446,
+        )
+
+        val uri = inlinePlaceUri(place)
+        assertThat(uri).isNotNull()
+        assertThat(uri!!.startsWith("https://uri.amap.com/marker?position=120.1446,30.2509")).isTrue()
+        assertThat(isSafeWebUrl(uri)).isTrue()
+        assertThat(inlinePlaceUri(MdPlace(name = "西湖"))).isNull()
+        assertThat(inlinePlaceUri(MdPlace(name = "西湖", latitude = 30.2509))).isNull()
+        assertThat(inlinePlaceFootnote(MdPlace(name = "西湖", distanceMeters = 620))).isEqualTo("距离 620 m")
+        assertThat(inlinePlaceFootnote(MdPlace(name = "西湖"))).isNull()
+    }
+
+    @Test
+    fun mapFenceExportTextUsesNameAndAddressAndKeepsBrokenPayload() {
+        val content = """
+            ```map
+            [{"name": "西湖", "address": "杭州西湖区"}, {"name": "灵隐寺"}]
+            ```
+
+            ```map
+            not json
+            ```
+        """.trimIndent()
+
+        val text = mapFencesToReadableText(content)
+
+        assertThat(text).contains("西湖 · 杭州西湖区")
+        assertThat(text).contains("灵隐寺")
+        assertThat(text).contains("```map\nnot json\n```")
+        assertThat(text).doesNotContain("\"address\"")
+    }
+
+    @Test
     fun parsesTableColumnAlignments() {
         val table = MarkdownParser.parse(
             """
