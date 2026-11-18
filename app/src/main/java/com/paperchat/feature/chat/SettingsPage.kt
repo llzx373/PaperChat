@@ -946,6 +946,7 @@ fun SettingsPage(
                 "API Key 使用 Android Keystore 加密存储，不写入日志，也不会包含在 Markdown 或 .paperchat 备份中。\n\n" +
                 "备份会包含会话、设置、附件与使用统计，导出后由你选择的存储位置负责保护；替换恢复会清除现有密钥。\n\n" +
                 "开启搜索时，你的问题会发送给所选的搜索服务商（DeepSeek / Bocha）；对话内容会发送给所选模型服务商。\n\n" +
+                "调用高德地图 Web 服务时会发送查询词与地理参照坐标，并取回地点信息；交互地图由高德 SDK 渲染。应用不申请定位权限。\n\n" +
                 "AI 生成的内容可能不准确，请自行核实。",
             onDismiss = { dialog = null },
         )

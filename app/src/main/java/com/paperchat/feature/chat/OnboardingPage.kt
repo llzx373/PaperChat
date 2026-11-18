@@ -68,8 +68,8 @@ fun OnboardingPage(
         )
         Spacer(Modifier.height(20.dp))
         IntroPoint(
-            title = "搜索会联网",
-            body = "开启搜索后，你的问题会发送给所选的搜索服务商。",
+            title = "搜索与地图会联网",
+            body = "开启搜索后，你的问题会发送给所选的搜索服务商；地图检索会把查询词与地理参照发送给高德。",
         )
 
         if (!hasModel) {
