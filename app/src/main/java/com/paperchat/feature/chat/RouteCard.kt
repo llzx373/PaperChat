@@ -25,6 +25,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -54,6 +55,7 @@ import com.amap.api.maps.model.MarkerOptions
 import com.amap.api.maps.model.PolylineOptions
 import com.paperchat.data.CitationEntity
 import com.paperchat.network.map.AmapWebClient
+import com.paperchat.network.map.MapPlace
 import com.paperchat.network.map.RouteSnapshot
 import com.paperchat.network.map.mapZoomForSpan
 import com.paperchat.network.map.samplePolyline
@@ -226,6 +228,7 @@ private fun routeThumbnailUrl(
 @Composable
 fun RouteViewerDialog(
     citation: CitationEntity,
+    apiKey: String,
     onDismiss: () -> Unit,
     onSaveSnapshot: (() -> Unit)? = null,
 ) {
@@ -234,6 +237,9 @@ fun RouteViewerDialog(
     val uriHandler = LocalUriHandler.current
     // x86_64 等缺少 3dmap 原生库的 ABI 上不创建 TextureMapView，避免 UnsatisfiedLinkError。
     val mapSupported = MapCapability.isSupported
+    // 地图实例由 Dialog 持有：选中搜索结果后要移动相机。
+    val mapState = remember { mutableStateOf<TextureMapView?>(null) }
+    var locatedPlace by remember { mutableStateOf<MapPlace?>(null) }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -247,13 +253,37 @@ fun RouteViewerDialog(
             if (!mapSupported) {
                 UnsupportedMapPlaceholder(modifier = Modifier.fillMaxSize())
             } else if (route != null && route.points.size >= 2) {
-                RouteMap(route = route, modifier = Modifier.fillMaxSize())
+                RouteMap(
+                    route = route,
+                    mapState = mapState,
+                    locatedPlace = locatedPlace,
+                    modifier = Modifier.fillMaxSize(),
+                )
             } else {
                 Text(
                     text = "该路线没有可绘制的坐标",
                     style = MaterialTheme.typography.bodyMedium,
                     color = colors.inkTertiary,
                     modifier = Modifier.align(Alignment.Center),
+                )
+            }
+
+            // FR-MAP-13：圆心取起终点中点；不支持交互地图或路线画不出来时不显示搜索框。
+            if (mapSupported && route != null && route.points.size >= 2) {
+                MapSearchOverlay(
+                    apiKey = apiKey,
+                    centerProvider = { routeSearchCenter(route) },
+                    onPick = { place ->
+                        locatedPlace = place
+                        mapState.value.moveCameraTo(
+                            latitude = place.latitude,
+                            longitude = place.longitude,
+                            zoom = SEARCH_RESULT_ZOOM,
+                        )
+                    },
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(top = 36.dp, start = 12.dp, end = 56.dp),
                 )
             }
 
@@ -353,10 +383,14 @@ fun RouteViewerDialog(
 @Composable
 private fun RouteMap(
     route: RouteSnapshot,
+    mapState: MutableState<TextureMapView?>,
+    locatedPlace: MapPlace?,
     modifier: Modifier = Modifier,
 ) {
     val colors = PaperTheme.colors
     val points = remember(route.polyline) { route.points }
+    // 搜索结果的临时 marker：不动路线折线与起终点标记。
+    val locatedMarker = remember { SearchMarkerHolder() }
 
     Box(modifier = modifier.background(colors.washSubtle)) {
         AndroidView(
@@ -399,9 +433,15 @@ private fun RouteMap(
                     uiSettings.isZoomControlsEnabled = true
                     uiSettings.isMyLocationButtonEnabled = false
                 }
+                mapState.value = view
                 view
             },
-            onRelease = { view -> view.onDestroy() },
+            update = { view -> locatedMarker.sync(view.map, locatedPlace) },
+            onRelease = { view ->
+                locatedMarker.marker = null
+                mapState.value = null
+                view.onDestroy()
+            },
         )
     }
 }

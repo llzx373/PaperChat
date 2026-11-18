@@ -548,13 +548,27 @@ URL: https://...
 - 测试：`MarkdownParserTest` 覆盖合法数组 / 单对象、缺 name、name 全空白、坐标越界、坐标只给一半、非数字坐标、非法 JSON、空数组、非对象条目、超过 5 个截断、未闭合围栏、逐字符流式解析不抛异常、`inlinePlaceUri` 仅 https 且需要成对坐标、导出文本；`ConversationMarkdownTest` 覆盖导出后的「名称 · 地址」形态。`InlinePlaceCard` 的 Compose 渲染只有编译保证，未加仪器测试。
 - 对应 FR-MAP-08、backlog C-3。
 
+#### FR-MAP-13 地图内 POI 搜索框 `[x]`
+
+- backlog C-7：新增 `MapSearchOverlay`（`MapSearchOverlay.kt`），`PlaceViewerDialog` / `RouteViewerDialog` 在地图上方叠加同一组件，参数为 `apiKey`、`centerProvider: () -> Pair<Double, Double>`、`onPick: (MapPlace) -> Unit`、`modifier`。
+- 提交（键盘「搜索」或右侧「搜索」）调用 `AmapWebClient.searchAround(radiusMeters = MAP_SEARCH_RADIUS_METERS = 3_000, count = MAP_SEARCH_RESULT_COUNT = 5)`，圆心由 `centerProvider` 现取：地点页读 `TextureMapView.map.cameraPosition.target`（取不到时回退地点坐标），路线页取起终点中点（`routeSearchCenter`）。
+- 结果最多 5 条，每条名称与「地址 · 距离」各 1 行省略（`searchResultSubtitle`：地址优先 → 追加距离 → 两者都空退回坐标）；点一条回调 `onPick` 并收起列表，关键词保留以便再搜。
+- 状态文案：请求中「正在搜索…」、失败取 `MapOutcome.Failed.message`（如「地图网络连接失败」「高德 Web Key 未配置」）、空结果「附近没有找到地点」；不弹 Toast，网络失败不崩溃。请求走 `rememberCoroutineScope`，`SearchRequest` 持有 `Job` 与自增序号：提交新关键词先 `cancel()` 上一条，回调按序号丢弃过期结果，旧请求不会覆盖新状态。
+- 键盘：`BasicTextField` + `KeyboardOptions(imeAction = ImeAction.Search)`；进入地图页不请求焦点，因此不会自动弹键盘。
+- 选中结果：相机移到该点（`SEARCH_RESULT_ZOOM = 16f`），并用独立 `Marker` 标出（`BitmapDescriptorFactory.defaultMarker(HUE_AZURE)` 蓝色 + 标题「搜索结果」），原地点 marker、路线折线与起终点 marker 都不变；地点页底部信息条内容不变，只在顶部追加一行「已定位：<名称>」。marker 由 `AndroidView.update` 里的 `SearchMarkerHolder.sync` 维护，`onRelease` 置空。
+- 地图实例由 Dialog 用 `remember { mutableStateOf<TextureMapView?>(null) }` 持有，`factory` 里赋值、`onRelease` 里置空并 `onDestroy`；`TextureMapView` 仍只在 `AndroidView(factory, onRelease)` 内创建 / 销毁，转场与 Dialog 重入安全。
+- `MapCapability.isSupported == false`、地点没有坐标或路线画不出折线时不渲染搜索框，其余降级表现不变。
+- `RouteViewerDialog` 新增 `apiKey: String` 参数，`ChatScreen` 沿用 `PlaceViewerDialog` 的 `BuildConfig.AMAP_WEB_KEY` 注入方式。
+- 不改数据库、备份与 `map_search` 工具行为，不申请定位权限：搜索框只服务查看器。
+- 测试：`MapSearchLogicTest` 覆盖结果副标题（地址 / 距离 / 坐标兜底 / trim）与路线圆心（中点、负坐标、非有限值回退起点）；搜索框本身依赖 Compose / Android，只有编译与 lint 保证，未加仪器测试与真机验证。
+- 对应 FR-MAP-13、backlog C-7。
+
 #### FR-MAP 未交付 `[ ]`
 
 | 编号 | 需求 | 状态 |
 | --- | --- | --- |
 | FR-MAP-09 | 会话地图页（汇总当前会话全部地点） | `[ ]`，单地点查看已由 Dialog 覆盖 |
 | FR-MAP-10 | 纸色地图样式（控制台样式文件） | `[ ]`，当前用 `RenderEffect` 过渡 |
-| FR-MAP-13 | 地图内 POI 搜索框 | `[ ]` |
 | FR-MAP-16 | 导出时把地图卡渲染为图片 | `[ ]`，当前导出为文本 / 链接摘要 |
 
 C-10（把 `geocode` / `regeo` 暴露给模型）已交付，见上文「FR-MAP-01 / FR-MAP-02 地理编码工具 `geocode`」，未列入本表。
@@ -566,6 +580,8 @@ C-2（旅行 / 本地生活专家）已交付，见上文「FR-MAP-15 旅行 / �
 C-3（正文内联地点卡）已交付，见上文「FR-MAP-08 正文内联地点卡」，未列入本表。
 
 C-4（地图选点）已交付，见上文「FR-MAP-12 地图选点」，未列入本表。
+
+C-7（地图内 POI 搜索框）已交付，见上文「FR-MAP-13 地图内 POI 搜索框」，未列入本表。
 
 补强与测试缺口见 §5.11。
 
@@ -1832,7 +1848,7 @@ docs/
 - Release 变体只含 `arm64-v8a` 并压缩原生库，`0.4.0-22` APK 约 40.4MB（其中 `3dmap` 原生库约 11.5MB；引入前 28.87MB）；Debug 仍含 `arm64-v8a` 与 `x86_64`。
 - 高德 `3dmap` 只提供 `arm64-v8a` / `armeabi-v7a` 原生库，x86_64 设备不提供交互地图：地点卡 / 路线卡的全屏地图按 ABI 降级为纸色占位与「此设备不支持交互地图」文本提示，列表缩略图（Web 静态图）不受影响。
 - 纸色地图（FR-MAP-10）受高德控制台样式文件阻塞，当前用 `RenderEffect` 降饱和 + 暖色偏移过渡。
-- 会话地图页（FR-MAP-09）未实现；地图选点（FR-MAP-12）已交付，但只提供单点参照，不支持搜索框选点与多地点收藏；地图快照附件（FR-MAP-14）只覆盖地点 / 路线查看器的当前视野，不含「周边 POI 摘要」。
+- 会话地图页（FR-MAP-09）未实现；地图选点（FR-MAP-12）只提供单点参照，选点弹窗里没有搜索框（搜索框只在地点 / 路线查看器里，见 FR-MAP-13），也不支持多地点收藏；查看器的附近搜索固定半径 3 km、最多 5 条，不翻页、不按类目筛选；地图快照附件（FR-MAP-14）只覆盖地点 / 路线查看器的当前视野，不含「周边 POI 摘要」。
 - 公交只取 `route.transits[0]` 一套方案，不展示换乘备选、票价（`cost`）与首末班车；骑行接口是 v4（`errcode` / `errmsg`），与 v3 的 `status` / `info` 分属两套约定，均由 `amapResponseError` 兼容，但无真机连续请求记录。
 - `web_search` / `map_search` / `route_plan` / `geocode` 共享 `MAX_TOOL_ROUNDS = 3`，每类每轮最多 2 条；混排时是否互相饿死未做压力测试。
 - Release 与 Debug 的高德 Key 同源（Gradle 属性或 `.env`）；Web Key 随 APK 分发，反编译可提取，需通过高德控制台的配额与告警自行管控，必要时轮换。

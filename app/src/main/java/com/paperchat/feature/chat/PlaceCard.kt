@@ -24,6 +24,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -55,6 +56,7 @@ import com.amap.api.maps.model.LatLng
 import com.amap.api.maps.model.MarkerOptions
 import com.paperchat.data.CitationEntity
 import com.paperchat.network.map.AmapWebClient
+import com.paperchat.network.map.MapPlace
 import com.paperchat.network.map.formatDistance
 import com.paperchat.ui.theme.PaperTheme
 
@@ -205,6 +207,9 @@ fun PlaceViewerDialog(
     val longitude = citation.longitude
     // x86_64 等缺少 3dmap 原生库的 ABI 上不创建 TextureMapView，避免 UnsatisfiedLinkError。
     val mapSupported = MapCapability.isSupported
+    // 地图实例由 Dialog 持有：搜索框要读当前相机中心，选中结果后还要移动相机。
+    val mapState = remember { mutableStateOf<TextureMapView?>(null) }
+    var locatedPlace by remember { mutableStateOf<MapPlace?>(null) }
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -222,6 +227,8 @@ fun PlaceViewerDialog(
                     latitude = latitude,
                     longitude = longitude,
                     title = citation.title,
+                    mapState = mapState,
+                    locatedPlace = locatedPlace,
                     modifier = Modifier.fillMaxSize(),
                 )
             } else {
@@ -230,6 +237,27 @@ fun PlaceViewerDialog(
                     style = MaterialTheme.typography.bodyMedium,
                     color = colors.inkTertiary,
                     modifier = Modifier.align(Alignment.Center),
+                )
+            }
+
+            // FR-MAP-13：ABI 不支持交互地图或地点没有坐标时不显示搜索框（没有圆心可搜）。
+            if (mapSupported && latitude != null && longitude != null) {
+                MapSearchOverlay(
+                    apiKey = apiKey,
+                    centerProvider = {
+                        mapState.value.cameraCenterOrNull() ?: (latitude to longitude)
+                    },
+                    onPick = { place ->
+                        locatedPlace = place
+                        mapState.value.moveCameraTo(
+                            latitude = place.latitude,
+                            longitude = place.longitude,
+                            zoom = SEARCH_RESULT_ZOOM,
+                        )
+                    },
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(top = 36.dp, start = 12.dp, end = 56.dp),
                 )
             }
 
@@ -255,6 +283,17 @@ fun PlaceViewerDialog(
                     .background(colors.paperElevated.copy(alpha = 0.94f))
                     .padding(horizontal = 20.dp, vertical = 16.dp),
             ) {
+                // 搜索只是辅助定位：信息条仍以原地点为准，只在顶部追加一行「已定位」。
+                locatedPlace?.let { place ->
+                    Text(
+                        text = "已定位：${place.name}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = colors.accent,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(bottom = 4.dp),
+                    )
+                }
                 Text(
                     text = citation.title,
                     style = MaterialTheme.typography.titleMedium,
@@ -306,9 +345,13 @@ private fun SettledMap(
     latitude: Double,
     longitude: Double,
     title: String,
+    mapState: MutableState<TextureMapView?>,
+    locatedPlace: MapPlace?,
     modifier: Modifier = Modifier,
 ) {
     val colors = PaperTheme.colors
+    // 搜索结果的 marker 与原始地点 marker 分开：搜索只做辅助定位，不覆盖原地点。
+    val locatedMarker = remember { SearchMarkerHolder() }
     Box(modifier = modifier.background(colors.washSubtle)) {
         AndroidView(
             modifier = Modifier
@@ -330,9 +373,15 @@ private fun SettledMap(
                     uiSettings.isZoomControlsEnabled = true
                     uiSettings.isMyLocationButtonEnabled = false
                 }
+                mapState.value = view
                 view
             },
-            onRelease = { view -> view.onDestroy() },
+            update = { view -> locatedMarker.sync(view.map, locatedPlace) },
+            onRelease = { view ->
+                locatedMarker.marker = null
+                mapState.value = null
+                view.onDestroy()
+            },
         )
     }
 }

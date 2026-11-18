@@ -1280,6 +1280,7 @@ private fun ChatPage(
             val route = remember(place.routeJson) { place.decodeRoute() }
             RouteViewerDialog(
                 citation = place,
+                apiKey = com.paperchat.BuildConfig.AMAP_WEB_KEY,
                 onDismiss = { viewerPlace = null },
                 onSaveSnapshot = if (canSaveSnapshot && route != null) {
                     {
