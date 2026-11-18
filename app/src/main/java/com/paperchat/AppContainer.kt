@@ -38,10 +38,14 @@ class AppContainer(context: Context) {
         appContext,
         attachmentStore,
     )
+    val amapWebClient: AmapWebClient = AmapWebClient()
     val repository: ConversationRepository = ConversationRepository(
         dao = database.chatDao(),
         database = database,
         attachmentStore = attachmentStore,
+        amapWebClient = amapWebClient,
+        // 导出会话包时用同一把 Web Key 拉静态图；Key 为空则不生成图片，只导出文本来源行。
+        mapApiKey = BuildConfig.AMAP_WEB_KEY,
     )
     val settingsStore: SettingsStore = SettingsStore(appContext, secretStore)
     val expertRepository: ExpertRepository = ExpertRepository(
@@ -64,7 +68,6 @@ class AppContainer(context: Context) {
     val connectionTester: ConnectionTester = ConnectionTester(llmClientFactory, usageRecorder)
     val modelListClient: ModelListClient = ModelListClient()
     val searchService: SearchService = SearchService()
-    val amapWebClient: AmapWebClient = AmapWebClient()
     val storageManager: StorageManager = StorageManager(appContext)
     val backupService: com.paperchat.data.backup.BackupService =
         com.paperchat.data.backup.BackupService(

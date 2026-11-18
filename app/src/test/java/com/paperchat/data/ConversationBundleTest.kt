@@ -170,6 +170,110 @@ class ConversationBundleTest {
         }
     }
 
+    @Test
+    fun writerPacksExtraMapImageEntries() {
+        val bundle = ConversationBundle(
+            fileName = "论文精读.zip",
+            markdown = "# 论文精读\n",
+            files = emptyList(),
+            extraFiles = listOf(
+                ConversationBundleFileBytes(
+                    entryName = "maps/001-西湖.jpg",
+                    bytes = byteArrayOf(9, 8, 7),
+                ),
+            ),
+        )
+        val output = ByteArrayOutputStream()
+
+        ConversationBundleWriter.write(output, bundle)
+
+        val entries = readEntries(output.toByteArray())
+        assertArrayEquals(byteArrayOf(9, 8, 7), entries["maps/001-西湖.jpg"])
+        assertEquals("# 论文精读\n", entries[ConversationBundleWriter.MARKDOWN_ENTRY]?.toString(Charsets.UTF_8))
+    }
+
+    @Test
+    fun builderLinksMapImagesIntoMarkdownAndExtraFiles() {
+        val message = MessageEntity(
+            id = "assistant",
+            conversationId = conversation.id,
+            role = MessageRole.ASSISTANT,
+            content = "推荐西湖。",
+            createdAt = 1_000,
+        )
+        val citation = CitationEntity(
+            id = "place",
+            messageId = "assistant",
+            idx = 1,
+            title = "西湖",
+            url = "https://uri.amap.com/marker?position=120.14,30.25",
+            domain = null,
+            snippet = null,
+            provider = "amap",
+            kind = CitationKind.PLACE,
+            latitude = 30.25,
+            longitude = 120.14,
+        )
+
+        val bundle = ConversationBundleBuilder.build(
+            conversation = conversation,
+            messages = listOf(message),
+            citations = listOf(citation),
+            mapImages = listOf(
+                MapExportImage(
+                    citationId = "place",
+                    entryName = "maps/001-西湖.jpg",
+                    bytes = byteArrayOf(1, 2),
+                ),
+            ),
+            exportedAt = 0,
+        )
+
+        assertTrue(bundle.markdown.contains("![西湖](maps/001-西湖.jpg)"))
+        assertEquals(
+            listOf("maps/001-西湖.jpg"),
+            bundle.extraFiles.map { it.entryName },
+        )
+        assertArrayEquals(byteArrayOf(1, 2), bundle.extraFiles.single().bytes)
+        // 附件条目与地图图片互不影响
+        assertTrue(bundle.files.isEmpty())
+    }
+
+    @Test
+    fun keepsCitationsTextOnlyWhenMapImagesMissing() {
+        val message = MessageEntity(
+            id = "assistant",
+            conversationId = conversation.id,
+            role = MessageRole.ASSISTANT,
+            content = "推荐西湖。",
+            createdAt = 1_000,
+        )
+        val citation = CitationEntity(
+            id = "place",
+            messageId = "assistant",
+            idx = 1,
+            title = "西湖",
+            url = "https://uri.amap.com/marker?position=120.14,30.25",
+            domain = null,
+            snippet = null,
+            provider = "amap",
+            kind = CitationKind.PLACE,
+            latitude = 30.25,
+            longitude = 120.14,
+        )
+
+        val bundle = ConversationBundleBuilder.build(
+            conversation = conversation,
+            messages = listOf(message),
+            citations = listOf(citation),
+            exportedAt = 0,
+        )
+
+        assertTrue(bundle.markdown.contains("[西湖](https://uri.amap.com/marker?position=120.14,30.25)"))
+        assertFalse(bundle.markdown.contains("!["))
+        assertTrue(bundle.extraFiles.isEmpty())
+    }
+
     private fun readEntries(bytes: ByteArray): Map<String, ByteArray> {
         val entries = mutableMapOf<String, ByteArray>()
         ZipInputStream(ByteArrayInputStream(bytes)).use { zip ->

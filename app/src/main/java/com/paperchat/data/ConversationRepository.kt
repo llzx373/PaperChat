@@ -5,6 +5,7 @@ import com.paperchat.data.attachments.AttachmentStore
 import com.paperchat.data.attachments.DraftAttachment
 import com.paperchat.data.clarify.ClarifyStatus
 import com.paperchat.data.settings.GenerationOverrides
+import com.paperchat.network.map.AmapWebClient
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -17,6 +18,9 @@ class ConversationRepository(
     private val dao: ChatDao,
     private val database: PaperChatDatabase,
     private val attachmentStore: AttachmentStore,
+    private val amapWebClient: AmapWebClient = AmapWebClient(),
+    /** 高德 Web Key，只用于导出时拉静态图；为空则会话包不含地图图片。 */
+    private val mapApiKey: String = "",
 ) {
     private val generationJson = Json { ignoreUnknownKeys = true }
 
@@ -438,7 +442,30 @@ class ConversationRepository(
             citations = citations,
             clarifications = clarifications,
             attachments = attachments,
+            mapImages = renderMapImages(citations),
         )
+    }
+
+    /**
+     * 给会话包渲染地点 / 路线静态图（FR-MAP-16）。
+     *
+     * 只在「导出会话包」里调用，单文件 Markdown 导出不生成图片。Key 未配置时直接跳过；
+     * 单张失败已由 [ConversationMapImages] 过滤，这里再兜一层异常，保证网络异常时仍能导出
+     * 不含地图图片的包，而不是让整次导出失败。
+     */
+    private suspend fun renderMapImages(citations: List<CitationEntity>): List<MapExportImage> {
+        if (mapApiKey.isBlank() || citations.isEmpty()) return emptyList()
+        return try {
+            ConversationMapImages.render(
+                citations = citations,
+                apiKey = mapApiKey,
+                client = amapWebClient,
+            )
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (_: Exception) {
+            emptyList()
+        }
     }
 
     private suspend fun refreshPreview(conversationId: String, updatedAt: Long? = null) {

@@ -238,7 +238,8 @@ class AmapWebClient(
      * 拉取静态地图原图（`/v3/staticmap` 返回 PNG）。
      *
      * 与 [request] 不同，这里期望的是二进制图片而不是 JSON，因此不复用 JSON 解析逻辑；
-     * 超时沿用 [amapClient] 的 8 秒连接 / 20 秒读取。
+     * 超时沿用 [amapClient] 的 8 秒连接 / 20 秒读取，超时按 [java.io.IOException] 归入失败。
+     * [paths] 供路线缩略图 / 导出图用，编码规则见 [staticMapUrl]。
      */
     suspend fun staticMapBytes(
         apiKey: String,
@@ -248,6 +249,7 @@ class AmapWebClient(
         width: Int = 1024,
         height: Int = 768,
         markers: List<MapPlace> = emptyList(),
+        paths: List<List<Pair<Double, Double>>> = emptyList(),
     ): MapOutcome<ByteArray> = withContext(Dispatchers.IO) {
         if (apiKey.isBlank()) return@withContext MapOutcome.Failed("高德 Web Key 未配置")
 
@@ -260,6 +262,7 @@ class AmapWebClient(
                 width = width,
                 height = height,
                 markers = markers,
+                paths = paths,
             )
         }.getOrElse { return@withContext MapOutcome.Failed("地图请求地址无效") }
 

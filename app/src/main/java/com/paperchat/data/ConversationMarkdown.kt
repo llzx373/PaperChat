@@ -14,6 +14,16 @@ data class ConversationExport(
 object ConversationMarkdown {
     private val timeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm")
 
+    /**
+     * 生成 Markdown 正文。
+     *
+     * [mapImageEntries] 是 `citationId → zip 内 entry`（如 `maps/001-西湖.jpg`），只有「导出会话包」
+     * （[ConversationBundleBuilder]）才传：有 entry 时在地点 / 路线来源行之后追加
+     * `![标题](maps/00x-….jpg)`。单文件 Markdown 导出（[ConversationRepository.buildConversationMarkdown]）
+     * 不传，保持只写链接与地址 / 距离文本、不生成图片。
+     *
+     * 图片一律用 zip 内相对路径引用，导出的 Markdown 里不出现高德 Web Key。
+     */
     fun build(
         conversation: ConversationEntity,
         messages: List<MessageEntity>,
@@ -21,6 +31,7 @@ object ConversationMarkdown {
         clarifications: List<ClarificationEntity> = emptyList(),
         attachments: List<AttachmentEntity> = emptyList(),
         attachmentEntries: Map<String, String> = emptyMap(),
+        mapImageEntries: Map<String, String> = emptyMap(),
         exportedAt: Long = System.currentTimeMillis(),
     ): ConversationExport {
         val citationsByMessage = citations.groupBy { it.messageId }
@@ -87,6 +98,7 @@ object ConversationMarkdown {
                                     append(" · ").append(it)
                                 }
                                 append("）\n")
+                                appendMapImage(mapImageEntries[citation.id], citation.title)
                             }
 
                             citation.isPlace -> {
@@ -103,6 +115,7 @@ object ConversationMarkdown {
                                 ).joinToString(" · ")
                                 if (details.isNotEmpty()) append(" · ").append(details)
                                 append("\n")
+                                appendMapImage(mapImageEntries[citation.id], citation.title)
                             }
 
                             else -> {
@@ -123,6 +136,18 @@ object ConversationMarkdown {
             fileName = fileName(conversation.title),
             markdown = body.trimEnd() + "\n",
         )
+    }
+
+    /**
+     * 在地点 / 路线来源行之后追加地图图片。没有 entry（单文件 Markdown 导出、Key 未配置、
+     * 该张渲染失败）时什么都不做，来源行保持纯文本形态。
+     */
+    private fun StringBuilder.appendMapImage(entry: String?, title: String) {
+        if (entry.isNullOrBlank()) return
+        val label = title.ifBlank { "地图" }
+            .replace("[", "［")
+            .replace("]", "］")
+        append("![").append(label).append("](").append(entry).append(")\n")
     }
 
     fun fileName(title: String): String {

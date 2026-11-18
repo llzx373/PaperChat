@@ -563,13 +563,25 @@ URL: https://...
 - 测试：`MapSearchLogicTest` 覆盖结果副标题（地址 / 距离 / 坐标兜底 / trim）与路线圆心（中点、负坐标、非有限值回退起点）；搜索框本身依赖 Compose / Android，只有编译与 lint 保证，未加仪器测试与真机验证。
 - 对应 FR-MAP-13、backlog C-7。
 
+#### FR-MAP-16 会话包导出地图图片 `[x]`
+
+- backlog C-8：新增 `data/ConversationMapImages.kt`（纯 JVM + 现有 `AmapWebClient`）。`ConversationMapImages.render(citations, apiKey, client)` 只处理 `isPlace`（必须有经纬度）与 `isRoute`（`routeJson` 能解出 `RouteSnapshot`），按 `idx` 排序、最多 `MAX_IMAGES = 20` 张。
+- 地点：`staticMapBytes(zoom = 15, width = 480, height = 360, markers = [place])`。路线：起终点中点为视野中心、`zoom = mapZoomForSpan(纬度跨度, 经度跨度)`、`markers = [origin, destination]`、`paths = [samplePolyline(points)]`；`staticMapBytes` 为此新增 `paths` 参数并转发给 `staticMapUrl`，既有调用默认空列表、请求形态不变。
+- entry 名 `maps/001-<安全标题>.jpg`：清洗规则从附件那套抽成 `internal fun sanitizeExportName(raw, fallback, maxLength)`（`ConversationBundle.kt`），标题截断 40 字、空标题用「地图」，空格与 `( ) [ ]` 换成 `_`（路线标题里的 `→` 保留，如 `maps/001-西湖_→_灵隐寺.jpg`）；编号只按成功出图的顺序连续排列，失败不占号。
+- `ConversationBundle` 新增 `extraFiles: List<ConversationBundleFileBytes>`（`entryName` + `bytes`）；`ConversationBundleWriter.write` 在磁盘附件之后写入这些 entry，`会话.md` 仍固定在第一位。
+- `ConversationMarkdown.build` 新增 `mapImageEntries: Map<String, String> = emptyMap()`（citationId → zip entry）：地点 / 路线来源行之后追加 `![标题](maps/00x-….jpg)`，标题里的 `[` `]` 换成全角；没有 entry 时行为与之前完全一致。单文件 Markdown 导出（`ConversationRepository.buildConversationMarkdown`）不传该参数，所以只有「导出会话包」包含地图图片。
+- `ConversationRepository` 构造参数新增 `amapWebClient` 与 `mapApiKey`（默认 `AmapWebClient()` + 空 Key，仪器测试无需改动）；`AppContainer` 用同一个 `amapWebClient` 与 `BuildConfig.AMAP_WEB_KEY` 注入。
+- 降级：Key 为空直接返回空列表、不发请求；单张 HTTP 错误 / 非 `image/*` / 网络异常 / 超时（`amapClient()` 的 8 秒连接、20 秒读取）只跳过该张；`renderMapImages` 再兜一层异常（`CancellationException` 重抛）。网络全挂时导出包退回纯文本来源行，导出本身不会失败。
+- 无数据库迁移、不改 `.paperchat` 备份格式（这是会话导出包，与备份无关）；Markdown 一律用 zip 内相对路径引用图片，Web Key 不写进导出内容。
+- 测试：`ConversationMapImagesTest`（MockWebServer）覆盖空 Key 不发请求、缺坐标地点 / 网页来源 / 坏 `routeJson` / 缺必填字段跳过、entry 命名与清洗、标题截断 40 字、单张失败不占编号、最多 20 张且按 `idx` 顺序、路线的 markers / paths / 中点 / 跨度 zoom；`ConversationMarkdownTest` 覆盖有 / 无 `mapImageEntries` 的输出差异；`ConversationBundleTest` 用 `ByteArrayOutputStream` + `ZipInputStream` 断言 `maps/…jpg` 写进 zip。断言里不出现真实 Key。
+- 对应 FR-MAP-16、backlog C-8。
+
 #### FR-MAP 未交付 `[ ]`
 
 | 编号 | 需求 | 状态 |
 | --- | --- | --- |
 | FR-MAP-09 | 会话地图页（汇总当前会话全部地点） | `[ ]`，单地点查看已由 Dialog 覆盖 |
 | FR-MAP-10 | 纸色地图样式（控制台样式文件） | `[ ]`，当前用 `RenderEffect` 过渡 |
-| FR-MAP-16 | 导出时把地图卡渲染为图片 | `[ ]`，当前导出为文本 / 链接摘要 |
 
 C-10（把 `geocode` / `regeo` 暴露给模型）已交付，见上文「FR-MAP-01 / FR-MAP-02 地理编码工具 `geocode`」，未列入本表。
 
@@ -582,6 +594,8 @@ C-3（正文内联地点卡）已交付，见上文「FR-MAP-08 正文内联地�
 C-4（地图选点）已交付，见上文「FR-MAP-12 地图选点」，未列入本表。
 
 C-7（地图内 POI 搜索框）已交付，见上文「FR-MAP-13 地图内 POI 搜索框」，未列入本表。
+
+C-8（FR-MAP-16 会话包导出地图图片）已交付，见上文「FR-MAP-16 会话包导出地图图片」，未列入本表。
 
 补强与测试缺口见 §5.11。
 
@@ -686,7 +700,7 @@ C-7（地图内 POI 搜索框）已交付，见上文「FR-MAP-13 地图内 POI 
 - 搜索框为空时显示最近 10 条有结果的搜索词；点击复用，「清除」清空历史。
 - 从搜索结果进入时激活命中消息所在分支。
 - 支持重命名、置顶、归档、删除、清空全部；删除与清空需二次确认。归档会话从主列表隐藏，通过「已归档（N）」展开。
-- 单会话可导出 Markdown 或含附件的会话包 zip：活动分支、来源列表、澄清记录；不包含 Key。
+- 单会话可导出 Markdown 或含附件的会话包 zip：活动分支、来源列表、澄清记录；不包含 Key。会话包额外含 `maps/` 下的地点 / 路线静态图，单文件 Markdown 只有文本来源行。
 - 清空全部删除会话、消息、来源、摘要、澄清与附件；使用统计保留。
 
 ### 3.9 设置与外观
@@ -1588,15 +1602,15 @@ class AmapWebClient(
 
 ### 5.11 测试现状
 
-当前共有 48 个单元测试文件（315 个用例）与 28 个仪器测试文件，覆盖：
+当前共有 50 个单元测试文件（338 个用例）与 28 个仪器测试文件，覆盖：
 
 #### 单元测试（JVM）
 
 - 协议与网络：`ChatCompletionsClientTest`、`DeepSeekResponsesClientTest`、`AnthropicClientTest`、`TokenUsageParsingTest`、`ConnectionTesterTest`、`NetworkSecurityTest`。
 - 搜索：`DeepSeekSearchClientTest`、`BochaSearchClientTest`、`SearchServiceTest`、`SearchProviderPolicyTest`、`CitationParserTest`。
-- 地图与图片：`AmapWebClientTest`、`AmapUrlsTest`、`MapZoomTest`、`MapPolylineTest`、`MapCapabilityTest`、`ImageCacheKeysTest`、`ImageDiskCacheRebuildTest`、`SearchContextTest`（网页 / 地点 / 路线共用编号）、`ExpertRuleTest`（`MAP` 规则与旧数据继承）。
+- 地图与图片：`AmapWebClientTest`、`AmapUrlsTest`、`MapZoomTest`、`MapPolylineTest`、`MapCapabilityTest`、`ConversationMapImagesTest`（导出时地点 / 路线静态图的筛选、命名与降级）、`ImageCacheKeysTest`、`ImageDiskCacheRebuildTest`、`SearchContextTest`（网页 / 地点 / 路线共用编号）、`ExpertRuleTest`（`MAP` 规则与旧数据继承）。
 - 上下文与附件：`ContextBudgetTest`、`ContextComposerTest`、`ContextOverflowTest`、`AttachmentBudgetTest`。
-- 对话数据：`ConversationMarkdownTest`（含 `map` 围栏导出为「名称 · 地址」）、`ConversationBundleTest`、`GenerationOverridesTest`、`ModelDefaults2026Test`、`ModelFallbackTest`、`ClarifyProtocolTest`、`SystemPromptBuilderTest`。
+- 对话数据：`ConversationMarkdownTest`（含 `map` 围栏导出为「名称 · 地址」、有 / 无 `mapImageEntries` 的来源行差异）、`ConversationBundleTest`（含 `maps/…jpg` 写入 zip 与题注引用）、`GenerationOverridesTest`、`ModelDefaults2026Test`、`ModelFallbackTest`、`ClarifyProtocolTest`、`SystemPromptBuilderTest`。
 - 备份：`BackupCodecTest`、`UsageBackupCodecTest`。
 - 渲染：`MarkdownParserTest`（含 `map` 围栏：合法数组 / 单对象、缺 name、坐标越界或只给一半、非数字坐标、非法 JSON、空数组、非对象条目、超过 5 个截断、未闭合围栏、逐字符流式不抛异常、`inlinePlaceUri` 与导出文本）、`MarkdownParserPerformanceTest`、`CodeHighlighterTest`、`TableColumnWidthTest`、`PaperColorContrastTest`、`PaperToneTest`、`PaperPageInsetTest`、`EmptyChatLayoutTest`。
 - 设置 / 动效：`MotionPolicyTest`、`PageTransitionStyleTest`、`UsageHeatmapTest`。
@@ -1634,6 +1648,7 @@ class AmapWebClient(
 | 路线卡缩略图（C-11） | `AmapWebClientTest` + `MapPolylineTest` + `:app:testDebugUnitTest` / `:app:compileDebugKotlin` / `:app:lintDebug` | `staticMapUrl` 的 `paths` 编码形态与 `markers` 不变、单点 / 空折线不拼 `paths`；`samplePolyline` 首尾保留、数量上限、均匀取样、空 / 短列表原样返回；真机实际出图与弱网失败占位未验证 |
 | 地图选点（C-4） | `MapPickerLogicTest` 纯函数单测 + `:app:testDebugUnitTest` / `:app:compileDebugKotlin` / `:app:lintDebug` | `resolvePickerCity` 的 `city` → `district` → 兜底三条路径、trim 与空串、坐标格式化、设置页副标题均通过；`TextureMapView` 长按取点、真实反查地址与 ABI 降级只有编译保证，真机未验证 |
 | 正文内联地点卡（C-3） | `MarkdownParserTest` / `ConversationMarkdownTest` + `:app:testDebugUnitTest` / `:app:compileDebugKotlin` / `:app:lintDebug` | 合法数组与单对象解析、缺 name / name 全空白、坐标越界 / 只给一半 / 非数字、非法 JSON、空数组、非对象条目、超过 5 个截断、未闭合围栏、逐字符流式解析不抛异常、`inlinePlaceUri` 仅 https 且需要成对坐标、导出为「名称 · 地址」均通过；`InlinePlaceCard` 的实际排版、缩略图出图与弱网占位未做仪器测试与真机验证 |
+| 会话包地图图片（FR-MAP-16 / C-8） | `ConversationMapImagesTest` + `ConversationMarkdownTest` / `ConversationBundleTest` + `:app:testDebugUnitTest` / `:app:compileDebugKotlin` / `:app:lintDebug` | MockWebServer 断言空 Key 不发请求、缺坐标地点 / 网页来源 / 坏 `routeJson` 跳过、entry 命名 `maps/001-<标题>.jpg` 与清洗、标题截断 40 字、单张失败不占编号、最多 20 张且按 `idx` 排序、路线的 markers / paths / 中点 / 跨度 zoom；zip 内 `maps/…jpg` 条目与 Markdown 题注引用均通过；真机导出与真实 Key 出图未验证 |
 | 未验证 | — | x86_64 降级路径、`MapView` 与转场重入、地点 / 路线卡 Compose 测试、真机迁移 1→17 与 16→17 均未执行 |
 
 ---
@@ -1652,6 +1667,7 @@ app/src/main/java/com/paperchat/
 │   ├── ClarificationEntity.kt
 │   ├── ConversationBundle.kt
 │   ├── ConversationEntity.kt
+│   ├── ConversationMapImages.kt
 │   ├── ConversationMarkdown.kt
 │   ├── ConversationRepository.kt
 │   ├── CitationEntity.kt
@@ -1788,7 +1804,7 @@ app/src/main/java/com/paperchat/
         ├── Theme.kt
         └── Type.kt
 
-app/src/test/java/com/paperchat/          # 44 个单元测试（251 个用例）
+app/src/test/java/com/paperchat/          # 50 个单元测试（338 个用例）
 app/src/androidTest/java/com/paperchat/   # 28 个仪器测试
 baselineprofile/                          # Baseline Profile 与 Macrobenchmark
 app/src/release/java/com/paperchat/benchmark/
@@ -1835,6 +1851,7 @@ docs/
 - 全屏地图「保存为附件」（FR-MAP-14）：`staticMapBytes` 拉静态图原图，`importMapSnapshot` 归一为 JPEG 后复用 `AttachmentKind.IMAGE`，无数据库迁移；入口受专家附件 / 地图规则门控。
 - 设置「地理参照」支持地图选点（FR-MAP-12）：长按取点 + 逆地理反查城市 / 地址，城市为空时依次退到区县与已有城市名；可「清除坐标」只留城市；复用 `3dmap` 全屏交互地图与 ABI 降级，无数据库 / 备份变更。
 - 正文内联地点卡（FR-MAP-08）：`map` 围栏解析为 `MdBlock.MapPlaces`，正文里渲染为地点卡（最多 5 个，缩略图、纸色滤镜与图钉外链与来源卡同口径）；非法 JSON、字段不合规或未闭合围栏退回代码块；Markdown 导出转成「名称 · 地址」。
+- 会话包导出地图图片（FR-MAP-16）：地点 / 路线来源在 zip 的 `maps/` 下各出一张 480×360 静态图（最多 20 张），Markdown 按 zip 内相对路径引用；Key 未配置或单张失败只跳过图片，导出照常完成，单文件 Markdown 导出不含图。
 - 图片 / PDF / DOCX / TXT / MD 输入、压缩、附件持久化与孤儿清理。
 - 会话列表、搜索与最近搜索、置顶、归档、重命名、删除、清空、Markdown 导出与会话包导出。
 - 本地使用统计与年度热力图、`.paperchat` v2 备份与恢复。
@@ -1852,7 +1869,7 @@ docs/
 - 公交只取 `route.transits[0]` 一套方案，不展示换乘备选、票价（`cost`）与首末班车；骑行接口是 v4（`errcode` / `errmsg`），与 v3 的 `status` / `info` 分属两套约定，均由 `amapResponseError` 兼容，但无真机连续请求记录。
 - `web_search` / `map_search` / `route_plan` / `geocode` 共享 `MAX_TOOL_ROUNDS = 3`，每类每轮最多 2 条；混排时是否互相饿死未做压力测试。
 - Release 与 Debug 的高德 Key 同源（Gradle 属性或 `.env`）；Web Key 随 APK 分发，反编译可提取，需通过高德控制台的配额与告警自行管控，必要时轮换。
-- 地点来源在 Markdown 导出中为带坐标的链接 + 地址 / 距离，路线为文本摘要（不外链），正文 `map` 围栏导出为「名称 · 地址」每行一条；把地图卡渲染为图片（FR-MAP-16）未实现。
+- 地点来源在 Markdown 导出中为带坐标的链接 + 地址 / 距离，路线为文本摘要（不外链），正文 `map` 围栏导出为「名称 · 地址」每行一条；地图卡渲染为图片（FR-MAP-16）只覆盖「导出会话包」，单文件 Markdown 导出仍不含图片。导出图最多 20 张、按来源编号（`idx`）取前 20 个可渲染的来源，超出部分静默丢弃；Key 未配置、配额超限或网络异常时该张（甚至整批）跳过，来源行退回文本，不做重试与进度提示。导出图固定 480×360（`scale=2`），不按来源视角裁剪，水印与审图号原样保留。
 - 正文地点卡（FR-MAP-08）只在消息正文里展示：点击打开高德网页，不打开全屏交互地图、也没有「保存为附件」；单条正文最多 5 个，超出截断；`InlinePlaceCard` 的实际排版、缩略图出图与弱网占位只有编译保证，未加仪器测试与真机验证。
 - `0.4.0-21` RC 使用 Debug 签名，无法覆盖安装到未来的正式签名包；切换前需备份并卸载重装。
 - 搜索使用 SQL LIKE；Android SQLite 无 FTS5，FTS4 中文分词不支持子串匹配，bigram 方案在当前数据量下收益不足，暂不建立 FTS 索引（见 [FTS 验证归档](./archive/Fts-Spike.md)）。

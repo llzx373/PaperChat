@@ -228,6 +228,121 @@ class ConversationMarkdownTest {
     }
 
     @Test
+    fun appendsMapImagesForPlaceAndRouteCitations() {
+        val messages = listOf(
+            MessageEntity(
+                id = "assistant",
+                conversationId = conversation.id,
+                role = MessageRole.ASSISTANT,
+                content = "推荐西湖，路线如下。",
+                createdAt = 2_000,
+            ),
+        )
+        val citations = listOf(
+            CitationEntity(
+                id = "place",
+                messageId = "assistant",
+                idx = 1,
+                title = "西湖",
+                url = "https://uri.amap.com/marker?position=120.14,30.25",
+                domain = null,
+                snippet = null,
+                provider = "amap",
+                kind = CitationKind.PLACE,
+                latitude = 30.25,
+                longitude = 120.14,
+                address = "西湖区龙井路",
+                distanceMeters = 1_200,
+            ),
+            CitationEntity(
+                id = "route",
+                messageId = "assistant",
+                idx = 2,
+                title = "西湖 → 灵隐寺",
+                url = "https://uri.amap.com/navigation?from=120.14,30.25&to=120.1,30.24",
+                domain = null,
+                snippet = "12.3 km · 26 分钟",
+                provider = "amap",
+                kind = CitationKind.ROUTE,
+                routeJson = "{}",
+            ),
+        )
+
+        val withImages = ConversationMarkdown.build(
+            conversation = conversation,
+            messages = messages,
+            citations = citations,
+            mapImageEntries = mapOf(
+                "place" to "maps/001-西湖.jpg",
+                "route" to "maps/002-西湖_灵隐寺.jpg",
+            ),
+            exportedAt = 0,
+        )
+
+        assertTrue(
+            withImages.markdown.contains(
+                "1. [西湖](https://uri.amap.com/marker?position=120.14,30.25) · 西湖区龙井路 · 距离 1.2 km",
+            ),
+        )
+        assertTrue(withImages.markdown.contains("![西湖](maps/001-西湖.jpg)"))
+        assertTrue(withImages.markdown.contains("![西湖 → 灵隐寺](maps/002-西湖_灵隐寺.jpg)"))
+        // 图片只引用 zip 内相对路径，Markdown 里不出现 Web Key
+        assertFalse(withImages.markdown.contains("key="))
+    }
+
+    @Test
+    fun keepsPlainTextCitationsWhenNoMapImageEntry() {
+        val messages = listOf(
+            MessageEntity(
+                id = "assistant",
+                conversationId = conversation.id,
+                role = MessageRole.ASSISTANT,
+                content = "推荐西湖。",
+                createdAt = 2_000,
+            ),
+        )
+        val citations = listOf(
+            CitationEntity(
+                id = "place",
+                messageId = "assistant",
+                idx = 1,
+                title = "西湖",
+                url = "https://uri.amap.com/marker?position=120.14,30.25",
+                domain = null,
+                snippet = null,
+                provider = "amap",
+                kind = CitationKind.PLACE,
+                latitude = 30.25,
+                longitude = 120.14,
+            ),
+            CitationEntity(
+                id = "route",
+                messageId = "assistant",
+                idx = 2,
+                title = "西湖 → 灵隐寺",
+                url = "https://uri.amap.com/navigation?from=120.14,30.25&to=120.1,30.24",
+                domain = null,
+                snippet = "12.3 km · 26 分钟",
+                provider = "amap",
+                kind = CitationKind.ROUTE,
+                routeJson = "{}",
+            ),
+        )
+
+        val export = ConversationMarkdown.build(
+            conversation = conversation,
+            messages = messages,
+            citations = citations,
+            exportedAt = 0,
+        )
+
+        assertTrue(export.markdown.contains("[西湖](https://uri.amap.com/marker?position=120.14,30.25)"))
+        assertTrue(export.markdown.contains("2. 西湖 → 灵隐寺（高德地图 · 12.3 km · 26 分钟）"))
+        assertFalse(export.markdown.contains("!["))
+        assertFalse(export.markdown.contains("maps/"))
+    }
+
+    @Test
     fun sanitizesFileName() {
         assertEquals("a_b_c_d.md", ConversationMarkdown.fileName("a/b:c*d"))
         assertEquals("PaperChat.md", ConversationMarkdown.fileName("   "))
