@@ -510,19 +510,21 @@ progress == 1f -> 创建 TextureMapView
 
 ### 16.3 C 类：未实现的需求项
 
+> 2026-11-18：除 C-6（FR-MAP-10，外部审批阻塞）外全部完成；每项单独提交。
+
 | ID | 需求 | 依赖 | 备注 | 状态 |
 | --- | --- | --- | --- | --- |
 | C-1 | **FR-MAP-14 地图快照附件** | 复用 `AttachmentKind.IMAGE`，**无需数据库迁移** | 新增 `AttachmentProcessor.importMapSnapshot` + `ChatViewModel.attachMapSnapshot`；入口需 `allowsAttachments && allowsMap` | **已完成**：地点/路线查看器底部「保存为附件」，Web 静态图 + 4/10 限额（`81a4eb2`） |
-| C-2 | **FR-MAP-15 旅行 / 本地生活专家** | `ExpertSeeds.kt` + 提示词模板 | 内置专家 `builtIn = true` 只读；需同步 `ExpertRuleTest` 的种子断言与 `docs/FEATURES.md` 内置专家表 | **待办** |
-| C-3 | **FR-MAP-08 正文内联地点卡** | `ui/markdown/Markdown.kt` | 扩 `MdBlock`（新增 `Map` 分支）+ `MarkdownBlockView` 分支；注意流式解析时未闭合围栏不可崩 | **待办** |
-| C-4 | **FR-MAP-12 地图选点** | `3dmap` 长按回调 | `SettingsStore` 已有 `mapLatitude`/`mapLongitude` 字段但**无 UI**；可复用 `PlaceViewerDialog` 加长按取点 | **待办** |
-| C-5 | **FR-MAP-09 会话地图页** | 需先定 `InkPageTransition` 方案 | 边际价值已被 Dialog 覆盖，建议先看真实使用再决定 | **待办** |
+| C-2 | **FR-MAP-15 旅行 / 本地生活专家** | `ExpertSeeds.kt` + 提示词模板 | 内置专家 `builtIn = true` 只读；种子回填对老用户生效，无迁移 | **已完成**：内置「旅行规划」专家，六项规则全开（`18a450e`） |
+| C-3 | **FR-MAP-08 正文内联地点卡** | `ui/markdown/Markdown.kt` | 扩 `MdBlock`（新增 `Map` 分支）+ `MarkdownBlockView` 分支；注意流式解析时未闭合围栏不可崩 | **已完成**：```map 围栏解析为 `MapPlaces`（JSON 数组/单对象，最多 5 个），非法/未闭合降级代码块；导出转文本（`ce65c3e`） |
+| C-4 | **FR-MAP-12 地图选点** | `3dmap` 长按回调 | `SettingsStore` 已有 `mapLatitude`/`mapLongitude` 字段 | **已完成**：设置「在地图上选点」全屏地图，长按取点 + 逆地理反查，可清除坐标（`07c48a4`） |
+| C-5 | **FR-MAP-09 会话地图页** | `InkPageTransition` D-2 方案 | 全幅特例 + 延迟挂载；标记跳回消息并高亮来源 | **已完成**：`PaperPage.Map`，同坐标合并「N 处来源」，D-2 350ms，全幅不套 `PaperAdaptivePage`（`5fa03ad`） |
 | C-6 | **FR-MAP-10 纸色地图** | **外部依赖**：高德控制台创建并发布样式后才可下载离线 ZIP | 落地方式：ZIP 内 `style.data`/`style_extra.data`/`textures.zip` 打进 assets，用 `setStyleData/setStyleExtraData/setStyleTextureData`；纹理需单独申请权限 | **待办（阻塞于外部审批）** |
-| C-7 | **FR-MAP-13 地图内 POI 搜索框** | Web + 3dmap | 低优先 | **待办** |
-| C-8 | **FR-MAP-16 导出时渲染地图卡为图片** | 无 | 低优先；当前 Markdown 导出为文本摘要 | **待办** |
-| C-9 | 公交 / 骑行路线 | `AmapWebClient` 新增接口 | 当前 `route_plan` 只有 `car`/`walk` | **待办** |
-| C-10 | `geocode` / `regeo` 暴露给模型 | 客户端已实现且有单测，**未声明为工具** | 可做"这个地址在哪"类工具 | **已完成**：`geocode` 工具（地址↔坐标双向，独立配额，结果进统一编号，`12b7a72`） |
-| C-11 | 路线卡缩略图 | 静态图接口叠加折线 | 列表内即可预览，不必点开 | **待办** |
+| C-7 | **FR-MAP-13 地图内 POI 搜索框** | Web + 3dmap | 地点/路线查看器顶部搜索框，周边 3 km、最多 5 条 | **已完成**：相机移动 + 临时蓝色 marker，失败/空结果内联提示（`0128b75`） |
+| C-8 | **FR-MAP-16 导出时渲染地图卡为图片** | 无 | 会话包 zip 内 `maps/` 静态图，Markdown 相对路径引用 | **已完成**：地点/路线各一张（最多 20 张），单张失败跳过；单文件 Markdown 不含图（`9b7b07a`） |
+| C-9 | 公交 / 骑行路线 | `AmapWebClient` 新增接口 | 公交需 `city`；骑行走 v4 接口 | **已完成**：`route_plan` 支持 `car/walk/bus/bike`，公交解析换乘段与折线，URI mode 映射 `bike → ride`（`38dd204`） |
+| C-10 | `geocode` / `regeo` 暴露给模型 | 客户端已实现且有单测 | 可做"这个地址在哪"类工具 | **已完成**：`geocode` 工具（地址↔坐标双向，独立配额，结果进统一编号，`12b7a72`） |
+| C-11 | 路线卡缩略图 | 静态图接口叠加折线 | 列表内即可预览，不必点开 | **已完成**：双标记 + 抽稀折线（60 点）静态图，失败纸色占位（`1f7fcca`） |
 
 ### 16.4 D 类：测试缺口
 
@@ -533,7 +535,7 @@ progress == 1f -> 创建 TextureMapView
 | D-3 | 网页 + 地点 + 路线**混排**编号不重复、不跳号 | 已有 `SearchContextTest` 覆盖编号；缺 UI 层验证 |
 | D-4 | `MapView` 生命周期与 `InkPageTransition` 重入 | 真机仪器测试 |
 | D-5 | ABI 降级路径（配合 A-1） | x86_64 模拟器 |
-| D-6 | 真机回归：200% 字号、`PaperAdaptivePage` 下移后全页 | 若做 C-5 则必须 |
+| D-6 | 真机回归：200% 字号、会话地图页全幅布局与返回栈 | **C-5 已落地，本项转为必须**；重点看全幅地图与 760dp 内容列并存、200% 字号顶栏、返回后滚动位置 |
 
 ### 16.5 E 类：文档缺口
 
@@ -576,4 +578,5 @@ progress == 1f -> 创建 TextureMapView
 1. ~~**A-1**（唯一会崩溃的问题）+ **A-2**（可见缺陷）——小而确定，不牵扯架构。~~ 已完成。
 2. ~~**A-3 / A-4**（文档与元数据一致性）——纯修正。~~ 已完成。
 3. ~~**B-1 / B-2**（安全与合规）——B-2 会简化后续所有地图入口。~~ 已完成；B-3 / B-4 也已落地。
-4. ~~之后按产品优先级在 **C-1**（快照附件，无需迁移）与 **E-1 / E-2**（文档补齐，让交付面完整）之间选择。~~ E-1 / E-2 已完成，下一项建议 **B-5**（Release 地图 Web Key 注入），但需先确认发布密钥下发的渠道；之后是 **C-1**（快照附件，无需迁移）或 **C-10**（地理编码工具，客户端已就绪）。
+4. ~~之后按产品优先级在 **C-1**（快照附件，无需迁移）与 **E-1 / E-2**（文档补齐，让交付面完整）之间选择。~~ E-1 / E-2、B-5 与 C 类（除 C-6）均已完成。
+5. 剩余工作集中在：**C-6**（外部审批阻塞）、**D 类测试缺口**（D-1/D-2/D-3/D-4/D-5/D-6）、**E-4**（归档 `AMap-Integration-Plan.md`）与 F 类可选项。
