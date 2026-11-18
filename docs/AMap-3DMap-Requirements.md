@@ -487,23 +487,26 @@ progress == 1f -> 创建 TextureMapView
 
 当前基线：`0.4.0-22`，数据库 `version = 17`，Release ≈ 40.4MB（arm64）。
 
+**2026-11-18 进度：A 类、B-1…B-4、E-1、E-2 已完成并各自单独提交；下表用「状态」列回填。**
+
 ### 16.1 A 类：会造成崩溃或错误行为（优先）
 
-| ID | 问题 | 位置 | 处置 | 验收 |
-| --- | --- | --- | --- | --- |
-| A-1 | **x86_64 上打开地点卡/路线卡会 `UnsatisfiedLinkError` 崩溃**。`3dmap` 无 x86_64 原生库，但 debug 变体仍打包 `x86_64` | `MapModels.kt` 加 `MapCapability.isSupported`（`Build.SUPPORTED_ABIS` 含 `arm64-v8a`/`armeabi-v7a`）；`PlaceViewerDialog`/`RouteViewerDialog` 在不受支持时降级为静态图或提示 | x86_64 模拟器上点击不崩溃，显示"此设备不支持交互地图" |
-| A-2 | **静态图加载失败无占位**。`PlaceCard` 的 `AsyncImage` 未设 `onError`，断网时是空白方块 | `PlaceCard.kt` 加 `onError` 纸色占位（复用 `colors.washContent` + "地图不可用"） | 飞行模式下地点卡显示占位而非空白 |
-| A-3 | ~~`docs/RELEASE.md` 体积门限仍是 `≤ 30MB`~~ **已修正** | `docs/RELEASE.md` | 门限改为 `≤ 45MB`（实测 40.4MB），体积描述同步；仍建议在每次引入/移除原生库后复核 | 文档内所有体积数字一致且与实测相符 |
-| A-4 | **`BackupService` 写死 `databaseVersion = 12`**，实际 17 | `BackupService.kt:97` 改为读取 `PaperChatDatabase` 的实际版本（避免再次手写死） | 备份元数据 `databaseVersion` 为 17 |
+| ID | 问题 | 位置 | 处置 | 验收 | 状态 |
+| --- | --- | --- | --- | --- | --- |
+| A-1 | **x86_64 上打开地点卡/路线卡会 `UnsatisfiedLinkError` 崩溃**。`3dmap` 无 x86_64 原生库，但 debug 变体仍打包 `x86_64` | `MapModels.kt` 加 `MapCapability.isSupported`（`Build.SUPPORTED_ABIS` 含 `arm64-v8a`/`armeabi-v7a`）；`PlaceViewerDialog`/`RouteViewerDialog` 在不受支持时降级为静态图或提示 | x86_64 模拟器上点击不崩溃，显示"此设备不支持交互地图" | **已完成**：`MapCapability.kt`（纯函数 + 占位 Composable），两个 Dialog 不再创建 `TextureMapView`（`93cd502`） |
+| A-2 | **静态图加载失败无占位**。`PlaceCard` 的 `AsyncImage` 未设 `onError`，断网时是空白方块 | `PlaceCard.kt` 加 `onError` 纸色占位（复用 `colors.washContent` + "地图不可用"） | 飞行模式下地点卡显示占位而非空白 | **已完成**：`onError` + 纸色占位；缺坐标/空 Key 同样显示占位（`bae2d31`） |
+| A-3 | ~~`docs/RELEASE.md` 体积门限仍是 `≤ 30MB`~~ **已修正** | `docs/RELEASE.md` | 门限改为 `≤ 45MB`（实测 40.4MB），体积描述同步；仍建议在每次引入/移除原生库后复核 | 文档内所有体积数字一致且与实测相符 | **已完成**（`81e11b3`） |
+| A-4 | **`BackupService` 写死 `databaseVersion = 12`**，实际 17 | `BackupService.kt:97` 改为读取 `PaperChatDatabase` 的实际版本（避免再次手写死） | 备份元数据 `databaseVersion` 为 17 | **已完成**：`PaperChatDatabase.DATABASE_VERSION` 单一来源（`0091390`） |
 
 ### 16.2 B 类：合规与安全
 
-| ID | 问题 | 位置 | 处置 | 验收 |
-| --- | --- | --- | --- | --- |
-| B-1 | **Key 脱敏无实现**。当前靠"不打日志"规避，任何人加一行日志就会泄露 `?key=` | 新建 `network/AmapUrls.redact(url)`，并加单测 | 单测断言 `redact` 后的 URL 不含 `key=` |
-| B-2 | **隐私初始化散落在各 Dialog 的 `LaunchedEffect`**，重复调用且入口不统一 | `PaperChatApp.kt` 新增 `onCreate`，统一调用 `MapsInitializer.updatePrivacyShow/Agree`；删除各处重复调用 | `grep updatePrivacyShow` 只剩一处 |
-| B-3 | **首启说明未提地图联网**；设置页"隐私说明"弹窗也未补高德 | `OnboardingPage.kt` 三条说明；`SettingsPage.kt` 隐私弹窗 | 文案中出现"地图会把查询与坐标发送给高德" |
-| B-4 | **Coil 磁盘缓存无上限、无 TTL**，地点缩略图无限增长 | `PaperChatApp.kt` 实现 `SingletonImageLoader.Factory`，设置磁盘上限并按 URL 规范化 key | 缓存目录大小有上限；清理缓存后仍正常 |
+| ID | 问题 | 位置 | 处置 | 验收 | 状态 |
+| --- | --- | --- | --- | --- | --- |
+| B-1 | **Key 脱敏无实现**。当前靠"不打日志"规避，任何人加一行日志就会泄露 `?key=` | 新建 `network/AmapUrls.redact(url)`，并加单测 | 单测断言 `redact` 后的 URL 不含 `key=` | **已完成**：`AmapUrls.redact` + 15 项单测（`0ceb372`） |
+| B-2 | **隐私初始化散落在各 Dialog 的 `LaunchedEffect`**，重复调用且入口不统一 | `PaperChatApp.kt` 新增 `onCreate`，统一调用 `MapsInitializer.updatePrivacyShow/Agree`；删除各处重复调用 | `grep updatePrivacyShow` 只剩一处 | **已完成**：只剩 `PaperChatApp.onCreate` 一处（`cbcaa96`） |
+| B-3 | **首启说明未提地图联网**；设置页"隐私说明"弹窗也未补高德 | `OnboardingPage.kt` 三条说明；`SettingsPage.kt` 隐私弹窗 | 文案中出现"地图会把查询与坐标发送给高德" | **已完成**：首启第三条改为「搜索与地图会联网」，弹窗与 `PRIVACY.md` §3.1 同步（`e80aa67`） |
+| B-4 | **Coil 磁盘缓存无上限、无 TTL**，地点缩略图无限增长 | `PaperChatApp.kt` 实现 `SingletonImageLoader.Factory`，设置磁盘上限并按 URL 规范化 key | 缓存目录大小有上限；清理缓存后仍正常 | **已完成**：64MB 上限 + `Keyer<Uri>` + `diskCacheKey` 拦截器（`18fc298`） |
+| B-5 | **Release 的 `AMAP_WEB_KEY` 为空串**，Release 包地图检索/路线/缩略图全部降级；`AMAP_ANDROID_SDK_KEY` 只从根目录 `.env` 读取，没有 Gradle 属性 / CI Secret 通道（需求 §7.7 未落地） | `app/build.gradle.kts` release 分支 | 增加 Gradle 属性（如 `-PamapWebKey`）与 CI Secret 注入路径，并保证不写入仓库；Debug 仍保留 `.env` 便利 | Release 包可检索地点并加载缩略图；日志与错误中 Key 已脱敏 | **待办** |
 
 ### 16.3 C 类：未实现的需求项
 
@@ -534,13 +537,13 @@ progress == 1f -> 创建 TextureMapView
 
 ### 16.5 E 类：文档缺口
 
-| ID | 缺口 | 位置与处置 |
-| --- | --- | --- |
-| E-1 | **`docs/USER-GUIDE.md` 完全没有地图章节**，也无 FAQ 与隐私说明 | 需补「地图与地点」章节、故障排查（Key 无效 / 配额超限 / x86_64 不支持） |
-| E-2 | `docs/PRD-and-Design.md` 未同步：功能全景表、FR 章节、技术栈、项目结构树、已知限制、风险表、决策记录、测试现状 | 多个章节，见该文件章节标题 |
-| E-3 | ~~`README.md` 文档表未收录本文件（孤儿文档）~~ **已修正** | `README.md:47-56` 已新增「地图接入」一行 |
-| E-4 | `docs/AMap-Integration-Plan.md` 按归档规则应移入 `docs/archive/`，仍成立的事实并入活跃文档 | 见 `docs/archive/README.md` 规则 |
-| E-5 | `docs/FEATURES.md` 第 12 节权限清单需复核是否仍准确（`3dmap` 未引入新权限） | `docs/FEATURES.md:293` |
+| ID | 缺口 | 位置与处置 | 状态 |
+| --- | --- | --- | --- |
+| E-1 | **`docs/USER-GUIDE.md` 完全没有地图章节**，也无 FAQ 与隐私说明 | 需补「地图与地点」章节、故障排查（Key 无效 / 配额超限 / x86_64 不支持） | **已完成**：新增 §6 与 FAQ 15.5–15.8，后续章节顺延（`9ed0fe8`） |
+| E-2 | `docs/PRD-and-Design.md` 未同步：功能全景表、FR 章节、技术栈、项目结构树、已知限制、风险表、决策记录、测试现状 | 多个章节，见该文件章节标题 | **已完成**（`8aa40b8`）；另在 `0ec1504` 修正了 PRD 之外的 4 份文档不一致 |
+| E-3 | ~~`README.md` 文档表未收录本文件（孤儿文档）~~ **已修正** | `README.md:47-56` 已新增「地图接入」一行 | **已完成** |
+| E-4 | `docs/AMap-Integration-Plan.md` 按归档规则应移入 `docs/archive/`，仍成立的事实并入活跃文档 | 见 `docs/archive/README.md` 规则 | **待办** |
+| E-5 | `docs/FEATURES.md` 第 12 节权限清单需复核是否仍准确（`3dmap` 未引入新权限） | `docs/FEATURES.md:293` | **已复核**：`FEATURES.md:310` 与实际清单一致（仅 `INTERNET` + `ACCESS_NETWORK_STATE`） |
 
 ### 16.6 F 类：技术上可做但需求表未列
 
@@ -570,7 +573,7 @@ progress == 1f -> 创建 TextureMapView
 
 ### 16.8 建议起手顺序
 
-1. **A-1**（唯一会崩溃的问题）+ **A-2**（可见缺陷）——小而确定，不牵扯架构。
-2. **A-3 / A-4**（文档与元数据一致性）——纯修正。
-3. **B-1 / B-2**（安全与合规）——B-2 会简化后续所有地图入口。
-4. 之后按产品优先级在 **C-1**（快照附件，无需迁移）与 **E-1 / E-2**（文档补齐，让交付面完整）之间选择。
+1. ~~**A-1**（唯一会崩溃的问题）+ **A-2**（可见缺陷）——小而确定，不牵扯架构。~~ 已完成。
+2. ~~**A-3 / A-4**（文档与元数据一致性）——纯修正。~~ 已完成。
+3. ~~**B-1 / B-2**（安全与合规）——B-2 会简化后续所有地图入口。~~ 已完成；B-3 / B-4 也已落地。
+4. ~~之后按产品优先级在 **C-1**（快照附件，无需迁移）与 **E-1 / E-2**（文档补齐，让交付面完整）之间选择。~~ E-1 / E-2 已完成，下一项建议 **B-5**（Release 地图 Web Key 注入），但需先确认发布密钥下发的渠道；之后是 **C-1**（快照附件，无需迁移）或 **C-10**（地理编码工具，客户端已就绪）。
