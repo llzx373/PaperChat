@@ -53,7 +53,11 @@ PaperChat 是一款本地优先的 Android AI 对话应用。本说明解释应�
 
 应用**不申请任何定位权限**，也不读取、不上报真实位置。「地理参照」是你手动填写的城市（可选经纬度），只保存在本机，并写入系统提示供模型理解「附近」「这边」。
 
-高德 Key 不属于用户数据，不写入 Room、日志、Markdown 导出或 `.paperchat` 备份：Web 服务的 `key` 只出现在请求 URL 的查询串中，日志与错误提示一律脱敏；Android SDK 的 Key 通过清单占位符注入。Debug 构建从仓库根目录 `.env` 读取开发用 Key，Release 构建由 Gradle 属性或 CI Secret 注入，不内置开发 Key。
+高德 Key 不属于用户数据，不写入 Room、日志、Markdown 导出或 `.paperchat` 备份：Web 服务的 `key` 只出现在请求 URL 的查询串中，日志与错误提示一律脱敏；Android SDK 的 Key 通过清单占位符（`amapApiKey`）注入。
+
+两个 Key 都在构建时从仓库根目录的 `.env` 读取，Debug 与 Release 使用同一套逻辑：Android SDK Key 取 `AMAP_ANDROID_SDK_KEY`（写入清单 `com.amap.api.v2.apikey`），Web 服务 Key 取 `AMAP_WEB_KEY`。地图 Key 没有 Gradle 属性或 CI Secret 通道——`.github/workflows/release.yml` 只从 secrets 生成签名配置，不写 `.env`，且该工作流目前不参与发布（见 `docs/RELEASE.md` §7.2）；`.env` 不纳入版本控制，缺失时对应 Key 为空。
+
+**已知限制：Release 包当前不具备地图 Web 能力。** Release 构建把 `AMAP_WEB_KEY` 固定写成空串（`buildConfigField("String", "AMAP_WEB_KEY", "\"\"")`），因此正式包发起地点检索或路线规划时只会收到「地图服务未配置」，回答退化为纯文本，地点卡缩略图显示「地图不可用」。交互地图依赖的是 Android SDK Key，它同样取自 `.env`：构建时没有 `.env`，该 Key 就是空串，交互地图也无法加载。Debug 构建不受此限制。
 
 ## 4. 权限
 
@@ -71,7 +75,7 @@ PaperChat 是一款本地优先的 Android AI 对话应用。本说明解释应�
 - 「设置 → 数据 → 使用统计」提供年度热力图、汇总与模型分布；统计数据会包含在主动导出的 `.paperchat` 备份中。
 - 删除会话不会删除统计历史；统计页「清除统计数据」可独立删除全部统计。
 - Debug 构建可能输出网络错误日志；不会输出完整 API Key。
-- Release 构建不包含 Debug 日志与开发用 Key。
+- Release 构建不包含 Debug 日志；对话、搜索与 Web 地图的 Key 在 Release 中固定为空串，高德 Android SDK Key 则来自构建时的 `.env`。
 
 ## 6. 数据删除
 

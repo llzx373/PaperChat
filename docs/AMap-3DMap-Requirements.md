@@ -442,9 +442,9 @@ progress == 1f -> 创建 TextureMapView
 ### 14.5 未完成 / 后续
 
 - **纸色地图（FR-MAP-10）**：等控制台样式文件。当前 `RenderEffect` 是过渡方案。
-- **路线卡（FR-MAP-11）**：`drivingRoute` 已实现并有单测，但尚无 UI。
+- **路线卡（FR-MAP-11）**：已落地（`RouteCard.kt` / `RouteViewerDialog`），细节见 §15；剩余项只有列表内缩略图，见 §15.3 与 §16.3 C-11。
 - **会话地图页（Phase 3）**：`InkPageTransition` 方案已定（转场结束后创建），但 Phase 2 用 Dialog 已覆盖"单地点查看"的核心需求，地图页优先级可降。
-- 地点来源尚未进入 Markdown 导出与会话包；`ConversationMarkdown` 目前仍按网页格式输出。
+- **导出已覆盖地点与路线**（不再是缺口）：`ConversationMarkdown.build` 按来源类型分派——地点写成 `[名称](https://uri.amap.com/marker?position=lng,lat&name=…)` 并在其后追加地址与「距离 620 m」；路线写成 `起点 → 终点（高德地图 · 驾车 · 9.8 km · 26 分钟）` 的纯文本摘要，不写成外链。单会话导出的 Markdown 与「会话包」（`.zip`，`ConversationBundle` 复用同一个 `ConversationMarkdown.build`）内容一致；`.paperchat` 备份直接写入 `citations` 表（含 `address` / `distanceMeters` / `routeJson`），恢复后卡片信息完整。仍未做的只有把地图卡渲染成图片（§16.3 C-8）。
 
 ---
 
@@ -469,7 +469,7 @@ progress == 1f -> 创建 TextureMapView
 | --- | --- | --- |
 | 单测 | 新增 4 项（路线索引、格式化、折线解析、excerpt） | 通过；总计 222 项 |
 | 真实接口 | 驾车 `8556m/1019s/14 段`；步行 `9531m/7625s/26 段` | 均 `status=1` |
-| 真机 | `RouteCardProbeActivity`：卡片 → 全屏 | 通过，日志 `RouteCard: route loaded` |
+| 真机 | 临时探针 Activity（只用于手动验证，验证后已移除，仓库中不存在该类）：卡片 → 全屏 | 通过，日志 `RouteCard: route loaded` |
 | 折线绘制 | 截图确认 | 通过：折线连通、起终点标记在两端、相机自动适配 |
 | Release | `assembleRelease -PuseDebugReleaseSigning` | 通过 |
 
