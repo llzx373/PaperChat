@@ -6,6 +6,14 @@ import com.paperchat.data.backup.BackupDao
 import com.paperchat.data.usage.UsageDao
 import com.paperchat.data.usage.UsageRecordEntity
 
+/**
+ * 数据库 schema 版本，唯一源头。
+ *
+ * `@Database(version = ...)` 要求编译期常量，因此此处必须是 `const val`；
+ * 备份元数据等需要版本号的地方都应引用它，避免迁移后出现两份不同步的数字。
+ */
+internal const val DATABASE_VERSION = 17
+
 @Database(
     entities = [
         ConversationEntity::class,
@@ -19,7 +27,7 @@ import com.paperchat.data.usage.UsageRecordEntity
         UsageRecordEntity::class,
         ClarificationEntity::class,
     ],
-    version = 17,
+    version = DATABASE_VERSION,
     exportSchema = true,
 )
 abstract class PaperChatDatabase : RoomDatabase() {

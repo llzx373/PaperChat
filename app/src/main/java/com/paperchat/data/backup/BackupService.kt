@@ -6,6 +6,7 @@ import androidx.room.withTransaction
 import com.paperchat.data.AttachmentEntity
 import com.paperchat.data.CitationEntity
 import com.paperchat.data.ConversationEntity
+import com.paperchat.data.DATABASE_VERSION
 import com.paperchat.data.ExpertEntity
 import com.paperchat.data.MessageEntity
 import com.paperchat.data.ModelEntity
@@ -94,7 +95,7 @@ class BackupService(
                 data = data,
                 files = files,
                 appVersion = appVersion,
-                databaseVersion = 12,
+                databaseVersion = DATABASE_VERSION,
                 exportedAt = System.currentTimeMillis(),
             )
         } finally {
