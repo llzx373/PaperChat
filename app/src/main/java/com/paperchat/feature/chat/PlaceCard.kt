@@ -181,6 +181,8 @@ fun PlaceViewerDialog(
     val latitude = citation.latitude
     val longitude = citation.longitude
     val context = LocalContext.current
+    // x86_64 等缺少 3dmap 原生库的 ABI 上不创建 TextureMapView，避免 UnsatisfiedLinkError。
+    val mapSupported = MapCapability.isSupported
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -191,7 +193,9 @@ fun PlaceViewerDialog(
                 .fillMaxSize()
                 .background(colors.paper),
         ) {
-            if (latitude != null && longitude != null) {
+            if (!mapSupported) {
+                UnsupportedMapPlaceholder(modifier = Modifier.fillMaxSize())
+            } else if (latitude != null && longitude != null) {
                 LaunchedEffect(Unit) {
                     MapsInitializer.updatePrivacyShow(context, true, true)
                     MapsInitializer.updatePrivacyAgree(context, true)

@@ -121,6 +121,8 @@ fun RouteViewerDialog(
     val route = remember(citation.routeJson) { citation.decodeRoute() }
     val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
+    // x86_64 等缺少 3dmap 原生库的 ABI 上不创建 TextureMapView，避免 UnsatisfiedLinkError。
+    val mapSupported = MapCapability.isSupported
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -131,7 +133,9 @@ fun RouteViewerDialog(
                 .fillMaxSize()
                 .background(colors.paper),
         ) {
-            if (route != null && route.points.size >= 2) {
+            if (!mapSupported) {
+                UnsupportedMapPlaceholder(modifier = Modifier.fillMaxSize())
+            } else if (route != null && route.points.size >= 2) {
                 LaunchedEffect(Unit) {
                     MapsInitializer.updatePrivacyShow(context, true, true)
                     MapsInitializer.updatePrivacyAgree(context, true)
