@@ -87,7 +87,7 @@ v1.0 明确不做：
 
 保留但不作为默认：OpenAI、Anthropic 等海外服务商作为可选配置；Ollama / LM Studio 本地模型已支持。
 
-**关于 Key**：产品采用 BYOK。唯一例外是 Debug 构建可从仓库根目录 `.env` 注入 `DEEPSEEK_API_KEY`、`BOCHA_API_KEY`、`SILICONFLOW_API_KEY`，便于本地联调；Release 构建不内置任何 Key。
+**关于 Key**：产品采用 BYOK。唯一例外是 Debug 构建可从仓库根目录 `.env` 注入 `DEEPSEEK_API_KEY`、`BOCHA_API_KEY`、`SILICONFLOW_API_KEY`，便于本地联调；Release 构建不内置任何对话或搜索服务商的 Key。高德地图 Key 是唯一会进入 Release 的 Key，用于地点检索与地图渲染，详见 §5.9。
 
 ---
 
@@ -681,7 +681,7 @@ C-1（地图快照附件）已交付，见上文「FR-MAP-14 地图快照附件�
 - Key 不进入 Room、日志、崩溃信息、Markdown、`.paperchat` 备份或 Android 自动备份。
 - `allowBackup=false`。
 - Debug 构建可从 `.env` 注入 `DEEPSEEK_API_KEY`、`BOCHA_API_KEY`、`SILICONFLOW_API_KEY`；`.env` 已被 `.gitignore` 忽略。
-- Release 构建不内置任何 Key。
+- Release 构建不内置对话或搜索服务商的 Key；高德地图 Key 例外（随 APK 分发，可被提取，见 §5.9）。
 - 默认仅允许 HTTPS；用户显式开启「允许 HTTP」后仅该供应商放行明文。
 - 跳过证书校验仅对该供应商生效，并持续标记。
 - 不集成第三方统计、广告、崩溃上报 SDK。
@@ -1490,10 +1490,9 @@ class AmapWebClient(
 - 外部链接仅允许 `http/https`；拒绝 `intent://`、`file://`。
 - 导出 Markdown 不包含 API Key；导出前提示包含对话内容。
 - `.env` 必须在 `.gitignore` 中；构建脚本不得打印 Key。
-- Release 构建不内置任何 Key。
-- 明文 HTTP 与跳过证书校验：见 FR-LLM-05。
-- 高德 Web Key `AMAP_WEB_KEY`：`BuildConfig` 字段，Debug 从 `.env` 注入，Release 固定为空。
-- 高德 Android SDK Key `AMAP_ANDROID_SDK_KEY`：通过 `manifestPlaceholders["amapApiKey"]` 注入 `com.amap.api.v2.apikey` meta-data；Debug / Release 都读 `.env`，未配置时为空串。
+- Release 构建不内置对话与搜索服务商的 API Key；高德地图 Key 例外。
+- 高德 Web Key `AMAP_WEB_KEY`：`BuildConfig` 字段，Debug 与 Release 同源——优先 Gradle 属性 `-PamapWebKey`，否则读 `.env`；随 APK 分发、可被提取，需管控配额与轮换。
+- 高德 Android SDK Key `AMAP_ANDROID_SDK_KEY`：通过 `manifestPlaceholders["amapApiKey"]` 注入 `com.amap.api.v2.apikey` meta-data；优先 Gradle 属性 `-PamapAndroidSdkKey`，否则读 `.env`，未配置时为空串。
 - 高德请求 URL 的 Key 一律经 `AmapUrls.redact` 脱敏后再进日志 / 错误提示：只把 query 中 `key` 的值替换为 `***`，`keyword`、`keys` 等参数与参数顺序、编码保持不变。
 - 地图 Key 不进入 Room、Markdown 导出或 `.paperchat` 备份；地点 / 路线来源只保存名称、地址、坐标、距离与路线快照。
 
@@ -1779,7 +1778,7 @@ docs/
 - 纸色地图（FR-MAP-10）受高德控制台样式文件阻塞，当前用 `RenderEffect` 降饱和 + 暖色偏移过渡。
 - 会话地图页（FR-MAP-09）、地图选点（FR-MAP-12）与公交 / 骑行路线未实现；地图快照附件（FR-MAP-14）只覆盖地点 / 路线查看器的当前视野，不含「周边 POI 摘要」。
 - `web_search` / `map_search` / `route_plan` / `geocode` 共享 `MAX_TOOL_ROUNDS = 3`，每类每轮最多 2 条；混排时是否互相饿死未做压力测试。
-- Release 构建的 `AMAP_WEB_KEY` 为空：地图检索会降级为「未配置」、地点缩略图显示「地图不可用」；交互地图使用 Android SDK Key，不受影响。
+- Release 与 Debug 的高德 Key 同源（Gradle 属性或 `.env`）；Web Key 随 APK 分发，反编译可提取，需通过高德控制台的配额与告警自行管控，必要时轮换。
 - 地点来源在 Markdown 导出中为带坐标的链接 + 地址 / 距离，路线为文本摘要（不外链）；把地图卡渲染为图片（FR-MAP-16）未实现。
 - `0.4.0-21` RC 使用 Debug 签名，无法覆盖安装到未来的正式签名包；切换前需备份并卸载重装。
 - 搜索使用 SQL LIKE；Android SQLite 无 FTS5，FTS4 中文分词不支持子串匹配，bigram 方案在当前数据量下收益不足，暂不建立 FTS 索引（见 [FTS 验证归档](./archive/Fts-Spike.md)）。
@@ -1882,7 +1881,7 @@ docs/
 | D-08 | 数学公式已实现（RaTeX 离线渲染） |
 | D-09 | 支持 Ollama / LM Studio；可显式允许 HTTP、跳过 HTTPS 校验 |
 | D-10 | v1.0 不做任何分享能力 |
-| D-11 | Release 构建不内置任何 Key，用户首次启动自行填写 |
+| D-11 | Release 构建不内置对话与搜索服务商的 Key，用户首次启动自行填写；高德地图 Key 随包内置 |
 | D-12 | DeepSeek Fetch 正文抓取默认开启，提供设置开关 |
 | D-13 | v1.0 通过自建 Gitea Release 手动提供 APK，暂不上架应用商店；当前只发 Debug 与 Debug 签名 RC |
 | D-14 | Bocha 使用 `.env` 的 `BOCHA_API_KEY` 预置；默认搜索仍为 DeepSeek |

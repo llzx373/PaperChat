@@ -23,6 +23,18 @@ val envMap: Map<String, String> = if (envFile.exists()) {
 fun envSecret(name: String): String =
     (envMap[name] ?: "").replace("\\", "\\\\").replace("\"", "\\\"")
 
+// 高德 Key 优先取 Gradle 属性（-PamapWebKey / -PamapAndroidSdkKey），其次读根目录 .env。
+// Release 与 Debug 使用同一来源：Web Key 会随 APK 分发，可被提取，需自行管控配额与轮换。
+fun amapKey(property: String, envName: String): String {
+    val value = (project.findProperty(property) as? String)
+        ?.takeIf { it.isNotBlank() }
+        ?: envMap[envName].orEmpty()
+    return value.replace("\\", "\\\\").replace("\"", "\\\"")
+}
+
+val amapWebKey = amapKey("amapWebKey", "AMAP_WEB_KEY")
+val amapAndroidSdkKey = amapKey("amapAndroidSdkKey", "AMAP_ANDROID_SDK_KEY")
+
 val keystoreFile = rootProject.file("keystore.properties")
 val keystoreProperties = Properties().apply {
     if (keystoreFile.exists()) {
@@ -65,8 +77,8 @@ android {
             ndk {
                 abiFilters += listOf("arm64-v8a", "x86_64")
             }
-            manifestPlaceholders["amapApiKey"] = envMap["AMAP_ANDROID_SDK_KEY"].orEmpty()
-            buildConfigField("String", "AMAP_WEB_KEY", "\"${envSecret("AMAP_WEB_KEY")}\"")
+            manifestPlaceholders["amapApiKey"] = amapAndroidSdkKey
+            buildConfigField("String", "AMAP_WEB_KEY", "\"$amapWebKey\"")
             buildConfigField("String", "DEEPSEEK_API_KEY", "\"${envSecret("DEEPSEEK_API_KEY")}\"")
             buildConfigField("String", "BOCHA_API_KEY", "\"${envSecret("BOCHA_API_KEY")}\"")
             buildConfigField("String", "SILICONFLOW_API_KEY", "\"${envSecret("SILICONFLOW_API_KEY")}\"")
@@ -77,7 +89,7 @@ android {
             ndk {
                 abiFilters.add("arm64-v8a")
             }
-            manifestPlaceholders["amapApiKey"] = envMap["AMAP_ANDROID_SDK_KEY"].orEmpty()
+            manifestPlaceholders["amapApiKey"] = amapAndroidSdkKey
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
@@ -89,7 +101,7 @@ android {
             buildConfigField("String", "DEEPSEEK_API_KEY", "\"\"")
             buildConfigField("String", "BOCHA_API_KEY", "\"\"")
             buildConfigField("String", "SILICONFLOW_API_KEY", "\"\"")
-            buildConfigField("String", "AMAP_WEB_KEY", "\"\"")
+            buildConfigField("String", "AMAP_WEB_KEY", "\"$amapWebKey\"")
         }
     }
 

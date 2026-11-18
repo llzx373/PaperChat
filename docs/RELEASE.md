@@ -22,16 +22,19 @@ $env:JAVA_HOME='F:\SDK\jdk-21'
 
 小米 / HyperOS 通过 USB 安装时会弹出安全中心的「USB安装提示」，必须在倒计时内点击「继续安装」，否则会按用户取消处理。`scripts/install-apk.ps1` 会在安装期间轮询设备 UI 层级并自动点击该按钮；非小米设备或无需确认时行为与 `adb install -r` 一致。若本机执行策略禁止运行脚本，可改用 `powershell -ExecutionPolicy Bypass -File .\scripts\install-apk.ps1 <apk>`。
 
-Debug 构建会从仓库根目录 `.env` 注入开发用 Key：
+Debug 与 Release 构建都会从仓库根目录 `.env` 注入开发用 Key：
 
 ```env
 DEEPSEEK_API_KEY=...
 BOCHA_API_KEY=...
 SILICONFLOW_API_KEY=...
+AMAP_WEB_KEY=...
+AMAP_ANDROID_SDK_KEY=...
 ```
 
 - Debug APK 内含这些 Key，只用于本地体验，不要公开分发。
-- Release 构建的对应字段为空，不内置任何 Key。
+- Release 构建的对话与搜索 Key 为空（`DEEPSEEK_API_KEY` / `BOCHA_API_KEY` / `SILICONFLOW_API_KEY`）。
+- 高德 Key 是例外：`AMAP_WEB_KEY` 与 `AMAP_ANDROID_SDK_KEY` 在 Debug 与 Release 使用同一来源，优先 Gradle 属性 `-PamapWebKey` / `-PamapAndroidSdkKey`，否则读 `.env`。Web Key 随 APK 分发、可被反编译提取，需自行管控配额与轮换；缺省时对应能力降级为「地图服务未配置」。
 
 ## 3. 测试
 

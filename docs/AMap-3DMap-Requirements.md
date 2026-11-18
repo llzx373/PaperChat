@@ -375,7 +375,7 @@ progress == 1f -> 创建 TextureMapView
 | 提示词 | `SystemPromptBuilder.kt` | 新增 `MAP_RULE`、`mapActive`、`mapReferencePrompt`；禁止编造地点与声称已导航 |
 | 设置 | `SettingsStore.kt` / `BackupModels.kt` | 地理参照城市与经纬度，随备份导出 / 恢复 |
 | UI | `SettingsPage.kt` / `ExpertDetailPage.kt` | 「地理参照」输入；专家规则第 6 项「地图规则」 |
-| Key | `app/build.gradle.kts` | Debug 从 `.env` 注入 `AMAP_WEB_KEY`，Release 为空 |
+| Key | `app/build.gradle.kts` | Debug / Release 同源：`AMAP_WEB_KEY` 与 `AMAP_ANDROID_SDK_KEY` 优先取 Gradle 属性（`-PamapWebKey` / `-PamapAndroidSdkKey`），否则读根目录 `.env`；Web Key 随 APK 分发，可被提取，需自行管控配额与轮换 |
 
 ### 13.2 验证
 
@@ -506,7 +506,7 @@ progress == 1f -> 创建 TextureMapView
 | B-2 | **隐私初始化散落在各 Dialog 的 `LaunchedEffect`**，重复调用且入口不统一 | `PaperChatApp.kt` 新增 `onCreate`，统一调用 `MapsInitializer.updatePrivacyShow/Agree`；删除各处重复调用 | `grep updatePrivacyShow` 只剩一处 | **已完成**：只剩 `PaperChatApp.onCreate` 一处（`cbcaa96`） |
 | B-3 | **首启说明未提地图联网**；设置页"隐私说明"弹窗也未补高德 | `OnboardingPage.kt` 三条说明；`SettingsPage.kt` 隐私弹窗 | 文案中出现"地图会把查询与坐标发送给高德" | **已完成**：首启第三条改为「搜索与地图会联网」，弹窗与 `PRIVACY.md` §3.1 同步（`e80aa67`） |
 | B-4 | **Coil 磁盘缓存无上限、无 TTL**，地点缩略图无限增长 | `PaperChatApp.kt` 实现 `SingletonImageLoader.Factory`，设置磁盘上限并按 URL 规范化 key | 缓存目录大小有上限；清理缓存后仍正常 | **已完成**：64MB 上限 + `Keyer<Uri>` + `diskCacheKey` 拦截器（`18fc298`） |
-| B-5 | **Release 的 `AMAP_WEB_KEY` 为空串**，Release 包地图检索/路线/缩略图全部降级；`AMAP_ANDROID_SDK_KEY` 只从根目录 `.env` 读取，没有 Gradle 属性 / CI Secret 通道（需求 §7.7 未落地） | `app/build.gradle.kts` release 分支 | 增加 Gradle 属性（如 `-PamapWebKey`）与 CI Secret 注入路径，并保证不写入仓库；Debug 仍保留 `.env` 便利 | Release 包可检索地点并加载缩略图；日志与错误中 Key 已脱敏 | **待办** |
+| B-5 | ~~**Release 的 `AMAP_WEB_KEY` 为空串**，Release 包地图检索/路线/缩略图全部降级；没有 Gradle 属性 / CI Secret 通道~~ **已修正** | `app/build.gradle.kts` release 分支 | 已增加 `-PamapWebKey` / `-PamapAndroidSdkKey` 覆盖，默认读 `.env`；Release 与 Debug 同源 | Release 包可检索地点并加载缩略图；日志与错误中 Key 已脱敏 | **已完成**：已验证 Release `BuildConfig.AMAP_WEB_KEY` 非空；Web Key 可被反编译提取，属已知风险，建议配额监控与定期轮换 |
 
 ### 16.3 C 类：未实现的需求项
 

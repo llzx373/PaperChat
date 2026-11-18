@@ -310,7 +310,7 @@ Gemini 不再支持，不保留协议与预设。
 - 所有会话、附件、配置与统计仅存储在设备本地。
 - API Key 使用 Android Keystore 中的 AES-256-GCM 密钥加密后保存，不写入 Room、日志、Markdown 或备份。
 - 应用禁止 Android 自动备份（`allowBackup=false`）。
-- Debug 构建可从仓库根目录 `.env` 注入 DeepSeek、Bocha、SiliconFlow 开发 Key；Release 构建不内置任何 Key。
+- Debug 构建可从仓库根目录 `.env` 注入 DeepSeek、Bocha、SiliconFlow 开发 Key；Release 构建不内置对话与搜索服务商的 Key，仅内置高德地图 Key（Web Key 可被反编译提取，需自行管控配额）。
 - 网络默认只允许 HTTPS；只有供应商显式开启「允许 HTTP」后才放行明文。
 - 跳过 HTTPS 证书校验只作用于该供应商的独立客户端，并持续显示风险标记。
 - 不集成第三方统计、广告或崩溃上报 SDK。

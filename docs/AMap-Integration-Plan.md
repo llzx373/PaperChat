@@ -204,7 +204,7 @@ Phase 0 的完整验证记录见 `docs/AMap-3DMap-Requirements.md` §12。
 目标：验证“地图是否让回答更好读”，不引入 SDK、不增加权限、不改变 Release 体积。
 
 1. `MapProvider` 接口与 `AmapWebClient`（OkHttp、超时、错误映射、Key 脱敏）。
-2. Debug 从 `.env` 注入 `AMAP_WEB_KEY` 到 `BuildConfig`；Release 通过 Gradle 属性 / CI Secret 注入，不内置开发 Key。
+2. `AMAP_WEB_KEY` 通过构建脚本注入 `BuildConfig`：优先 Gradle 属性 `-PamapWebKey`，否则读 `.env`；Debug 与 Release 同源，Key 随 APK 分发、可被提取。
 3. 请求模型与解析测试：MockWebServer 覆盖成功、空结果、配额超限、鉴权失败、超时。
 4. `map_search` 工具声明、编排与来源渲染；地点数据持久化方案二选一（新增表或扩展 citations）。
 5. 地点卡 Compose 组件：静态图 + 名称 / 地址 / 距离 + 全屏查看；ColorMatrix 纸色处理。

@@ -43,9 +43,9 @@ $env:JAVA_HOME='F:\SDK\jdk-21'
 
 `scripts/install-apk.ps1` 会在安装期间自动点击小米安全中心的「继续安装」，非小米设备或无需确认时行为与 `adb install -r` 一致。
 
-首次启动会展示三条说明：AI 可能出错、数据仅存本机、搜索会联网。随后在「设置 → 服务商与模型」中配置供应商与模型；Debug 构建检测到 `.env` 中的 DeepSeek Key 时会自动预置可用服务。
+首次启动会展示三条说明：AI 可能出错、数据仅存本机、搜索与地图会联网。随后在「设置 → 服务商与模型」中配置供应商与模型；Debug 构建检测到 `.env` 中的 DeepSeek Key 时会自动预置可用服务。
 
-> Debug APK 内含 `.env` 中的开发用 Key，仅用于本地体验，不要公开分发。Release 构建不内置任何 Key。
+> Debug APK 内含 `.env` 中的开发用 Key，仅用于本地体验，不要公开分发。Release 构建不内置对话与搜索服务商的 Key，仅内置高德地图 Key（`AMAP_WEB_KEY` 可被反编译提取，需自行管控配额；可用 `-PamapWebKey` / `-PamapAndroidSdkKey` 覆盖）。
 
 ## 文档
 
