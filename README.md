@@ -2,7 +2,7 @@
 
 把 AI 对话放回纸上的 Android 助手。
 
-当前版本 **0.4.0-23（Debug）**。打开应用只有一页纸：纸面、墨迹、光。对话、搜索、文档阅读、专家、会话管理与设置都在同一张纸上完成，不依赖底部 Tab 或卡片流。
+当前版本 **0.4.0-24（Debug）**。打开应用只有一页纸：纸面、墨迹、光。对话、搜索、文档阅读、专家、会话管理与设置都在同一张纸上完成，不依赖底部 Tab 或卡片流。
 
 ## 能做什么
 
@@ -38,7 +38,7 @@ $env:JAVA_HOME='F:\SDK\jdk-21'
 .\gradlew.bat :app:assembleDebug
 
 # 3. 安装（小米 / HyperOS 自动确认 USB 安装弹窗）
-.\scripts\install-apk.ps1 app\build\outputs\apk\debug\PaperChat-0.4.0-23-debug.apk
+.\scripts\install-apk.ps1 app\build\outputs\apk\debug\PaperChat-0.4.0-24-debug.apk
 ```
 
 `scripts/install-apk.ps1` 会在安装期间自动点击小米安全中心的「继续安装」，非小米设备或无需确认时行为与 `adb install -r` 一致。

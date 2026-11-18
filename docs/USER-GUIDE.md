@@ -1,6 +1,6 @@
 # PaperChat 使用手册
 
-适用于 **0.4.0-23（Debug）**。本文按实际操作顺序说明如何安装、配置和使用 PaperChat。功能与参数速查见 [功能介绍](./FEATURES.md)。
+适用于 **0.4.0-24（Debug）**。本文按实际操作顺序说明如何安装、配置和使用 PaperChat。功能与参数速查见 [功能介绍](./FEATURES.md)。
 
 ## 1. 安装与首次启动
 
@@ -8,10 +8,10 @@
 
 - Android 15（API 35）及以上。
 - 设备架构为 `arm64-v8a` 或 `x86_64`（当前 APK 只包含这两个 ABI）。
-- 安装 Debug 包：`PaperChat-0.4.0-23-debug.apk`。
+- 安装 Debug 包：`PaperChat-0.4.0-24-debug.apk`。
 
 ```powershell
-.\scripts\install-apk.ps1 app\build\outputs\apk\debug\PaperChat-0.4.0-23-debug.apk
+.\scripts\install-apk.ps1 app\build\outputs\apk\debug\PaperChat-0.4.0-24-debug.apk
 ```
 
 小米 / HyperOS 会弹出安全中心的「USB安装提示」，脚本会自动点击「继续安装」，无需手动确认。
@@ -627,7 +627,7 @@ Debug 构建若检测到仓库 `.env` 中的 `DEEPSEEK_API_KEY`，会自动创�
 
 ## 16. 版本与反馈
 
-- 当前版本：`0.4.0-23`（Debug）。
+- 当前版本：`0.4.0-24`（Debug）。
 - 版本号格式：`n.n.n-x`，除非明确要求否则只递增 `x`。
 - 反馈入口：设置 →「关于 → 反馈」，或项目仓库 Issue。提交时请附上问题描述、复现步骤、应用版本与设备信息。
 - 开源许可：设置 →「关于 → 开源许可」，可查看主要依赖与第三方许可文本。
