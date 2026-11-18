@@ -1274,16 +1274,46 @@ private fun ChatPage(
     }
 
     viewerPlace?.let { place ->
+        // 快照入口同样受专家「附件」「地图」两条规则门控；不满足时不显示「保存为附件」。
+        val canSaveSnapshot = state.allowsAttachments && state.allowsMap
         if (place.isRoute) {
+            val route = remember(place.routeJson) { place.decodeRoute() }
             RouteViewerDialog(
                 citation = place,
                 onDismiss = { viewerPlace = null },
+                onSaveSnapshot = if (canSaveSnapshot && route != null) {
+                    {
+                        viewModel.attachMapSnapshot(
+                            latitude = route.originLatitude,
+                            longitude = route.originLongitude,
+                            title = place.title,
+                            route = route,
+                        )
+                        viewerPlace = null
+                    }
+                } else {
+                    null
+                },
             )
         } else {
+            val latitude = place.latitude
+            val longitude = place.longitude
             PlaceViewerDialog(
                 citation = place,
                 apiKey = com.paperchat.BuildConfig.AMAP_WEB_KEY,
                 onDismiss = { viewerPlace = null },
+                onSaveSnapshot = if (canSaveSnapshot && latitude != null && longitude != null) {
+                    {
+                        viewModel.attachMapSnapshot(
+                            latitude = latitude,
+                            longitude = longitude,
+                            title = place.title,
+                        )
+                        viewerPlace = null
+                    }
+                } else {
+                    null
+                },
             )
         }
     }

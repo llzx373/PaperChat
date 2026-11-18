@@ -165,6 +165,58 @@ class AmapWebClient(
         return builder.build().toString()
     }
 
+    /**
+     * 拉取静态地图原图（`/v3/staticmap` 返回 PNG）。
+     *
+     * 与 [request] 不同，这里期望的是二进制图片而不是 JSON，因此不复用 JSON 解析逻辑；
+     * 超时沿用 [amapClient] 的 8 秒连接 / 20 秒读取。
+     */
+    suspend fun staticMapBytes(
+        apiKey: String,
+        latitude: Double,
+        longitude: Double,
+        zoom: Int = 15,
+        width: Int = 1024,
+        height: Int = 768,
+        markers: List<MapPlace> = emptyList(),
+    ): MapOutcome<ByteArray> = withContext(Dispatchers.IO) {
+        if (apiKey.isBlank()) return@withContext MapOutcome.Failed("高德 Web Key 未配置")
+
+        val url = runCatching {
+            staticMapUrl(
+                apiKey = apiKey,
+                latitude = latitude,
+                longitude = longitude,
+                zoom = zoom,
+                width = width,
+                height = height,
+                markers = markers,
+            )
+        }.getOrElse { return@withContext MapOutcome.Failed("地图请求地址无效") }
+
+        val request = Request.Builder().url(url).get().build()
+        try {
+            client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) {
+                    return@use MapOutcome.Failed(amapErrorMessage(null, "HTTP ${response.code}"))
+                }
+                val contentType = response.header("Content-Type").orEmpty()
+                if (!contentType.startsWith("image/", ignoreCase = true)) {
+                    return@use MapOutcome.Failed("地图图片解析失败")
+                }
+                val bytes = response.body.bytes()
+                if (bytes.isEmpty()) return@use MapOutcome.Failed("地图图片解析失败")
+                MapOutcome.Success(bytes)
+            }
+        } catch (error: java.io.IOException) {
+            MapOutcome.Failed("地图网络连接失败")
+        } catch (cancel: kotlinx.coroutines.CancellationException) {
+            throw cancel
+        } catch (error: Exception) {
+            MapOutcome.Failed("地图请求失败")
+        }
+    }
+
     private suspend fun <T> request(
         apiKey: String,
         path: String,

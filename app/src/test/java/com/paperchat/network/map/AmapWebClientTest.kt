@@ -180,6 +180,58 @@ class AmapWebClientTest {
     }
 
     @Test
+    fun staticMapBytesReturnsImageBody() = runBlocking {
+        server.enqueue(
+            MockResponse.Builder()
+                .addHeader("Content-Type", "image/png")
+                .body("fake-png-bytes")
+                .build(),
+        )
+
+        val outcome = client.staticMapBytes(
+            apiKey = "web-key",
+            latitude = 30.25,
+            longitude = 120.14,
+            markers = listOf(MapPlace(id = "A", name = "点", latitude = 30.25, longitude = 120.14)),
+        )
+
+        assertThat(outcome).isInstanceOf(MapOutcome.Success::class.java)
+        val bytes = (outcome as MapOutcome.Success<ByteArray>).value
+        assertThat(bytes.toList()).isEqualTo("fake-png-bytes".toByteArray().toList())
+
+        val request = server.takeRequest()
+        assertThat(request.url.encodedPath).isEqualTo("/v3/staticmap")
+        assertThat(request.url.queryParameter("zoom")).isEqualTo("15")
+        assertThat(request.url.queryParameter("size")).isEqualTo("1024*768")
+        assertThat(request.url.queryParameter("key")).isEqualTo("web-key")
+        assertThat(request.url.queryParameter("markers")).contains("120.14,30.25")
+    }
+
+    @Test
+    fun staticMapHttpErrorMapsToReadableMessage() = runBlocking {
+        server.enqueue(MockResponse.Builder().code(500).build())
+
+        val outcome = client.staticMapBytes(apiKey = "web-key", latitude = 30.25, longitude = 120.14)
+
+        assertThat((outcome as MapOutcome.Failed).message)
+            .isEqualTo("高德地图请求失败（HTTP 500）")
+    }
+
+    @Test
+    fun staticMapNonImageContentTypeFails() = runBlocking {
+        server.enqueue(
+            MockResponse.Builder()
+                .addHeader("Content-Type", "application/json")
+                .body("""{"status":"0","info":"INVALID_USER_KEY"}""")
+                .build(),
+        )
+
+        val outcome = client.staticMapBytes(apiKey = "web-key", latitude = 30.25, longitude = 120.14)
+
+        assertThat((outcome as MapOutcome.Failed).message).isEqualTo("地图图片解析失败")
+    }
+
+    @Test
     fun placeUrlUsesWebSchemeOnly() {
         val place = MapPlace(id = "A", name = "西湖 景区", latitude = 30.25, longitude = 120.14)
 

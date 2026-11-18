@@ -74,6 +74,8 @@ import com.paperchat.network.map.AmapWebClient
 import com.paperchat.network.map.MapOutcome
 import com.paperchat.network.map.MapPlace
 import com.paperchat.network.map.MapRouteMode
+import com.paperchat.network.map.RouteSnapshot
+import com.paperchat.network.map.mapZoomForSpan
 import com.paperchat.network.search.SearchConfig
 import com.paperchat.network.search.SearchContext
 import com.paperchat.network.search.IndexedSource
@@ -1045,6 +1047,130 @@ class ChatViewModel(
                 return@launch
             }
             applyImported(outcome, enforceImageLimit = true)
+        }
+    }
+
+    /**
+     * 把地点 / 路线查看器的当前视野存成一张地图快照，加入当前会话的草稿附件（FR-MAP-14）。
+     *
+     * 复用 `AttachmentKind.IMAGE`，不写数据库；只走高德 Web 静态图接口，与 `3dmap` 的
+     * `MapView` 生命周期无关，x86_64 等缺原生库的设备同样可用。[latitude] / [longitude] 只在
+     * [route] 为空（地点快照）时作为视野中心；路线快照改以起终点中点为视野中心，并按跨度
+     * 自动选 zoom，起终点各一个标记。
+     */
+    fun attachMapSnapshot(
+        latitude: Double,
+        longitude: Double,
+        title: String,
+        route: RouteSnapshot? = null,
+    ) {
+        val snapshot = _state.value
+        val conversationId = snapshot.conversationId ?: return
+        if (snapshot.editingMessageId != null) {
+            _state.update { it.copy(error = "编辑消息时不能添加附件") }
+            return
+        }
+        if (snapshot.isStreaming) return
+        if (!snapshot.allowsAttachments || !snapshot.allowsMap) return
+        if (snapshot.attachmentsBusy) return
+        if (snapshot.activeModel?.supportsVision != true) {
+            _state.update { it.copy(error = "当前模型不支持图片输入，请切换视觉模型") }
+            return
+        }
+
+        val existingImages = snapshot.draftAttachments.count { AttachmentKind.isImage(it.kind) }
+        if (existingImages >= AttachmentProcessor.MAX_IMAGES) {
+            _state.update {
+                it.copy(attachmentNotice = "单条消息最多 ${AttachmentProcessor.MAX_IMAGES} 张图片")
+            }
+            return
+        }
+        if (existingImages >= AttachmentProcessor.MAX_TOTAL_IMAGES) {
+            _state.update { it.copy(attachmentNotice = "图片数量已达上限，地图快照未加入") }
+            return
+        }
+
+        val mapKey = BuildConfig.AMAP_WEB_KEY
+        if (mapKey.isBlank()) {
+            _state.update { it.copy(attachmentNotice = "地图服务未配置") }
+            return
+        }
+
+        val centerLatitude: Double
+        val centerLongitude: Double
+        val zoom: Int
+        val markers: List<MapPlace>
+        if (route != null) {
+            centerLatitude = (route.originLatitude + route.destinationLatitude) / 2
+            centerLongitude = (route.originLongitude + route.destinationLongitude) / 2
+            zoom = mapZoomForSpan(
+                latitudeSpan = route.originLatitude - route.destinationLatitude,
+                longitudeSpan = route.originLongitude - route.destinationLongitude,
+            )
+            markers = listOf(route.origin, route.destination)
+        } else {
+            centerLatitude = latitude
+            centerLongitude = longitude
+            zoom = MAP_SNAPSHOT_PLACE_ZOOM
+            markers = listOf(
+                MapPlace(
+                    id = MAP_SNAPSHOT_MARKER_ID,
+                    name = title,
+                    latitude = latitude,
+                    longitude = longitude,
+                ),
+            )
+        }
+        val fileName = title.ifBlank { MAP_SNAPSHOT_FILE_NAME }
+
+        _state.update { it.copy(attachmentsBusy = true, error = null, attachmentNotice = null) }
+
+        viewModelScope.launch {
+            try {
+                val outcome = amapWebClient.staticMapBytes(
+                    apiKey = mapKey,
+                    latitude = centerLatitude,
+                    longitude = centerLongitude,
+                    zoom = zoom,
+                    width = MAP_SNAPSHOT_WIDTH,
+                    height = MAP_SNAPSHOT_HEIGHT,
+                    markers = markers,
+                )
+                when (outcome) {
+                    is MapOutcome.Failed -> {
+                        _state.update { it.copy(attachmentNotice = outcome.message) }
+                        return@launch
+                    }
+                    is MapOutcome.Success -> {
+                        val draft = withContext(Dispatchers.IO) {
+                            attachmentProcessor.importMapSnapshot(
+                                conversationId = conversationId,
+                                bytes = outcome.value,
+                                fileName = fileName,
+                            )
+                        }
+                        if (currentConversationId != conversationId) {
+                            deleteDrafts(listOf(draft))
+                            return@launch
+                        }
+                        _state.update { state ->
+                            state.copy(
+                                draftAttachments = state.draftAttachments + draft.copy(
+                                    sortOrder = state.draftAttachments.size,
+                                ),
+                            )
+                        }
+                    }
+                }
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (error: Exception) {
+                _state.update {
+                    it.copy(attachmentNotice = error.message ?: "地图快照保存失败")
+                }
+            } finally {
+                _state.update { it.copy(attachmentsBusy = false) }
+            }
         }
     }
 
@@ -3802,6 +3928,11 @@ class ChatViewModel(
         private const val GEOCODE_NAME = "geocode"
         private const val MAP_MAX_CHARS = 6_000
         private const val MAP_DEFAULT_RADIUS = 3_000
+        private const val MAP_SNAPSHOT_PLACE_ZOOM = 16
+        private const val MAP_SNAPSHOT_WIDTH = 1024
+        private const val MAP_SNAPSHOT_HEIGHT = 768
+        private const val MAP_SNAPSHOT_MARKER_ID = "map-snapshot"
+        private const val MAP_SNAPSHOT_FILE_NAME = "地图快照"
         private const val MAX_TOOL_ROUNDS = 3
         private const val MAX_QUERIES_PER_ROUND = 2
         private const val MIN_KEEP_MESSAGES = 4

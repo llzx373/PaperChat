@@ -113,6 +113,7 @@ fun RouteCard(
 fun RouteViewerDialog(
     citation: CitationEntity,
     onDismiss: () -> Unit,
+    onSaveSnapshot: (() -> Unit)? = null,
 ) {
     val colors = PaperTheme.colors
     val route = remember(citation.routeJson) { citation.decodeRoute() }
@@ -199,20 +200,36 @@ fun RouteViewerDialog(
                     }
                 }
                 Row(
-                    modifier = Modifier
-                        .padding(top = 8.dp)
-                        .clickable(role = Role.Button) {
+                    modifier = Modifier.padding(top = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(
+                        modifier = Modifier.clickable(role = Role.Button) {
                             val url = citation.url
                             if (url.startsWith("https://uri.amap.com/")) uriHandler.openUri(url)
                         },
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Spacer(Modifier.width(2.dp))
-                    Text(
-                        text = "在浏览器中查看路线",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.accent,
-                    )
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Spacer(Modifier.width(2.dp))
+                        Text(
+                            text = "在浏览器中查看路线",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.accent,
+                        )
+                    }
+                    onSaveSnapshot?.let { save ->
+                        Spacer(Modifier.width(20.dp))
+                        Row(
+                            modifier = Modifier.clickable(role = Role.Button, onClick = save),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "保存为附件",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.accent,
+                            )
+                        }
+                    }
                 }
             }
         }

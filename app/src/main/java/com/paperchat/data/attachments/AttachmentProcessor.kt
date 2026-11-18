@@ -3,6 +3,7 @@ package com.paperchat.data.attachments
 import android.content.ContentResolver
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.ImageDecoder
@@ -78,6 +79,58 @@ class AttachmentProcessor(
         }
 
         ImportOutcome(drafts = drafts, failures = failures, notices = notices)
+    }
+
+    /**
+     * 把静态地图字节保存为草稿图片附件（FR-MAP-14）。
+     *
+     * 输入是网络字节，所以用 [BitmapFactory] 解码而不是 ImageDecoder；解码后按
+     * [TARGET_LONG_EDGE] 等比缩放，再复用 [writeJpeg] 的质量 / 体积压缩。静态图原样保存，
+     * 不裁剪水印与审图号，也不生成缩略图。
+     */
+    suspend fun importMapSnapshot(
+        conversationId: String,
+        bytes: ByteArray,
+        fileName: String = "地图快照",
+    ): DraftAttachment = withContext(Dispatchers.IO) {
+        val decoded = bytes
+            .takeIf { it.isNotEmpty() }
+            ?.let { data -> BitmapFactory.decodeByteArray(data, 0, data.size) }
+            ?: error("地图图片解析失败")
+
+        val longest = max(decoded.width, decoded.height)
+        val bitmap = if (longest > TARGET_LONG_EDGE) {
+            val scale = TARGET_LONG_EDGE.toFloat() / longest
+            val scaled = Bitmap.createScaledBitmap(
+                decoded,
+                (decoded.width * scale).roundToInt().coerceAtLeast(1),
+                (decoded.height * scale).roundToInt().coerceAtLeast(1),
+                true,
+            )
+            if (scaled !== decoded) decoded.recycle()
+            scaled
+        } else {
+            decoded
+        }
+
+        val saved = writeJpeg(conversationId, bitmap)
+        DraftAttachment(
+            id = UUID.randomUUID().toString(),
+            kind = AttachmentKind.IMAGE,
+            fileName = mapSnapshotFileName(fileName),
+            mimeType = SEND_IMAGE_MIME,
+            sizeBytes = saved.file.length(),
+            localPath = saved.file.absolutePath,
+            sendPath = saved.file.absolutePath,
+            width = saved.width,
+            height = saved.height,
+        )
+    }
+
+    private fun mapSnapshotFileName(base: String): String {
+        val name = base.trim().ifBlank { "地图快照" }
+        val lower = name.lowercase()
+        return if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) name else "$name.jpg"
     }
 
     fun cleanupOrphans(knownPaths: Set<String>) {

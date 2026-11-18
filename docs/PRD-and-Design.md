@@ -127,7 +127,8 @@ v1.0 明确不做：
 | 地图 | 地点卡（静态缩略图、失败纸色占位）、全屏交互地图、ABI 降级占位 | `[x]` |
 | 地图 | 路线规划 `route_plan`、路线卡、全屏折线 | `[x]` |
 | 地图 | 地理编码 `geocode`（地址 → 坐标 / 坐标 → 地址），与地点共用 `[n]` 编号 | `[x]` |
-| 地图 | 纸色样式、会话地图页、地图选点、快照附件、公交 / 骑行 | `[ ]` |
+| 地图 | 地图快照附件（全屏地图存为 `IMAGE` 附件，复用现有附件管道，无迁移） | `[x]` |
+| 地图 | 纸色样式、会话地图页、地图选点、公交 / 骑行 | `[ ]` |
 | 渲染 | Markdown、表格、任务列表、代码高亮、图片、链接 | `[x]` |
 | 渲染 | LaTeX 公式（离线） | `[x]` |
 | 渲染 | Mermaid 图表（离线） | `[x]` |
@@ -489,6 +490,18 @@ URL: https://...
 - `MapCapability.isSupported` 按 `Build.SUPPORTED_ABIS` 判断：无 ARM 原生库的设备（x86_64 模拟器）不创建 `TextureMapView`，显示「此设备不支持交互地图」，标题、地址 / 路段、距离与外链照常。
 - 对应 FR-MAP-07、FR-MAP-11。
 
+#### FR-MAP-14 地图快照附件 `[x]`
+
+- backlog C-1：`PlaceViewerDialog` / `RouteViewerDialog` 底部信息条新增「保存为附件」，由 `onSaveSnapshot: (() -> Unit)?` 承接；`ChatScreen` 仅在 `state.allowsAttachments && state.allowsMap` 且地点有坐标 / 路线可解析时传入回调，未传回调时按钮不渲染，现有布局不变。点保存后调用 `ChatViewModel.attachMapSnapshot` 并关闭 Dialog。
+- `AmapWebClient.staticMapBytes` GET `/v3/staticmap`（默认 1024×768、`scale=2`，复用 `amapClient()` 的 8 秒连接 / 20 秒读取）：空 Key →「高德 Web Key 未配置」；非 2xx → `amapErrorMessage(null, "HTTP xxx")`；`Content-Type` 不以 `image/` 开头或响应体为空 →「地图图片解析失败」；`IOException` →「地图网络连接失败」；`CancellationException` 重抛。不复用 JSON 的 `request(...)`。
+- `mapZoomForSpan`（`MapModels.kt` 顶层 internal 纯函数）按经纬度跨度返回 9..15：跨度越大 zoom 越小，NaN / 无穷大退化为 9，边界取值稳定，可在 JVM 单测直接调用。
+- 地点快照 `zoom=16` + 单标记；路线快照以起终点中点为视野中心，zoom 由 `mapZoomForSpan` 计算，并传起终点两个标记。
+- `AttachmentProcessor.importMapSnapshot` 用 `BitmapFactory.decodeByteArray` 解码（输入是字节，不用 ImageDecoder），解码失败 `error("地图图片解析失败")`，长边超过 `TARGET_LONG_EDGE` 时等比缩放，再复用 `writeJpeg`（质量 85→55、单图上限 3MB）。产物：`kind = IMAGE`、`mimeType = image/jpeg`、`localPath == sendPath == 生成文件`、`sizeBytes = 文件长度`、`width/height` 取 `SavedJpeg`、文件名用卡片标题加 `.jpg`。
+- `ChatViewModel.attachMapSnapshot` 沿用 `attachImages` 的门控与限额口径：编辑消息、生成中、专家不允许附件 / 地图、模型不支持图片输入、`attachmentsBusy`、单条 4 张、草稿 10 张、`AMAP_WEB_KEY` 未配置都直接返回并给既有错误 / 提示文案；`conversationId` 为空时与 `attachImages` 一样直接返回。成功时把草稿追加到 `draftAttachments` 并顺延 `sortOrder`，失败时 `attachmentNotice` 取 `MapOutcome.Failed.message`，`finally` 复位 `attachmentsBusy`。
+- 无数据库迁移、无备份格式变更：快照就是普通 `IMAGE` 附件，导出与 `.paperchat` 备份走现有附件管道。静态图原样保存，不裁剪水印与审图号；只走 Web 静态图接口，与 `3dmap` / `MapView` 生命周期无关，x86_64 可用。
+- 测试：`AmapWebClientTest` 覆盖成功返回字节、HTTP 500 映射与非 `image/*` 失败；`MapZoomTest` 覆盖典型跨度、单调性与边界。`importMapSnapshot` 属 Android 层，未新增仪器测试。
+- 对应 FR-MAP-14、backlog C-1。
+
 #### FR-MAP 未交付 `[ ]`
 
 | 编号 | 需求 | 状态 |
@@ -498,11 +511,12 @@ URL: https://...
 | FR-MAP-10 | 纸色地图样式（控制台样式文件） | `[ ]`，当前用 `RenderEffect` 过渡 |
 | FR-MAP-12 | 地图选点写回地理参照 | `[ ]`，设置项已预留经纬度 |
 | FR-MAP-13 | 地图内 POI 搜索框 | `[ ]` |
-| FR-MAP-14 | 地图快照附件 | `[ ]` |
 | FR-MAP-15 | 旅行 / 本地生活专家 | `[ ]` |
 | FR-MAP-16 | 导出时把地图卡渲染为图片 | `[ ]`，当前导出为文本 / 链接摘要 |
 
 C-10（把 `geocode` / `regeo` 暴露给模型）已交付，见上文「FR-MAP-01 / FR-MAP-02 地理编码工具 `geocode`」，未列入本表。
+
+C-1（地图快照附件）已交付，见上文「FR-MAP-14 地图快照附件」，未列入本表。
 
 补强与测试缺口见 §5.11。
 
@@ -1550,6 +1564,7 @@ class AmapWebClient(
 | Phase 1（数据层与工具） | MockWebServer 单测、真机、`.env` 真实 Key | 5 个 Web 接口均 `status=1`；非法 Key 映射为中文；`:app:testDebugUnitTest`、`:app:lintDebug`、`:app:assembleDebug` 通过；真机启动不崩溃 |
 | Phase 2（地点卡与全屏地图） | 真机截图 + Release 构建 | 地点卡、长地名 / 长地址、无地址 / 无距离、全屏地图与纸色滤镜均通过；`3dmap` 提升为 `implementation` 后 Release 40.34MB → 40.37MB |
 | 路线卡 | 真机临时探针（验证后移除）+ 真实接口 + Release | 驾车 8,556 m / 1,019 s / 14 段，步行 9,531 m / 7,625 s / 26 段；卡片 → 全屏折线通过；Release 构建通过 |
+| 地图快照附件（FR-MAP-14） | MockWebServer 单测 + `MapZoomTest` 纯函数单测 + `compileDebugKotlin` / `lintDebug` | `staticMapBytes` 的字节、HTTP 500 与非 `image/*` 三条路径通过；`importMapSnapshot` 与「保存为附件」按钮仅有编译保证，真机保存 / 发送与失败提示未验证 |
 | 未验证 | — | x86_64 降级路径、`MapView` 与转场重入、地点 / 路线卡 Compose 测试、真机迁移 1→17 与 16→17 均未执行 |
 
 ---
@@ -1748,6 +1763,7 @@ docs/
 - DeepSeek Search + Fetch、Bocha、搜索提供商面板、时间注入、引用与来源。
 - 高德地图：`AmapWebClient`（文本 / 周边检索、地理 / 逆地理编码、驾车 / 步行路线、静态图 URL）、`map_search` / `route_plan` / `geocode` 工具、地理参照、网页 / 地点 / 路线共用编号、`AmapUrls.redact` 脱敏。
 - 地点卡（静态缩略图 + 纸色占位）、路线卡、`3dmap` 全屏交互地图、按 ABI 降级、Coil 磁盘缓存 64MB 与稳定缓存键。
+- 全屏地图「保存为附件」（FR-MAP-14）：`staticMapBytes` 拉静态图原图，`importMapSnapshot` 归一为 JPEG 后复用 `AttachmentKind.IMAGE`，无数据库迁移；入口受专家附件 / 地图规则门控。
 - 图片 / PDF / DOCX / TXT / MD 输入、压缩、附件持久化与孤儿清理。
 - 会话列表、搜索与最近搜索、置顶、归档、重命名、删除、清空、Markdown 导出与会话包导出。
 - 本地使用统计与年度热力图、`.paperchat` v2 备份与恢复。
@@ -1761,7 +1777,7 @@ docs/
 - Release 变体只含 `arm64-v8a` 并压缩原生库，`0.4.0-22` APK 约 40.4MB（其中 `3dmap` 原生库约 11.5MB；引入前 28.87MB）；Debug 仍含 `arm64-v8a` 与 `x86_64`。
 - 高德 `3dmap` 只提供 `arm64-v8a` / `armeabi-v7a` 原生库，x86_64 设备不提供交互地图：地点卡 / 路线卡的全屏地图按 ABI 降级为纸色占位与「此设备不支持交互地图」文本提示，列表缩略图（Web 静态图）不受影响。
 - 纸色地图（FR-MAP-10）受高德控制台样式文件阻塞，当前用 `RenderEffect` 降饱和 + 暖色偏移过渡。
-- 会话地图页（FR-MAP-09）、地图选点（FR-MAP-12）、地图快照附件（FR-MAP-14）与公交 / 骑行路线未实现。
+- 会话地图页（FR-MAP-09）、地图选点（FR-MAP-12）与公交 / 骑行路线未实现；地图快照附件（FR-MAP-14）只覆盖地点 / 路线查看器的当前视野，不含「周边 POI 摘要」。
 - `web_search` / `map_search` / `route_plan` / `geocode` 共享 `MAX_TOOL_ROUNDS = 3`，每类每轮最多 2 条；混排时是否互相饿死未做压力测试。
 - Release 构建的 `AMAP_WEB_KEY` 为空：地图检索会降级为「未配置」、地点缩略图显示「地图不可用」；交互地图使用 Android SDK Key，不受影响。
 - 地点来源在 Markdown 导出中为带坐标的链接 + 地址 / 距离，路线为文本摘要（不外链）；把地图卡渲染为图片（FR-MAP-16）未实现。

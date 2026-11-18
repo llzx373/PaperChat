@@ -1,5 +1,7 @@
 package com.paperchat.network.map
 
+import kotlin.math.absoluteValue
+
 enum class MapKind(val id: String, val label: String) {
     AMAP("amap", "高德地图");
 
@@ -158,6 +160,34 @@ internal fun formatDuration(seconds: Int): String {
         minutes < 60 -> "$minutes 分钟"
         else -> "${minutes / 60} 小时 ${minutes % 60} 分钟"
     }
+}
+
+internal const val MAP_SNAPSHOT_MIN_ZOOM = 9
+internal const val MAP_SNAPSHOT_MAX_ZOOM = 15
+
+// 静态图按 1024×768、scale=2 出图：逻辑像素 512×384，即横向 2 个、纵向 1.5 个瓦片。
+private const val MAP_SNAPSHOT_TILES_WIDE = 2.0
+private const val MAP_SNAPSHOT_TILES_TALL = 1.5
+
+// 只占视野的 70%，给起终点标记与「高德地图」水印留边距。
+private const val MAP_SNAPSHOT_FIT_RATIO = 0.7
+
+/**
+ * 按经纬度跨度挑选静态图 zoom：跨度越大 zoom 越小，结果恒在 [MAP_SNAPSHOT_MIN_ZOOM]
+ * 与 [MAP_SNAPSHOT_MAX_ZOOM] 之间。纯函数，可在 JVM 单测直接调用；NaN / 无穷大等
+ * 异常跨度退化为最小 zoom，保证边界稳定。
+ */
+internal fun mapZoomForSpan(latitudeSpan: Double, longitudeSpan: Double): Int {
+    val latitude = latitudeSpan.absoluteValue
+    val longitude = longitudeSpan.absoluteValue
+    if (!latitude.isFinite() || !longitude.isFinite()) return MAP_SNAPSHOT_MIN_ZOOM
+    for (zoom in MAP_SNAPSHOT_MAX_ZOOM downTo MAP_SNAPSHOT_MIN_ZOOM) {
+        val tiles = (1 shl zoom).toDouble()
+        val latitudeCoverage = MAP_SNAPSHOT_TILES_TALL * 360.0 / tiles * MAP_SNAPSHOT_FIT_RATIO
+        val longitudeCoverage = MAP_SNAPSHOT_TILES_WIDE * 360.0 / tiles * MAP_SNAPSHOT_FIT_RATIO
+        if (latitude <= latitudeCoverage && longitude <= longitudeCoverage) return zoom
+    }
+    return MAP_SNAPSHOT_MIN_ZOOM
 }
 
 private fun encodeQuery(value: String): String =

@@ -196,6 +196,7 @@ fun PlaceViewerDialog(
     citation: CitationEntity,
     apiKey: String,
     onDismiss: () -> Unit,
+    onSaveSnapshot: (() -> Unit)? = null,
 ) {
     val colors = PaperTheme.colors
     val latitude = citation.latitude
@@ -278,6 +279,21 @@ fun PlaceViewerDialog(
                     color = colors.inkTertiary,
                     modifier = Modifier.padding(top = 4.dp),
                 )
+                onSaveSnapshot?.let { save ->
+                    Row(
+                        modifier = Modifier
+                            .padding(top = 8.dp)
+                            .clickable(role = Role.Button, onClick = save),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Spacer(Modifier.width(2.dp))
+                        Text(
+                            text = "保存为附件",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.accent,
+                        )
+                    }
+                }
             }
         }
     }
