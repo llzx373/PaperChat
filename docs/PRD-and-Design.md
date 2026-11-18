@@ -126,6 +126,7 @@ v1.0 明确不做：
 | 地图 | 地点检索 `map_search`、地理参照、与网页来源共用 `[n]` 编号 | `[x]` |
 | 地图 | 地点卡（静态缩略图、失败纸色占位）、全屏交互地图、ABI 降级占位 | `[x]` |
 | 地图 | 路线规划 `route_plan`、路线卡、全屏折线 | `[x]` |
+| 地图 | 地理编码 `geocode`（地址 → 坐标 / 坐标 → 地址），与地点共用 `[n]` 编号 | `[x]` |
 | 地图 | 纸色样式、会话地图页、地图选点、快照附件、公交 / 骑行 | `[ ]` |
 | 渲染 | Markdown、表格、任务列表、代码高亮、图片、链接 | `[x]` |
 | 渲染 | LaTeX 公式（离线） | `[x]` |
@@ -393,7 +394,7 @@ v1.0 明确不做：
 | 搜索开 | 声明 `web_search` 工具，模型自行决定是否调用；最多 3 轮，每轮最多 2 条查询 |
 | 搜索关 | 不声明任何检索工具，模型直接回答 |
 
-- 专家「搜索」与「地图」规则都开启时，同一开关下再声明 `map_search` 与 `route_plan`；搜索关闭时它们一并关闭。
+- 专家「搜索」与「地图」规则都开启时，同一开关下再声明 `map_search`、`route_plan` 与 `geocode`；搜索关闭时它们一并关闭。
 - 新会话默认状态由设置决定；会话内可切换并记忆。
 - 专家关闭搜索规则或模型不支持工具时不显示搜索入口。
 - 首次开启搜索需确认隐私提示。
@@ -441,9 +442,9 @@ URL: https://...
 
 - 搜索开启、专家搜索与地图规则均允许且模型支持工具时声明 `map_search`：参数 `query`、可选 `city`、可选圆心 + 半径（默认 3,000 m）。
 - 地点与网页结果共用同一套 `[n]` 编号，按规范化 URL 去重；空结果不算错误。
-- 每类工具每轮最多 2 条查询，`web_search` / `map_search` / `route_plan` 共享 `MAX_TOOL_ROUNDS = 3` 的轮次上限；超限回「本轮工具调用次数已达上限」。
+- 每类工具每轮最多 2 条查询，`web_search` / `map_search` / `route_plan` / `geocode` 共享 `MAX_TOOL_ROUNDS = 3` 的轮次上限；超限回「本轮工具调用次数已达上限」。
 - 地图未配置、断网、配额超限或 Key 无效时返回 `map_unavailable`，模型据此纯文本回答，不阻断消息流；地图结果单次注入上限 6,000 字。
-- `ChatViewModel.executeToolCalls` 按 `call.name` 分发，三类工具各自独立计数。
+- `ChatViewModel.executeToolCalls` 按 `call.name` 分发，四类工具各自独立计数。
 - 对应 FR-MAP-02。
 
 #### FR-MAP-03 路线规划 `[x]`
@@ -452,6 +453,14 @@ URL: https://...
 - 驾车用 `/v3/direction/driving`（`extensions=all`、`strategy=0`），步行走 `/v3/direction/walking`；公交与骑行未接入。
 - 路线作为来源持久化为 `kind = "route"`，`routeJson` 保存折线与前 12 条路段标签。
 - 对应 FR-MAP-03、FR-MAP-11。
+
+#### FR-MAP-01 / FR-MAP-02 地理编码工具 `geocode` `[x]`
+
+- backlog C-10：`AmapWebClient.geocode` / `reverseGeocode` 已实现，本版把它们声明为模型工具（单个 `geocode` 承载两个方向）。
+- 参数二选一：`address`（可选 `city`）→ 坐标；`latitude` + `longitude` → 地址。`address` 非空优先；地址按 120 字截断，经纬度必须落在 -90..90 / -180..180；两者都不满足时回 `map_unavailable: 地理编码参数不完整…`。
+- 声明条件与 `map_search` / `route_plan` 相同（搜索开启 + 专家搜索与地图规则允许 + 模型支持工具）；每轮独立 2 条，与其它工具共享 `MAX_TOOL_ROUNDS = 3` 的轮次上限。
+- 结果复用 `SourceItem.Place`：`MapGeocode.formattedAddress` 同时作为名称与地址，坐标取解析结果，无距离；`formattedAddress` 为空时名称退化为 `经度,纬度`。编号与 `map_search` / `web_search` / `route_plan` 共用同一套 `[n]`（`SearchContext.registerGeocode` 走 `registerPlaces` 的去重逻辑）。
+- 对应 FR-MAP-01（数据层）与 FR-MAP-02（工具声明与编号）。
 
 #### FR-MAP-04 地理参照 `[x]`
 
@@ -493,6 +502,8 @@ URL: https://...
 | FR-MAP-15 | 旅行 / 本地生活专家 | `[ ]` |
 | FR-MAP-16 | 导出时把地图卡渲染为图片 | `[ ]`，当前导出为文本 / 链接摘要 |
 
+C-10（把 `geocode` / `regeo` 暴露给模型）已交付，见上文「FR-MAP-01 / FR-MAP-02 地理编码工具 `geocode`」，未列入本表。
+
 补强与测试缺口见 §5.11。
 
 ### 3.6 专家系统
@@ -520,7 +531,7 @@ URL: https://...
 | ACCURACY | 追加不编造事实与语言要求 | 无 |
 | ATTACHMENTS | 追加图片 / 文档处理要求 | 关闭后隐藏附件入口，拦截草稿附件与图片校验 |
 | SEARCH | 追加 `web_search` 与引用要求，并注入时间 / 时区 | 关闭后隐藏搜索入口，不声明工具，不触发搜索隐私确认 |
-| MAP | 追加 `map_search` / `route_plan` 与地点引用要求，禁止编造地名与声称已导航 | 关闭后不声明地图工具、不发起高德请求；与 `SEARCH` 规则和会话搜索开关同时门控 |
+| MAP | 追加 `map_search` / `route_plan` / `geocode` 与地点引用要求，禁止编造地名与声称已导航，并限定 `geocode` 只在地址 ↔ 坐标互查时使用 | 关闭后不声明地图工具、不发起高德请求；与 `SEARCH` 规则和会话搜索开关同时门控 |
 | CLARIFY | 无 | 关闭后该专家永不发起澄清，全局模式无法覆盖 |
 
 - 会话原有搜索开关状态不被强制改写；切回允许搜索的专家后恢复原状态。
@@ -617,7 +628,7 @@ URL: https://...
 - 深色模式：跟随系统 / 浅色 / 深色。
 - 纸张背景：晨纸、米纸、冷纸、横线纸、方格纸、点阵纸、牛皮纸、羊皮纸、柠檬便签、薄荷便签。
 - 「地理参照」位于「搜索服务」分组内，只保存城市名（经纬度字段已预留），随 `.paperchat` 备份导出 / 恢复。
-- 地图没有独立总开关：`map_search` / `route_plan` 由专家「搜索」与「地图」规则 + 会话搜索开关共同门控，关闭任一项都不声明工具、不发起地图请求。
+- 地图没有独立总开关：`map_search` / `route_plan` / `geocode` 由专家「搜索」与「地图」规则 + 会话搜索开关共同门控，关闭任一项都不声明工具、不发起地图请求。
 
 ### 3.10 使用统计
 
@@ -1324,11 +1335,11 @@ ChatViewModel.send()
       澄清块并入对应 user 消息；有澄清块时追加回显提示
   → 搜索开启（专家搜索规则允许、模型支持工具）：
       system prompt 注入当前时间与时区；有地理参照时追加城市 / 坐标
-      声明 web_search；专家地图规则允许时再声明 map_search 与 route_plan
+      声明 web_search；专家地图规则允许时再声明 map_search、route_plan 与 geocode
   → streamChat 收集事件：
       Delta → 更新 streamingContent（50ms 合并）
       Reasoning → 累积 reasoning
-      ToolCallsReady → 按 call.name 分发 web_search / map_search / route_plan，
+      ToolCallsReady → 按 call.name 分发 web_search / map_search / route_plan / geocode，
                        最多 3 轮、每类每轮 2 条查询
       Failed / Completed
   → 超限时缩小预算重试一次
@@ -1416,7 +1427,7 @@ class AmapWebClient(
 - `MapModels` 提供 `MapPlace` / `MapRoute` / `RouteSnapshot` / `MapGeocode` / `MapOutcome`，以及中文的距离与耗时格式化。
 - 地点与路线外链统一为 `https://uri.amap.com/...`；`normalizeUrl` 去掉 fragment 与尾部 `/` 后作为编号去重键。
 - `staticMapUrl` 的 `markers` 必须写成 `mid,0xRRGGBB,0:lng,lat`（缺颜色会返回 `UNKNOWN_ERROR`），单次最多 10 个标记。
-- `geocode` / `regeo` 已实现且有单测，但尚未声明为模型工具。
+- `geocode` / `regeo` 已实现且有单测，并已通过 `geocode` 工具声明给模型（见 §3.5 与 `parseGeocodeRequest`）。
 - 地点与路线来源在 `ChatViewModel.buildCitations` 落库；路线额外序列化 `RouteSnapshot` 到 `routeJson`。
 
 ### 5.7 附件管道
@@ -1735,7 +1746,7 @@ docs/
 - 专家系统：5 位内置专家、自定义专家、默认专家、六项规则门控。
 - 供应商动态管理、三种协议、DeepSeek / SiliconFlow 预置、模型拉取与能力预设、连接测试、保存后自动刷新模型列表。
 - DeepSeek Search + Fetch、Bocha、搜索提供商面板、时间注入、引用与来源。
-- 高德地图：`AmapWebClient`（文本 / 周边检索、地理 / 逆地理编码、驾车 / 步行路线、静态图 URL）、`map_search` / `route_plan` 工具、地理参照、网页 / 地点 / 路线共用编号、`AmapUrls.redact` 脱敏。
+- 高德地图：`AmapWebClient`（文本 / 周边检索、地理 / 逆地理编码、驾车 / 步行路线、静态图 URL）、`map_search` / `route_plan` / `geocode` 工具、地理参照、网页 / 地点 / 路线共用编号、`AmapUrls.redact` 脱敏。
 - 地点卡（静态缩略图 + 纸色占位）、路线卡、`3dmap` 全屏交互地图、按 ABI 降级、Coil 磁盘缓存 64MB 与稳定缓存键。
 - 图片 / PDF / DOCX / TXT / MD 输入、压缩、附件持久化与孤儿清理。
 - 会话列表、搜索与最近搜索、置顶、归档、重命名、删除、清空、Markdown 导出与会话包导出。
@@ -1750,8 +1761,8 @@ docs/
 - Release 变体只含 `arm64-v8a` 并压缩原生库，`0.4.0-22` APK 约 40.4MB（其中 `3dmap` 原生库约 11.5MB；引入前 28.87MB）；Debug 仍含 `arm64-v8a` 与 `x86_64`。
 - 高德 `3dmap` 只提供 `arm64-v8a` / `armeabi-v7a` 原生库，x86_64 设备不提供交互地图：地点卡 / 路线卡的全屏地图按 ABI 降级为纸色占位与「此设备不支持交互地图」文本提示，列表缩略图（Web 静态图）不受影响。
 - 纸色地图（FR-MAP-10）受高德控制台样式文件阻塞，当前用 `RenderEffect` 降饱和 + 暖色偏移过渡。
-- 会话地图页（FR-MAP-09）、地图选点（FR-MAP-12）、地图快照附件（FR-MAP-14）与公交 / 骑行路线未实现；`geocode` / `regeo` 未声明为模型工具。
-- `web_search` / `map_search` / `route_plan` 共享 `MAX_TOOL_ROUNDS = 3`，每类每轮最多 2 条；混排时是否互相饿死未做压力测试。
+- 会话地图页（FR-MAP-09）、地图选点（FR-MAP-12）、地图快照附件（FR-MAP-14）与公交 / 骑行路线未实现。
+- `web_search` / `map_search` / `route_plan` / `geocode` 共享 `MAX_TOOL_ROUNDS = 3`，每类每轮最多 2 条；混排时是否互相饿死未做压力测试。
 - Release 构建的 `AMAP_WEB_KEY` 为空：地图检索会降级为「未配置」、地点缩略图显示「地图不可用」；交互地图使用 Android SDK Key，不受影响。
 - 地点来源在 Markdown 导出中为带坐标的链接 + 地址 / 距离，路线为文本摘要（不外链）；把地图卡渲染为图片（FR-MAP-16）未实现。
 - `0.4.0-21` RC 使用 Debug 签名，无法覆盖安装到未来的正式签名包；切换前需备份并卸载重装。

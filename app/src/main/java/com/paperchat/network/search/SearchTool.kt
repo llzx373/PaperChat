@@ -1,8 +1,12 @@
 package com.paperchat.network.search
 
 import com.paperchat.network.ToolDefinition
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.add
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
@@ -68,6 +72,10 @@ class SearchContext {
     fun registerRoute(
         route: com.paperchat.network.map.RouteSnapshot,
     ): List<IndexedSource> = registerAll(listOf(SourceItem.Route(route)))
+
+    fun registerGeocode(
+        result: com.paperchat.network.map.MapGeocode,
+    ): List<IndexedSource> = registerPlaces(listOf(result.toMapPlace()))
 
     private fun registerAll(sources: List<SourceItem>): List<IndexedSource> {
         val added = mutableListOf<IndexedSource>()
@@ -164,6 +172,20 @@ private fun SourceItem.Route.formatRouteBlock(index: Int): String {
             route.stepLabels.forEach { label -> append("- ").append(label).append('\n') }
         }
     }
+}
+
+// 地理编码结果复用地点来源：名称与地址都取格式化地址，缺地址时退回坐标字符串。
+private fun com.paperchat.network.map.MapGeocode.toMapPlace(): com.paperchat.network.map.MapPlace {
+    val label = formattedAddress.takeIf { it.isNotBlank() }
+        ?: "%.6f,%.6f".format(longitude, latitude)
+    return com.paperchat.network.map.MapPlace(
+        id = "",
+        name = label,
+        address = formattedAddress,
+        latitude = latitude,
+        longitude = longitude,
+        distanceMeters = null,
+    )
 }
 
 internal fun normalizeUrl(url: String): String =
@@ -294,3 +316,76 @@ val MAP_SEARCH_TOOL = ToolDefinition(
         }
     },
 )
+
+const val GEOCODE_ADDRESS_MAX_CHARS = 120
+
+val GEOCODE_TOOL = ToolDefinition(
+    name = "geocode",
+    description = "地理解析，二选一：给 address（可加 city）则把地址解析为坐标；给 latitude 与 longitude 则把坐标反查为地址。" +
+        "只有用户明确问「某地址在哪里」或「这个坐标是什么地方」时才调用；已有 map_search 结果时不要重复解析。" +
+        "不要编造地址或坐标，只使用工具返回的格式化地址；一次回答最多调用两次。" +
+        "结果与网页搜索共用同一套编号。",
+    parameters = buildJsonObject {
+        put("type", "object")
+        putJsonObject("properties") {
+            putJsonObject("address") {
+                put("type", "string")
+                put("description", "要解析的地址，例如「杭州市西湖区文三路 100 号」。与 latitude / longitude 二选一")
+            }
+            putJsonObject("city") {
+                put("type", "string")
+                put("description", "限定城市名，例如「杭州」；仅在给 address 时有效")
+            }
+            putJsonObject("latitude") {
+                put("type", "number")
+                put("description", "纬度，范围 -90..90；反查地址时与 longitude 一起提供")
+            }
+            putJsonObject("longitude") {
+                put("type", "number")
+                put("description", "经度，范围 -180..180；反查地址时与 latitude 一起提供")
+            }
+        }
+        // 双向能力：地址与坐标二选一，因此没有任何必填字段。
+        putJsonArray("required") {
+        }
+    },
+)
+
+data class GeocodeRequest(
+    val address: String?,
+    val city: String?,
+    val latitude: Double?,
+    val longitude: Double?,
+)
+
+private val geocodeJson = Json {
+    ignoreUnknownKeys = true
+    isLenient = true
+}
+
+private fun kotlinx.serialization.json.JsonObject.primitiveText(key: String): String? =
+    (this[key] as? JsonPrimitive)?.contentOrNull
+
+/**
+ * 解析 `geocode` 的参数：address 非空优先走地址 → 坐标；
+ * 否则要求 latitude / longitude 同时合法（-90..90 / -180..180）走坐标 → 地址；
+ * 两者都不满足时返回 null。
+ */
+fun parseGeocodeRequest(arguments: String): GeocodeRequest? {
+    val root = runCatching { geocodeJson.parseToJsonElement(arguments).jsonObject }.getOrNull()
+        ?: return null
+
+    val address = root.primitiveText("address")
+        ?.trim()
+        ?.take(GEOCODE_ADDRESS_MAX_CHARS)
+        ?.takeIf { it.isNotEmpty() }
+    val city = root.primitiveText("city")?.trim()?.takeIf { it.isNotEmpty() }
+    if (address != null) {
+        return GeocodeRequest(address = address, city = city, latitude = null, longitude = null)
+    }
+
+    val latitude = root.primitiveText("latitude")?.trim()?.toDoubleOrNull() ?: return null
+    val longitude = root.primitiveText("longitude")?.trim()?.toDoubleOrNull() ?: return null
+    if (latitude !in -90.0..90.0 || longitude !in -180.0..180.0) return null
+    return GeocodeRequest(address = null, city = null, latitude = latitude, longitude = longitude)
+}

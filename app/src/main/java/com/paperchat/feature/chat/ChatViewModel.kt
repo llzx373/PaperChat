@@ -77,6 +77,8 @@ import com.paperchat.network.map.MapRouteMode
 import com.paperchat.network.search.SearchConfig
 import com.paperchat.network.search.SearchContext
 import com.paperchat.network.search.IndexedSource
+import com.paperchat.network.search.GEOCODE_TOOL
+import com.paperchat.network.search.parseGeocodeRequest
 import com.paperchat.network.search.MAP_SEARCH_TOOL
 import com.paperchat.network.search.ROUTE_PLAN_TOOL
 import com.paperchat.network.search.SourceItem
@@ -2266,6 +2268,7 @@ class ChatViewModel(
                         if (allowTools && expertAllowsMap(expert)) {
                             add(MAP_SEARCH_TOOL)
                             add(ROUTE_PLAN_TOOL)
+                            add(GEOCODE_TOOL)
                         }
                     }
                     val provider = active.provider
@@ -2541,7 +2544,10 @@ class ChatViewModel(
         mapReference: MapReference?,
     ): ToolExecution {
         val supported = calls.filter {
-            it.name == WEB_SEARCH_NAME || it.name == MAP_SEARCH_NAME || it.name == ROUTE_PLAN_NAME
+            it.name == WEB_SEARCH_NAME ||
+                it.name == MAP_SEARCH_NAME ||
+                it.name == ROUTE_PLAN_NAME ||
+                it.name == GEOCODE_NAME
         }
         if (supported.isEmpty()) {
             return ToolExecution(
@@ -2584,6 +2590,16 @@ class ChatViewModel(
             val routeResult = executeRoutePlan(routeCalls, mapKey, context)
             bodiesByCallId += routeResult.bodies
             anySuccess = anySuccess || routeResult.anySuccess
+        }
+
+        val geocodeCalls = supported
+            .filter { it.name == GEOCODE_NAME }
+            .take(MAX_QUERIES_PER_ROUND)
+        if (geocodeCalls.isNotEmpty()) {
+            anyAttempted = true
+            val geocodeResult = executeGeocode(geocodeCalls, mapKey, context)
+            bodiesByCallId += geocodeResult.bodies
+            anySuccess = anySuccess || geocodeResult.anySuccess
         }
 
         if (!anyAttempted) {
@@ -2784,6 +2800,66 @@ class ChatViewModel(
                 is MapOutcome.Success -> {
                     anySuccess = true
                     context.registerRoute(outcome.value.snapshot)
+                }
+                is MapOutcome.Failed -> emptyList()
+            }
+        }
+
+        val bodies = calls.indices.associate { index ->
+            val call = calls[index]
+            val body = when (val outcome = outcomes[index]) {
+                is MapOutcome.Failed -> "map_unavailable: ${outcome.message}"
+                is MapOutcome.Success -> context.format(indexed[index], MAP_MAX_CHARS)
+            }
+            call.id to body
+        }
+        return ToolRoundResult(bodies, anySuccess)
+    }
+
+    private suspend fun executeGeocode(
+        calls: List<ToolCall>,
+        mapKey: String,
+        context: SearchContext,
+    ): ToolRoundResult {
+        if (mapKey.isBlank()) {
+            return ToolRoundResult(
+                bodies = calls.associate {
+                    it.id to "map_unavailable: 地图服务未配置，请基于已有知识回答。"
+                },
+                anySuccess = false,
+            )
+        }
+
+        val requests = calls.map { call -> parseGeocodeRequest(call.arguments) }
+        val outcomes = coroutineScope {
+            requests.map { request ->
+                async {
+                    val address = request?.address
+                    val latitude = request?.latitude
+                    val longitude = request?.longitude
+                    when {
+                        address != null -> amapWebClient.geocode(
+                            apiKey = mapKey,
+                            address = address,
+                            city = request.city,
+                        )
+                        latitude != null && longitude != null -> amapWebClient.reverseGeocode(
+                            apiKey = mapKey,
+                            latitude = latitude,
+                            longitude = longitude,
+                        )
+                        else -> MapOutcome.Failed("地理编码参数不完整，需要地址或经纬度")
+                    }
+                }
+            }.awaitAll()
+        }
+
+        var anySuccess = false
+        val indexed = outcomes.map { outcome ->
+            when (outcome) {
+                is MapOutcome.Success -> {
+                    anySuccess = true
+                    context.registerGeocode(outcome.value)
                 }
                 is MapOutcome.Failed -> emptyList()
             }
@@ -3723,6 +3799,7 @@ class ChatViewModel(
         private const val WEB_SEARCH_NAME = "web_search"
         private const val MAP_SEARCH_NAME = "map_search"
         private const val ROUTE_PLAN_NAME = "route_plan"
+        private const val GEOCODE_NAME = "geocode"
         private const val MAP_MAX_CHARS = 6_000
         private const val MAP_DEFAULT_RADIUS = 3_000
         private const val MAX_TOOL_ROUNDS = 3
