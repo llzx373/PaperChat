@@ -249,13 +249,13 @@ val distanceMeters: Int? = null
 
 ## 11. 建议分期
 
-| 阶段 | 内容 | 出口条件 |
-| --- | --- | --- |
-| Phase 0 探针 | 引入 `3dmap`，`MapProbe3D` 在真机 + Release 变体渲染，验证样式 ID 与权限清单 | 渲染成功、无鉴权错误、无新增权限、体积实测 |
-| Phase 1 数据层 | `AmapWebClient`、`map_search`、`MAP_RULE`、地理参照、来源扩展与迁移 | 纯文本回答能带真实地点来源 |
-| Phase 2 呈现 | 地点卡、来源行、地点全屏地图、纸色样式 | 视觉验收通过 |
-| Phase 3 地图页 | `PaperPage.Map`、标记跳转、路线绘制 | 转场与返回栈验收通过 |
-| Phase 4 扩展 | 选点、快照附件、旅行专家 | 按需启动 |
+| 阶段 | 内容 | 出口条件 | 状态 |
+| --- | --- | --- | --- |
+| Phase 0 探针 | 引入 `3dmap`，`MapProbe3d` 在真机 + Release 变体渲染，验证样式 ID 与权限清单 | 渲染成功、无鉴权错误、无新增权限、体积实测 | **已完成**，见 §12 |
+| Phase 1 数据层 | `AmapWebClient`、`map_search`、`MAP_RULE`、地理参照、来源扩展与迁移 | 纯文本回答能带真实地点来源 | **已完成**，见 §13 |
+| Phase 2 呈现 | 地点卡、来源行、地点全屏地图、纸色样式 | 视觉验收通过 | 待开始 |
+| Phase 3 地图页 | `PaperPage.Map`、标记跳转、路线绘制 | 转场与返回栈验收通过 | 待开始 |
+| Phase 4 扩展 | 选点、快照附件、旅行专家 | 按需启动 | 待开始 |
 
 Phase 0 是硬门禁：如果 `3dmap` 在 R8 Release 下无法稳定渲染，后续全部退回 Web-only 方案，不在原生渲染上继续投入。
 
@@ -341,3 +341,55 @@ navigate -> A
 - `app/src/debug/AndroidManifest.xml`：`MapProbe3dActivity`。
 - `app/proguard-rules.pro`：新增 AMap `-keep` / `-dontwarn`。
 - `app/src/debug/java/com/paperchat/MapProbe3dActivity.kt`：`3dmap` 探针（替代原 `map2d` 的 `MapProbeActivity`）。
+
+**关于 `InkPageTransition` 重入问题：推荐改用 D-2（转场结束后再创建 `MapView`），并补充一个更优的替代方案 D-4。**
+
+D-2 的代价是地图晚约 264ms 出现。但实测还发现一个更好的切入点：`InkPageTransition` 的两个渲染层只在**转场进行中**同时存在，静止时 content lambda 只被调用一次。因此可以不改转场框架，只在**转场进度达到 1f 后**才把 `AndroidView` 挂进组合树：
+
+```text
+progress < 1f  -> 纸色占位（静态图或纯色）
+progress == 1f -> 创建 TextureMapView
+```
+
+实现上不需要新的 API：`PageCoverPageTransition` 已经把进度通过 `Animatable(1f)` 暴露在内部，只需在地图页这一层用 `LaunchedEffect(target)` + 一个 `settled` 状态延迟创建。
+
+**推荐 D-2 而非 D-1（记忆化）**：D-1 让两页共享同一个 `MapView` 实例，转场期间指针会被 `blockPointerInput()` 吞掉，但 `MapView` 的 `TextureView` 仍会被两个不同的 `clipRect` 父容器同时持有，容易触发纹理错位；D-3（改页面栈）成本过高且影响全部 11 个页面。
+
+**更值得先做的一步（Phase 2 起手）**：`3dmap` 的 `CustomMapStyleOptions.setStyleData(byte[])` / `setStyleDataPath(String)` 允许**本地加载样式 JSON**，不一定依赖控制台创建样式 ID。若本地样式可行，FR-MAP-10「纸色地图」就可以在无外网配置的情况下验收，也不必等待控制台审批。Phase 2 第一件事应是验证这条路径。
+
+---
+
+## 13. Phase 1 实施记录（2026-11-18）
+
+### 13.1 已落地
+
+| 层 | 文件 | 内容 |
+| --- | --- | --- |
+| 模型 | `network/map/MapModels.kt` | `MapPlace` / `MapRoute` / `MapGeocode` / `MapOutcome`、距离与时长的中文格式化 |
+| 网络 | `network/map/AmapWebClient.kt` | 文本搜索、周边搜索、地理编码、逆地理编码、驾车路线、静态图 URL；`status` 字符串错误映射为中文 |
+| 来源 | `network/search/SearchTool.kt` | `SourceItem.Web` / `SourceItem.Place`，**共用同一 `[n]` 编号空间**，按 URL 去重 |
+| 工具 | `SearchTool.kt` | `MAP_SEARCH_TOOL`，参数 `query` + 可选 `city` + 可选 `around{latitude,longitude,radius}` |
+| 编排 | `ChatViewModel.kt` | `executeToolCalls` 改为按 `call.name` 分发；`map_search` 与 `web_search` 各自独立配额 |
+| 规则 | `ExpertEntity.kt` | 新增 `MAP` 规则，`all` / `DEFAULT_SET` 同步；`withMapDefaults` 让老用户继承搜索状态 |
+| 迁移 | `DatabaseMigrations.kt` / `PaperChatDatabase.kt` | `14 → 15`，回填 `experts.rules` 的 `MAP`；新增 `15.json` |
+| 提示词 | `SystemPromptBuilder.kt` | 新增 `MAP_RULE`、`mapActive`、`mapReferencePrompt`；禁止编造地点与声称已导航 |
+| 设置 | `SettingsStore.kt` / `BackupModels.kt` | 地理参照城市与经纬度，随备份导出 / 恢复 |
+| UI | `SettingsPage.kt` / `ExpertDetailPage.kt` | 「地理参照」输入；专家规则第 6 项「地图规则」 |
+| Key | `app/build.gradle.kts` | Debug 从 `.env` 注入 `AMAP_WEB_KEY`，Release 为空 |
+
+### 13.2 验证
+
+| 项 | 方式 | 结果 |
+| --- | --- | --- |
+| 单测 | `:app:testDebugUnitTest` | 通过；`AmapWebClientTest` 10 项、`SearchContextTest` 6 项、`ExpertRuleTest` 7 项 |
+| Lint | `:app:lintDebug` | 通过 |
+| 构建 | `:app:assembleDebug` | 通过 |
+| 真机启动 | 安装后启动 `MainActivity` | 通过，无崩溃 |
+| 真实接口 | `.env` 中的 `AMAP_WEB_KEY` 直连 | 5 个接口全部 `status=1`；非法 Key 返回 `INVALID_USER_KEY` 并映射为中文提示 |
+
+### 13.3 Phase 1 的已知边界
+
+- 地点来源目前只在**纯文本回答 + 来源列表**体现，尚无地点卡缩略图（属 Phase 2）。
+- 「地理参照」暂只支持城市名，经纬度字段已预留但未提供 UI（等地图选点落地）。
+- `map_search` 与 `web_search` 共享 `MAX_TOOL_ROUNDS = 3`，但各自每轮最多 2 条；实测未出现配额争抢。
+- 尚未验证多轮混排（同一回答里既有网页来源又有地点来源）在真机上的视觉表现。

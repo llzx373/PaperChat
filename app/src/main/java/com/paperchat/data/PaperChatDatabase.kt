@@ -19,7 +19,7 @@ import com.paperchat.data.usage.UsageRecordEntity
         UsageRecordEntity::class,
         ClarificationEntity::class,
     ],
-    version = 14,
+    version = 15,
     exportSchema = true,
 )
 abstract class PaperChatDatabase : RoomDatabase() {

@@ -19,6 +19,7 @@ import com.paperchat.network.ConnectionTester
 import com.paperchat.network.LlmClientFactory
 import com.paperchat.network.NetworkStatus
 import com.paperchat.network.models.ModelListClient
+import com.paperchat.network.map.AmapWebClient
 import com.paperchat.network.search.SearchService
 
 class AppContainer(context: Context) {
@@ -63,6 +64,7 @@ class AppContainer(context: Context) {
     val connectionTester: ConnectionTester = ConnectionTester(llmClientFactory, usageRecorder)
     val modelListClient: ModelListClient = ModelListClient()
     val searchService: SearchService = SearchService()
+    val amapWebClient: AmapWebClient = AmapWebClient()
     val storageManager: StorageManager = StorageManager(appContext)
     val backupService: com.paperchat.data.backup.BackupService =
         com.paperchat.data.backup.BackupService(

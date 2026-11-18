@@ -59,6 +59,9 @@ data class BackupSettings(
     val generation: GenerationOverrides = GenerationOverrides(),
     val onboardingDone: Boolean = true,
     val expertDefaultId: String = "",
+    val mapCity: String = "",
+    val mapLatitude: Double? = null,
+    val mapLongitude: Double? = null,
 )
 
 @Serializable

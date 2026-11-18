@@ -29,10 +29,35 @@ class ExpertRuleTest {
     @Test
     fun togglePreservesCanonicalOrder() {
         val without = ExpertRule.toggle(ExpertRule.DEFAULT_SET, ExpertRule.CLARIFY, false)
-        assertThat(without).isEqualTo("FORMAT,ACCURACY,ATTACHMENTS,SEARCH")
+        assertThat(without).isEqualTo("FORMAT,ACCURACY,ATTACHMENTS,SEARCH,MAP")
         assertThat(ExpertRule.isEnabled(without, ExpertRule.CLARIFY)).isFalse()
         assertThat(ExpertRule.toggle(without, ExpertRule.CLARIFY, true))
             .isEqualTo(ExpertRule.DEFAULT_SET)
+    }
+
+    @Test
+    fun mapRuleIsPartOfAllAndDefaultSet() {
+        assertThat(ExpertRule.all).contains(ExpertRule.MAP)
+        assertThat(ExpertRule.DEFAULT_SET.split(',')).contains(ExpertRule.MAP)
+        assertThat(ExpertRule.isEnabled(ExpertRule.DEFAULT_SET, ExpertRule.MAP)).isTrue()
+    }
+
+    @Test
+    fun withMapDefaultsInheritsSearchRule() {
+        assertThat(ExpertRule.withMapDefaults(null)).isEqualTo("MAP")
+        assertThat(ExpertRule.withMapDefaults("")).isEqualTo("MAP")
+        assertThat(ExpertRule.withMapDefaults("FORMAT,SEARCH"))
+            .isEqualTo("FORMAT,SEARCH,MAP")
+        assertThat(ExpertRule.withMapDefaults("FORMAT"))
+            .isEqualTo("FORMAT")
+        assertThat(ExpertRule.withMapDefaults("FORMAT,SEARCH,MAP"))
+            .isEqualTo("FORMAT,SEARCH,MAP")
+    }
+
+    @Test
+    fun withMapDefaultsKeepsSearchDisabledUser() {
+        assertThat(ExpertRule.isEnabled(ExpertRule.withMapDefaults("FORMAT,ACCURACY"), ExpertRule.MAP))
+            .isFalse()
     }
 
     @Test

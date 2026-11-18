@@ -24,15 +24,27 @@ object ExpertRule {
     const val ACCURACY = "ACCURACY"
     const val ATTACHMENTS = "ATTACHMENTS"
     const val SEARCH = "SEARCH"
+    const val MAP = "MAP"
     const val CLARIFY = "CLARIFY"
 
-    val all = listOf(FORMAT, ACCURACY, ATTACHMENTS, SEARCH, CLARIFY)
-    const val DEFAULT_SET = "FORMAT,ACCURACY,ATTACHMENTS,SEARCH,CLARIFY"
+    val all = listOf(FORMAT, ACCURACY, ATTACHMENTS, SEARCH, MAP, CLARIFY)
+    const val DEFAULT_SET = "FORMAT,ACCURACY,ATTACHMENTS,SEARCH,MAP,CLARIFY"
 
     fun withClarifyDefaults(raw: String?): String {
         val value = raw.orEmpty()
         if (isEnabled(value, CLARIFY)) return normalize(value)
         return normalize(if (value.isBlank()) CLARIFY else "$value,$CLARIFY")
+    }
+
+    fun withMapDefaults(raw: String?): String {
+        val value = raw.orEmpty()
+        if (isEnabled(value, MAP)) return normalize(value)
+        val inherited = if (isEnabled(value, SEARCH) || value.isBlank()) {
+            if (value.isBlank()) MAP else "$value,$MAP"
+        } else {
+            value
+        }
+        return normalize(inherited)
     }
 
     fun parse(raw: String): Set<String> = raw

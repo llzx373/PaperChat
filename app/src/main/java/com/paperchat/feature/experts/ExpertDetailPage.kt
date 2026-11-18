@@ -222,6 +222,15 @@ fun ExpertDetailPage(
                 },
             )
             RuleRow(
+                title = "地图规则",
+                subtitle = "允许检索真实地点并在回答中标注来源；关闭后不发起地图请求",
+                checked = ExpertRule.isEnabled(rules, ExpertRule.MAP),
+                enabled = !builtIn,
+                onCheckedChange = {
+                    rules = ExpertRule.toggle(rules, ExpertRule.MAP, it)
+                },
+            )
+            RuleRow(
                 title = "澄清规则",
                 subtitle = "回答前先确认矛盾与歧义；关闭后该专家不会追问",
                 checked = ExpertRule.isEnabled(rules, ExpertRule.CLARIFY),

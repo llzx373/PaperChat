@@ -327,6 +327,22 @@ fun SettingsPage(
                 color = colors.inkTertiary,
             )
 
+            Spacer(Modifier.height(26.dp))
+            PaperFieldLabel("地理参照")
+            Spacer(Modifier.height(9.dp))
+            PaperTextField(
+                value = draft.mapCity,
+                onValueChange = { draft = draft.copy(mapCity = it) },
+                placeholder = "城市名，例如 杭州",
+                singleLine = true,
+            )
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = "只用于让「附近」「这边」有参照。不会申请定位权限，也不会上报真实位置。",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.inkTertiary,
+            )
+
 
             Spacer(Modifier.height(38.dp))
             PaperSectionTitle("外观")

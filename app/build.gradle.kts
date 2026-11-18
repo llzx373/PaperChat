@@ -66,6 +66,7 @@ android {
                 abiFilters += listOf("arm64-v8a", "x86_64")
             }
             manifestPlaceholders["amapApiKey"] = envMap["AMAP_ANDROID_SDK_KEY"].orEmpty()
+            buildConfigField("String", "AMAP_WEB_KEY", "\"${envSecret("AMAP_WEB_KEY")}\"")
             buildConfigField("String", "DEEPSEEK_API_KEY", "\"${envSecret("DEEPSEEK_API_KEY")}\"")
             buildConfigField("String", "BOCHA_API_KEY", "\"${envSecret("BOCHA_API_KEY")}\"")
             buildConfigField("String", "SILICONFLOW_API_KEY", "\"${envSecret("SILICONFLOW_API_KEY")}\"")
@@ -87,6 +88,7 @@ android {
             buildConfigField("String", "DEEPSEEK_API_KEY", "\"\"")
             buildConfigField("String", "BOCHA_API_KEY", "\"\"")
             buildConfigField("String", "SILICONFLOW_API_KEY", "\"\"")
+            buildConfigField("String", "AMAP_WEB_KEY", "\"\"")
         }
     }
 

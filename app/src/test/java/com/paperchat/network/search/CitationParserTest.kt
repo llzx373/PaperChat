@@ -45,7 +45,7 @@ class CitationParserTest {
         assertEquals(listOf(1, 2), first.map { it.index })
         assertEquals(listOf(3), second.map { it.index })
         assertEquals(3, context.results().size)
-        assertEquals("B", context.cited("结论[2]")[0].result.title)
+        assertEquals("B", context.cited("结论[2]")[0].source.title)
         assertTrue(CitationParser.indexes("越界[9]").contains(9))
     }
 

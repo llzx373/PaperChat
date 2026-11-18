@@ -17,37 +17,37 @@ class DatabaseMigrationTest {
     private val context = ApplicationProvider.getApplicationContext<Context>()
 
     @Test
-    fun migratesFromVersion1To14() = verifyMigration(startVersion = 1)
+    fun migratesFromVersion1To15() = verifyMigration(startVersion = 1)
 
     @Test
-    fun migratesFromVersion2To14() = verifyMigration(startVersion = 2)
+    fun migratesFromVersion2To15() = verifyMigration(startVersion = 2)
 
     @Test
-    fun migratesFromVersion3To14() = verifyMigration(startVersion = 3)
+    fun migratesFromVersion3To15() = verifyMigration(startVersion = 3)
 
     @Test
-    fun migratesFromVersion4To14() = verifyMigration(startVersion = 4)
+    fun migratesFromVersion4To15() = verifyMigration(startVersion = 4)
 
     @Test
-    fun migratesFromVersion5To14() = verifyMigration(startVersion = 5)
+    fun migratesFromVersion5To15() = verifyMigration(startVersion = 5)
 
     @Test
-    fun migratesFromVersion6To14() = verifyMigration(startVersion = 6)
+    fun migratesFromVersion6To15() = verifyMigration(startVersion = 6)
 
     @Test
-    fun migratesFromVersion7To14() = verifyMigration(startVersion = 7)
+    fun migratesFromVersion7To15() = verifyMigration(startVersion = 7)
 
     @Test
-    fun migratesFromVersion10To14() = verifyMigration(startVersion = 10)
+    fun migratesFromVersion10To15() = verifyMigration(startVersion = 10)
 
     @Test
-    fun migratesFromVersion11To14() = verifyMigration(startVersion = 11)
+    fun migratesFromVersion11To15() = verifyMigration(startVersion = 11)
 
     @Test
-    fun migratesFromVersion12To14() = verifyMigration(startVersion = 12)
+    fun migratesFromVersion12To15() = verifyMigration(startVersion = 12)
 
     @Test
-    fun migratesFromVersion13To14() = verifyMigration(startVersion = 13)
+    fun migratesFromVersion13To15() = verifyMigration(startVersion = 13)
 
     private fun verifyMigration(startVersion: Int) = runBlocking {
         val name = "migration-$startVersion.db"
@@ -193,7 +193,7 @@ class DatabaseMigrationTest {
             assertThat(dao.observeConversations().first()).isEmpty()
             assertThat(dao.observeArchivedConversations().first().map { it.id })
                 .containsExactly(CONVERSATION_ID)
-            assertThat(room.openHelper.writableDatabase.version).isEqualTo(14)
+            assertThat(room.openHelper.writableDatabase.version).isEqualTo(15)
         } finally {
             room.close()
             context.deleteDatabase(name)

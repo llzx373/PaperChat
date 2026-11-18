@@ -69,9 +69,13 @@ import com.paperchat.network.NetworkSecurity
 import com.paperchat.network.NetworkStatus
 import com.paperchat.network.ProviderProtocol
 import com.paperchat.network.ToolCall
-import com.paperchat.network.search.IndexedResult
+import com.paperchat.network.map.AmapWebClient
+import com.paperchat.network.map.MapOutcome
 import com.paperchat.network.search.SearchConfig
 import com.paperchat.network.search.SearchContext
+import com.paperchat.network.search.IndexedSource
+import com.paperchat.network.search.MAP_SEARCH_TOOL
+import com.paperchat.network.search.SourceItem
 import com.paperchat.network.search.SearchKind
 import com.paperchat.network.search.SearchOutcome
 import com.paperchat.network.search.SearchProviderPolicy
@@ -114,6 +118,7 @@ class ChatViewModel(
     private val settingsStore: SettingsStore,
     private val clientFactory: LlmClientFactory,
     private val searchService: SearchService,
+    private val amapWebClient: AmapWebClient,
     private val storageManager: StorageManager,
     private val attachmentProcessor: AttachmentProcessor,
     private val networkStatus: NetworkStatus,
@@ -276,6 +281,9 @@ class ChatViewModel(
         clarifyModelId = settingsStore.clarifyModelId,
         clarifyPrompt = settingsStore.clarifyPrompt,
         defaultExpertId = settingsStore.expertDefaultId,
+        mapCity = settingsStore.mapCity,
+        mapLatitude = settingsStore.mapLatitude,
+        mapLongitude = settingsStore.mapLongitude,
     )
 
     private data class BootState(
@@ -467,6 +475,9 @@ class ChatViewModel(
 
     private fun expertAllowsSearch(expert: ExpertEntity?): Boolean =
         expert == null || ExpertRule.isEnabled(expert.rules, ExpertRule.SEARCH)
+
+    private fun expertAllowsMap(expert: ExpertEntity?): Boolean =
+        expert == null || ExpertRule.isEnabled(expert.rules, ExpertRule.MAP)
 
     fun selectConversation(conversationId: String, branchMessageId: String? = null) {
         if (_state.value.clarifyPhase != ClarifyPhase.IDLE) return
@@ -2130,6 +2141,7 @@ class ChatViewModel(
             val content = StringBuilder(initialContent)
             val reasoning = StringBuilder(initialReasoning)
             val searchContext = SearchContext()
+            val mapReference = mapReferenceFromSettings(settings)
             var addedChars = 0
             var lastUiUpdateAt = 0L
             var lastReasoningUiUpdateAt = 0L
@@ -2244,7 +2256,10 @@ class ChatViewModel(
                         SearchMode.isOn(mode) &&
                         active.model.supportsTools &&
                         toolRounds < MAX_TOOL_ROUNDS
-                    val tools = if (allowTools) listOf(WEB_SEARCH_TOOL) else emptyList()
+                    val tools = buildList {
+                        if (allowTools) add(WEB_SEARCH_TOOL)
+                        if (allowTools && expertAllowsMap(expert)) add(MAP_SEARCH_TOOL)
+                    }
                     val provider = active.provider
                     val endpointError = NetworkSecurity.validateEndpoint(
                         baseUrl = provider.baseUrl,
@@ -2403,6 +2418,8 @@ class ChatViewModel(
                         settings = settings,
                         credentials = searchCredentials,
                         context = searchContext,
+                        mapKey = BuildConfig.AMAP_WEB_KEY,
+                        mapReference = mapReference,
                     )
                     if (isVisibleStream()) _state.update { it.copy(isSearching = false) }
 
@@ -2512,12 +2529,11 @@ class ChatViewModel(
         settings: ChatSettings,
         credentials: SearchCredentials,
         context: SearchContext,
+        mapKey: String,
+        mapReference: MapReference?,
     ): ToolExecution {
-        val searchCalls = calls
-            .filter { it.name == WEB_SEARCH_NAME }
-            .take(MAX_QUERIES_PER_ROUND)
-
-        if (searchCalls.isEmpty()) {
+        val supported = calls.filter { it.name == WEB_SEARCH_NAME || it.name == MAP_SEARCH_NAME }
+        if (supported.isEmpty()) {
             return ToolExecution(
                 messages = calls.map {
                     ChatApiMessage.Tool(it.id, it.name, "不支持的工具：${it.name}")
@@ -2526,16 +2542,74 @@ class ChatViewModel(
             )
         }
 
-        if (!settings.isSearchProviderAvailable(settings.searchKind)) {
+        val bodiesByCallId = mutableMapOf<String, String>()
+        var anySuccess = false
+        var anyAttempted = false
+
+        val webCalls = supported
+            .filter { it.name == WEB_SEARCH_NAME }
+            .take(MAX_QUERIES_PER_ROUND)
+        if (webCalls.isNotEmpty()) {
+            anyAttempted = true
+            val webResult = executeWebSearch(webCalls, userQuestion, settings, credentials, context)
+            bodiesByCallId += webResult.bodies
+            anySuccess = anySuccess || webResult.anySuccess
+        }
+
+        val mapCalls = supported
+            .filter { it.name == MAP_SEARCH_NAME }
+            .take(MAX_QUERIES_PER_ROUND)
+        if (mapCalls.isNotEmpty()) {
+            anyAttempted = true
+            val mapResult = executeMapSearch(mapCalls, userQuestion, mapKey, mapReference, context)
+            bodiesByCallId += mapResult.bodies
+            anySuccess = anySuccess || mapResult.anySuccess
+        }
+
+        if (!anyAttempted) {
             return ToolExecution(
                 messages = calls.map {
-                    ChatApiMessage.Tool(
-                        toolCallId = it.id,
-                        name = it.name,
-                        content = "search_unavailable: 搜索提供商已禁用或未配置，请基于已有知识回答。",
-                    )
+                    ChatApiMessage.Tool(it.id, it.name, "本轮工具调用次数已达上限，请基于已有结果回答。")
                 },
-                searchFailed = true,
+                searchFailed = false,
+            )
+        }
+
+        val executedIds = supported.map { it.id }.toSet()
+        val messages = calls.map { call ->
+            val fallback = if (call.id in executedIds) {
+                "本轮工具调用次数已达上限，请基于已有结果回答。"
+            } else {
+                "不支持的工具：${call.name}"
+            }
+            ChatApiMessage.Tool(
+                toolCallId = call.id,
+                name = call.name,
+                content = bodiesByCallId[call.id] ?: fallback,
+            )
+        }
+
+        return ToolExecution(messages, !anySuccess)
+    }
+
+    private data class ToolRoundResult(
+        val bodies: Map<String, String>,
+        val anySuccess: Boolean,
+    )
+
+    private suspend fun executeWebSearch(
+        calls: List<ToolCall>,
+        userQuestion: String,
+        settings: ChatSettings,
+        credentials: SearchCredentials,
+        context: SearchContext,
+    ): ToolRoundResult {
+        if (!settings.isSearchProviderAvailable(settings.searchKind)) {
+            return ToolRoundResult(
+                bodies = calls.associate {
+                    it.id to "search_unavailable: 搜索提供商已禁用或未配置，请基于已有知识回答。"
+                },
+                anySuccess = false,
             )
         }
 
@@ -2551,7 +2625,7 @@ class ChatViewModel(
             freshness = settings.bochaFreshness,
         )
 
-        val queries = searchCalls.map { call ->
+        val queries = calls.map { call ->
             extractQuery(call.arguments) ?: userQuestion.take(120)
         }
 
@@ -2562,49 +2636,116 @@ class ChatViewModel(
         }
 
         var anySuccess = false
-        val perCall = searchCalls.indices.map { index ->
+        val perCall = calls.indices.map { index ->
             when (val outcome = outcomes[index]) {
                 is SearchOutcome.Success -> {
                     anySuccess = true
                     context.register(outcome.results)
                 }
-
                 is SearchOutcome.Failed -> emptyList()
             }
         }
 
         val newEntries = perCall.flatten()
         if (newEntries.isNotEmpty()) {
-            val fetched = searchService.fetchTop(config, newEntries.map { it.result })
+            val fetched = searchService.fetchTop(config, newEntries.map { it.source as SourceItem.Web }.map { it.result })
             if (fetched.isNotEmpty()) context.applyContent(fetched)
         }
 
         val maxChars = if (settings.fetchContent) 12_000 else 6_000
-        val bodiesByCallId = searchCalls.indices.associate { index ->
-            val call = searchCalls[index]
+        val bodies = calls.indices.associate { index ->
+            val call = calls[index]
             val body = when (val outcome = outcomes[index]) {
                 is SearchOutcome.Failed -> "search_unavailable: ${outcome.message}"
                 is SearchOutcome.Success -> context.format(perCall[index], maxChars)
             }
             call.id to body
         }
-        val executedIds = searchCalls.map { it.id }.toSet()
+        return ToolRoundResult(bodies, anySuccess)
+    }
 
-        val messages = calls.map { call ->
-            val fallback = when {
-                call.name == WEB_SEARCH_NAME && call.id !in executedIds ->
-                    "本轮搜索次数已达上限，请基于已有结果回答。"
-
-                else -> "不支持的工具：${call.name}"
-            }
-            ChatApiMessage.Tool(
-                toolCallId = call.id,
-                name = call.name,
-                content = bodiesByCallId[call.id] ?: fallback,
+    private suspend fun executeMapSearch(
+        calls: List<ToolCall>,
+        userQuestion: String,
+        mapKey: String,
+        mapReference: MapReference?,
+        context: SearchContext,
+    ): ToolRoundResult {
+        if (mapKey.isBlank()) {
+            return ToolRoundResult(
+                bodies = calls.associate {
+                    it.id to "map_unavailable: 地图服务未配置，请基于已有知识回答。"
+                },
+                anySuccess = false,
             )
         }
 
-        return ToolExecution(messages, !anySuccess)
+        val requests = calls.map { call -> parseMapRequest(call.arguments, userQuestion, mapReference) }
+        val outcomes = coroutineScope {
+            requests.map { request ->
+                async {
+                    val around = request.around
+                    if (around != null) {
+                        amapWebClient.searchAround(
+                            apiKey = mapKey,
+                            latitude = around.latitude,
+                            longitude = around.longitude,
+                            radiusMeters = around.radiusMeters,
+                            keywords = request.query,
+                        )
+                    } else {
+                        amapWebClient.searchPlaces(
+                            apiKey = mapKey,
+                            keywords = request.query,
+                            city = request.city ?: mapReference?.city,
+                        )
+                    }
+                }
+            }.awaitAll()
+        }
+
+        var anySuccess = false
+        val indexed = calls.indices.map { index ->
+            when (val outcome = outcomes[index]) {
+                is MapOutcome.Success -> {
+                    if (outcome.value.isNotEmpty()) anySuccess = true
+                    context.registerPlaces(outcome.value)
+                }
+                is MapOutcome.Failed -> emptyList()
+            }
+        }
+
+        val bodies = calls.indices.associate { index ->
+            val call = calls[index]
+            val body = when (val outcome = outcomes[index]) {
+                is MapOutcome.Failed -> "map_unavailable: ${outcome.message}"
+                is MapOutcome.Success -> context.format(indexed[index], MAP_MAX_CHARS)
+            }
+            call.id to body
+        }
+        return ToolRoundResult(bodies, anySuccess)
+    }
+
+    private fun parseMapRequest(
+        arguments: String,
+        userQuestion: String,
+        reference: MapReference?,
+    ): MapRequest {
+        val root = runCatching { json.parseToJsonElement(arguments).jsonObject }.getOrNull()
+        val query = root?.get("query")?.jsonPrimitive?.contentOrNull?.trim()
+            .orEmpty()
+            .ifBlank { userQuestion.take(60) }
+        val city = root?.get("city")?.jsonPrimitive?.contentOrNull?.trim()?.takeIf { it.isNotEmpty() }
+        val around = root?.get("around")?.let { element ->
+            runCatching { element.jsonObject }.getOrNull()
+        }?.let { obj ->
+            val lat = obj["latitude"]?.jsonPrimitive?.contentOrNull?.toDoubleOrNull()
+            val lng = obj["longitude"]?.jsonPrimitive?.contentOrNull?.toDoubleOrNull()
+            if (lat == null || lng == null) return@let null
+            val radius = obj["radius"]?.jsonPrimitive?.contentOrNull?.toIntOrNull() ?: MAP_DEFAULT_RADIUS
+            MapAround(lat, lng, radius)
+        }
+        return MapRequest(query, city, around)
     }
 
     private fun extractQuery(arguments: String): String? = runCatching {
@@ -2618,17 +2759,20 @@ class ChatViewModel(
 
     private fun buildCitations(
         messageId: String,
-        cited: List<IndexedResult>,
-    ): List<CitationEntity> = cited.map { (index, result) ->
+        cited: List<IndexedSource>,
+    ): List<CitationEntity> = cited.map { (index, source) ->
         CitationEntity(
             id = UUID.randomUUID().toString(),
             messageId = messageId,
             idx = index,
-            title = result.title.ifBlank { result.url },
-            url = result.url,
-            domain = result.domain.ifBlank { null },
-            snippet = result.excerpt.take(320).ifBlank { null },
-            provider = result.provider.id,
+            title = source.title.ifBlank { source.url },
+            url = source.url,
+            domain = when (val item = source) {
+                is SourceItem.Web -> item.result.domain.ifBlank { null }
+                is SourceItem.Place -> item.place.provider.label
+            },
+            snippet = source.excerpt.take(320).ifBlank { null },
+            provider = source.providerId,
         )
     }
 
@@ -3102,6 +3246,11 @@ class ChatViewModel(
                     providerId = normalized.clarifyProviderId,
                     modelId = normalized.clarifyModelId,
                 )
+                settingsStore.saveMapReference(
+                    city = normalized.mapCity,
+                    latitude = normalized.mapLatitude,
+                    longitude = normalized.mapLongitude,
+                )
             }
             _state.update { it.copy(settings = normalized, error = null) }
             refreshContextUsage()
@@ -3224,7 +3373,19 @@ class ChatViewModel(
         clarificationBlocks: Map<String, String> = emptyMap(),
     ): BuiltContext = withContext(Dispatchers.IO) {
         val searchActive = expertAllowsSearch(expert) && SearchMode.isOn(mode) && supportsTools
-        val baseSystem = SystemPromptBuilder.build(expert, continuation, searchActive)
+        val mapActive = expertAllowsMap(expert) && SearchMode.isOn(mode) && supportsTools
+        val reference = _state.value.settings.let { settings ->
+            settings.mapCity.takeIf { it.isNotBlank() }?.let {
+                SystemPromptBuilder.mapReferencePrompt(it, settings.mapLatitude, settings.mapLongitude)
+            }
+        }
+        val baseSystem = SystemPromptBuilder.build(
+            expert = expert,
+            continuation = continuation,
+            searchActive = searchActive,
+            mapActive = mapActive,
+            mapReference = reference,
+        )
         val system = if (clarificationBlocks.isNotEmpty()) {
             "$baseSystem\n\n${ClarifyProtocol.ECHO_RULE}"
         } else {
@@ -3397,8 +3558,39 @@ class ChatViewModel(
         val searchFailed: Boolean,
     )
 
+    private data class MapRequest(
+        val query: String,
+        val city: String?,
+        val around: MapAround?,
+    )
+
+    private data class MapAround(
+        val latitude: Double,
+        val longitude: Double,
+        val radiusMeters: Int,
+    )
+
+    data class MapReference(
+        val city: String,
+        val latitude: Double? = null,
+        val longitude: Double? = null,
+    )
+
+    private fun mapReferenceFromSettings(settings: ChatSettings): MapReference? {
+        val city = settings.mapCity.trim()
+        if (city.isEmpty()) return null
+        return MapReference(
+            city = city,
+            latitude = settings.mapLatitude,
+            longitude = settings.mapLongitude,
+        )
+    }
+
     companion object {
         private const val WEB_SEARCH_NAME = "web_search"
+        private const val MAP_SEARCH_NAME = "map_search"
+        private const val MAP_MAX_CHARS = 6_000
+        private const val MAP_DEFAULT_RADIUS = 3_000
         private const val MAX_TOOL_ROUNDS = 3
         private const val MAX_QUERIES_PER_ROUND = 2
         private const val MIN_KEEP_MESSAGES = 4
@@ -3425,6 +3617,7 @@ class ChatViewModel(
                     settingsStore = container.settingsStore,
                     clientFactory = container.llmClientFactory,
                     searchService = container.searchService,
+                    amapWebClient = container.amapWebClient,
                     storageManager = container.storageManager,
                     attachmentProcessor = container.attachmentProcessor,
                     networkStatus = container.networkStatus,

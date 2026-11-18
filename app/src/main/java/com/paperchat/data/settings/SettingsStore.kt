@@ -220,6 +220,36 @@ class SettingsStore(
             }
         }
 
+    var mapCity: String
+        get() = prefs.getString(KEY_MAP_CITY, "") ?: ""
+        set(value) = prefs.edit().putString(KEY_MAP_CITY, value.trim()).apply()
+
+    var mapLatitude: Double?
+        get() = prefs.getFloat(KEY_MAP_LAT, Float.NaN).takeUnless { it.isNaN() }?.toDouble()
+        set(value) {
+            if (value == null) {
+                prefs.edit().remove(KEY_MAP_LAT).apply()
+            } else {
+                prefs.edit().putFloat(KEY_MAP_LAT, value.toFloat()).apply()
+            }
+        }
+
+    var mapLongitude: Double?
+        get() = prefs.getFloat(KEY_MAP_LNG, Float.NaN).takeUnless { it.isNaN() }?.toDouble()
+        set(value) {
+            if (value == null) {
+                prefs.edit().remove(KEY_MAP_LNG).apply()
+            } else {
+                prefs.edit().putFloat(KEY_MAP_LNG, value.toFloat()).apply()
+            }
+        }
+
+    fun saveMapReference(city: String, latitude: Double?, longitude: Double?) {
+        mapCity = city
+        mapLatitude = latitude
+        mapLongitude = longitude
+    }
+
     val searchHistory: List<String>
         get() = runCatching {
             prefs.getString(KEY_SEARCH_HISTORY, null)
@@ -402,6 +432,9 @@ class SettingsStore(
         generation = generationOverrides,
         onboardingDone = onboardingDone,
         expertDefaultId = expertDefaultId,
+        mapCity = mapCity,
+        mapLatitude = mapLatitude,
+        mapLongitude = mapLongitude,
     )
 
     fun restoreBackup(
@@ -444,6 +477,9 @@ class SettingsStore(
         generationOverrides = settings.generation
         onboardingDone = if (replace) settings.onboardingDone else onboardingDone || settings.onboardingDone
         expertDefaultId = settings.expertDefaultId
+        mapCity = settings.mapCity
+        mapLatitude = settings.mapLatitude
+        mapLongitude = settings.mapLongitude
         presetsSeeded = true
     }
 
@@ -502,6 +538,9 @@ class SettingsStore(
         private const val KEY_ONBOARDING_DONE = "onboarding_done"
         private const val KEY_SEARCH_PRIVACY_ACK = "search_privacy_acknowledged"
         private const val KEY_EXPERT_DEFAULT_ID = "expert_default_id"
+        private const val KEY_MAP_CITY = "map_city"
+        private const val KEY_MAP_LAT = "map_latitude"
+        private const val KEY_MAP_LNG = "map_longitude"
         private const val KEY_SEARCH_HISTORY = "conversation_search_history"
     }
 }

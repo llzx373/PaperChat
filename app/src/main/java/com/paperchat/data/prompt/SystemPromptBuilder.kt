@@ -14,24 +14,32 @@ object SystemPromptBuilder {
     const val SEARCH_RULE = "当问题需要最新或可核查的信息时，调用 web_search 工具检索。" +
         "如果提供了搜索结果，必须基于这些结果回答，并在句末用 [1]、[2] 这样的编号标注引用。" +
         "不要编造来源；没有依据时明确说明。"
+    const val MAP_RULE = "当问题涉及具体地点、店铺、地址或「附近 / 哪里」这类地理信息时，调用 map_search 工具。" +
+        "地点结果与网页结果共用同一套 [1]、[2] 编号，引用方式完全相同。" +
+        "绝对不要编造地点名称、地址或坐标；没有搜索结果时直接说明无法确认。" +
+        "不要声称已规划路线或已导航，只给出查询到的事实信息。"
 
     fun build(
         expert: ExpertEntity?,
         continuation: Boolean,
         searchActive: Boolean,
+        mapActive: Boolean = false,
+        mapReference: String? = null,
         now: ZonedDateTime = ZonedDateTime.now(),
     ): String {
         val prompt = expert?.prompt?.trim().orEmpty()
         return if (expert == null || prompt.isEmpty()) {
-            defaultPrompt(continuation, searchActive, now)
+            defaultPrompt(continuation, searchActive, mapActive, mapReference, now)
         } else {
-            expertPrompt(expert, prompt, continuation, searchActive, now)
+            expertPrompt(expert, prompt, continuation, searchActive, mapActive, mapReference, now)
         }
     }
 
     private fun defaultPrompt(
         continuation: Boolean,
         searchActive: Boolean,
+        mapActive: Boolean,
+        mapReference: String?,
         now: ZonedDateTime,
     ): String = buildString {
         append(BASE_IDENTITY)
@@ -41,8 +49,17 @@ object SystemPromptBuilder {
         if (continuation) append(CONTINUATION_RULE)
         if (searchActive) {
             append(SEARCH_RULE)
+        }
+        if (mapActive) {
+            append(MAP_RULE)
+        }
+        if (searchActive || mapActive) {
             append("\n\n")
             append(timePrompt(now))
+            mapReference?.takeIf { it.isNotBlank() }?.let {
+                append("\n\n")
+                append(it)
+            }
         }
     }
 
@@ -51,6 +68,8 @@ object SystemPromptBuilder {
         prompt: String,
         continuation: Boolean,
         searchActive: Boolean,
+        mapActive: Boolean,
+        mapReference: String?,
         now: ZonedDateTime,
     ): String = buildString {
         append(prompt)
@@ -73,9 +92,27 @@ object SystemPromptBuilder {
         if (searchActive) {
             append("\n\n")
             append(SEARCH_RULE)
+        }
+        if (mapActive) {
+            append("\n\n")
+            append(MAP_RULE)
+        }
+        if (searchActive || mapActive) {
             append("\n\n")
             append(timePrompt(now))
+            mapReference?.takeIf { it.isNotBlank() }?.let {
+                append("\n\n")
+                append(it)
+            }
         }
+    }
+
+    fun mapReferencePrompt(city: String, latitude: Double?, longitude: Double?): String = buildString {
+        append("用户当前的地理参照：$city")
+        if (latitude != null && longitude != null) {
+            append("（%.6f,%.6f）".format(longitude, latitude))
+        }
+        append("。用户说「附近」「这边」时以此为准；不要假设其它位置，也不要声称已定位。")
     }
 
     private fun timePrompt(now: ZonedDateTime): String {

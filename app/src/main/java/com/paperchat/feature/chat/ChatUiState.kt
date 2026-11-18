@@ -70,6 +70,9 @@ data class ChatSettings(
     val clarifyModelId: String = "",
     val clarifyPrompt: String = ClarifyProtocol.DEFAULT_PROMPT,
     val defaultExpertId: String = "",
+    val mapCity: String = "",
+    val mapLatitude: Double? = null,
+    val mapLongitude: Double? = null,
 ) {
     val searchKind: SearchKind
         get() = SearchKind.fromId(searchProvider)
@@ -199,5 +202,10 @@ data class ChatUiState(
     val allowsClarify: Boolean
         get() = activeExpert?.let {
             ExpertRule.isEnabled(it.rules, ExpertRule.CLARIFY)
+        } ?: true
+
+    val allowsMap: Boolean
+        get() = activeExpert?.let {
+            ExpertRule.isEnabled(it.rules, ExpertRule.MAP)
         } ?: true
 }
