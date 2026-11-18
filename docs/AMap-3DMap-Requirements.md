@@ -236,14 +236,14 @@ val distanceMeters: Int? = null
 
 ## 10. 待实测 / 待确认
 
+> 已完成的项见 §12（Phase 0）、§13（Phase 1）、§14（Phase 2）、§15（路线卡）。下表只保留**仍未确认**的项。
+
 | 项 | 说明 |
 | --- | --- |
-| `3dmap` 真机渲染 | 目前只做过 JAR 结构检查，Phase 0 必须验证渲染、鉴权、Release 变体 |
-| 自定义样式 ID | 需在高德控制台创建"晨纸 / 夜纸"，属于外部依赖；未创建前 FR-MAP-10 不可验收 |
-| SDK 合并权限清单 | 加依赖后跑一次 merged manifest，逐项确认 |
-| Release 体积增量 | 实测 arm64-only 的数字，用于重写 `docs/RELEASE.md` 门限 |
-| 静态图信息密度 | 高德默认 POI 图标与纸墨视觉冲突，需先做出 3 个配色方案再定 |
-| `map_search` 与网页搜索的轮次配额 | 是否共享 `MAX_TOOL_ROUNDS = 3` / 每轮 2 条，需实测定 |
+| 自定义样式 ID | 需在高德控制台创建"晨纸 / 夜纸"属于外部依赖；离线 ZIP 需发布后才能下载。未创建前 FR-MAP-10 不可验收 |
+| 静态图信息密度 | 高德默认 POI 图标与纸墨视觉冲突；当前用 `ColorMatrix` 降饱和过渡，未做多方案对比 |
+| `map_search` / `route_plan` / 网页搜索的轮次配额 | 三者共享 `MAX_TOOL_ROUNDS = 3`，每类各自 2 条；混排时是否互相饿死未做压力测试 |
+| `3dmap` SDK Key 的有效期 | 只验证过当前 Key 可用，未确认配额耗尽或轮换后的表现 |
 
 ---
 
@@ -478,3 +478,99 @@ progress == 1f -> 创建 TextureMapView
 - **会话地图页（Phase 3 剩余）**：单地点与单路线查看已由 Dialog 覆盖，地图页只剩"汇总全部地点"的价值。建议先看真实使用后再决定。
 - `route_plan` 目前只支持驾车与步行；公交 / 骑行接口未接入。
 - 路线卡尚无缩略图（只有折线全屏），若需要列表内预览，可用静态图接口叠加折线。
+
+---
+
+## 16. 剩余工作清单（Backlog）
+
+本节是**交接给独立 agent** 的工作清单，按"是否会造成用户可见故障"排序，不按价值分级。每项标注了确切文件与验收方式，未确认的推测已显式标注。
+
+当前基线：`0.4.0-22`，数据库 `version = 17`，Release ≈ 40.4MB（arm64）。
+
+### 16.1 A 类：会造成崩溃或错误行为（优先）
+
+| ID | 问题 | 位置 | 处置 | 验收 |
+| --- | --- | --- | --- | --- |
+| A-1 | **x86_64 上打开地点卡/路线卡会 `UnsatisfiedLinkError` 崩溃**。`3dmap` 无 x86_64 原生库，但 debug 变体仍打包 `x86_64` | `MapModels.kt` 加 `MapCapability.isSupported`（`Build.SUPPORTED_ABIS` 含 `arm64-v8a`/`armeabi-v7a`）；`PlaceViewerDialog`/`RouteViewerDialog` 在不受支持时降级为静态图或提示 | x86_64 模拟器上点击不崩溃，显示"此设备不支持交互地图" |
+| A-2 | **静态图加载失败无占位**。`PlaceCard` 的 `AsyncImage` 未设 `onError`，断网时是空白方块 | `PlaceCard.kt` 加 `onError` 纸色占位（复用 `colors.washContent` + "地图不可用"） | 飞行模式下地点卡显示占位而非空白 |
+| A-3 | ~~`docs/RELEASE.md` 体积门限仍是 `≤ 30MB`~~ **已修正** | `docs/RELEASE.md` | 门限改为 `≤ 45MB`（实测 40.4MB），体积描述同步；仍建议在每次引入/移除原生库后复核 | 文档内所有体积数字一致且与实测相符 |
+| A-4 | **`BackupService` 写死 `databaseVersion = 12`**，实际 17 | `BackupService.kt:97` 改为读取 `PaperChatDatabase` 的实际版本（避免再次手写死） | 备份元数据 `databaseVersion` 为 17 |
+
+### 16.2 B 类：合规与安全
+
+| ID | 问题 | 位置 | 处置 | 验收 |
+| --- | --- | --- | --- | --- |
+| B-1 | **Key 脱敏无实现**。当前靠"不打日志"规避，任何人加一行日志就会泄露 `?key=` | 新建 `network/AmapUrls.redact(url)`，并加单测 | 单测断言 `redact` 后的 URL 不含 `key=` |
+| B-2 | **隐私初始化散落在各 Dialog 的 `LaunchedEffect`**，重复调用且入口不统一 | `PaperChatApp.kt` 新增 `onCreate`，统一调用 `MapsInitializer.updatePrivacyShow/Agree`；删除各处重复调用 | `grep updatePrivacyShow` 只剩一处 |
+| B-3 | **首启说明未提地图联网**；设置页"隐私说明"弹窗也未补高德 | `OnboardingPage.kt` 三条说明；`SettingsPage.kt` 隐私弹窗 | 文案中出现"地图会把查询与坐标发送给高德" |
+| B-4 | **Coil 磁盘缓存无上限、无 TTL**，地点缩略图无限增长 | `PaperChatApp.kt` 实现 `SingletonImageLoader.Factory`，设置磁盘上限并按 URL 规范化 key | 缓存目录大小有上限；清理缓存后仍正常 |
+
+### 16.3 C 类：未实现的需求项
+
+| ID | 需求 | 依赖 | 备注 |
+| --- | --- | --- | --- |
+| C-1 | **FR-MAP-14 地图快照附件** | 复用 `AttachmentKind.IMAGE`，**无需数据库迁移** | 新增 `AttachmentProcessor.importMapSnapshot` + `ChatViewModel.attachMapSnapshot`；入口需 `allowsAttachments && allowsMap` |
+| C-2 | **FR-MAP-15 旅行 / 本地生活专家** | `ExpertSeeds.kt` + 提示词模板 | 内置专家 `builtIn = true` 只读；需同步 `ExpertRuleTest` 的种子断言与 `docs/FEATURES.md` 内置专家表 |
+| C-3 | **FR-MAP-08 正文内联地点卡** | `ui/markdown/Markdown.kt` | 扩 `MdBlock`（新增 `Map` 分支）+ `MarkdownBlockView` 分支；注意流式解析时未闭合围栏不可崩 |
+| C-4 | **FR-MAP-12 地图选点** | `3dmap` 长按回调 | `SettingsStore` 已有 `mapLatitude`/`mapLongitude` 字段但**无 UI**；可复用 `PlaceViewerDialog` 加长按取点 |
+| C-5 | **FR-MAP-09 会话地图页** | 需先定 `InkPageTransition` 方案 | 边际价值已被 Dialog 覆盖，建议先看真实使用再决定 |
+| C-6 | **FR-MAP-10 纸色地图** | **外部依赖**：高德控制台创建并发布样式后才可下载离线 ZIP | 落地方式：ZIP 内 `style.data`/`style_extra.data`/`textures.zip` 打进 assets，用 `setStyleData/setStyleExtraData/setStyleTextureData`；纹理需单独申请权限 |
+| C-7 | **FR-MAP-13 地图内 POI 搜索框** | Web + 3dmap | 低优先 |
+| C-8 | **FR-MAP-16 导出时渲染地图卡为图片** | 无 | 低优先；当前 Markdown 导出为文本摘要 |
+| C-9 | 公交 / 骑行路线 | `AmapWebClient` 新增接口 | 当前 `route_plan` 只有 `car`/`walk` |
+| C-10 | `geocode` / `regeo` 暴露给模型 | 客户端已实现且有单测，**未声明为工具** | 可做"这个地址在哪"类工具 |
+| C-11 | 路线卡缩略图 | 静态图接口叠加折线 | 列表内即可预览，不必点开 |
+
+### 16.4 D 类：测试缺口
+
+| ID | 覆盖 | 位置 |
+| --- | --- | --- |
+| D-1 | 迁移 `1→17`、`16→17`（`createSchema` 需含 `routeJson`） | `app/src/androidTest/.../DatabaseMigrationTest.kt`，已加但**未在真机跑过** |
+| D-2 | 地点卡 / 路线卡 Compose 测试（长地名、空地址、无坐标、夜纸） | 新建 `PlaceCardTest.kt` / `RouteCardTest.kt`；参照 `UsageStatsPageTest` 的 `PaperChatTheme(motionScale = 0f)` 写法 |
+| D-3 | 网页 + 地点 + 路线**混排**编号不重复、不跳号 | 已有 `SearchContextTest` 覆盖编号；缺 UI 层验证 |
+| D-4 | `MapView` 生命周期与 `InkPageTransition` 重入 | 真机仪器测试 |
+| D-5 | ABI 降级路径（配合 A-1） | x86_64 模拟器 |
+| D-6 | 真机回归：200% 字号、`PaperAdaptivePage` 下移后全页 | 若做 C-5 则必须 |
+
+### 16.5 E 类：文档缺口
+
+| ID | 缺口 | 位置与处置 |
+| --- | --- | --- |
+| E-1 | **`docs/USER-GUIDE.md` 完全没有地图章节**，也无 FAQ 与隐私说明 | 需补「地图与地点」章节、故障排查（Key 无效 / 配额超限 / x86_64 不支持） |
+| E-2 | `docs/PRD-and-Design.md` 未同步：功能全景表、FR 章节、技术栈、项目结构树、已知限制、风险表、决策记录、测试现状 | 多个章节，见该文件章节标题 |
+| E-3 | ~~`README.md` 文档表未收录本文件（孤儿文档）~~ **已修正** | `README.md:47-56` 已新增「地图接入」一行 |
+| E-4 | `docs/AMap-Integration-Plan.md` 按归档规则应移入 `docs/archive/`，仍成立的事实并入活跃文档 | 见 `docs/archive/README.md` 规则 |
+| E-5 | `docs/FEATURES.md` 第 12 节权限清单需复核是否仍准确（`3dmap` 未引入新权限） | `docs/FEATURES.md:293` |
+
+### 16.6 F 类：技术上可做但需求表未列
+
+不判断价值，仅供选项。
+
+**接口层**
+
+- 天气查询、行政区查询、IP 定位、距离测量（`docs/AMap-Integration-Plan.md` §3.1 标注为"未验证"）
+- 多方案路线对比（驾车 vs 步行同屏）
+- 地点扩展字段：电话、营业时间、评分（`extensions=all`）
+
+**呈现层**
+
+- 会话地图页的标记聚合（同区域多个地点折叠）
+- 地点收藏 / 最近去过
+- 会话内地点列表视图（非地图，纯列表）
+
+**工程**
+
+- 把地点卡 / 路线卡纳入 Baseline Profile 与 Macrobenchmark
+- 地点与网页搜索结果的统一排序策略
+- 工具轮次配额从"每类各 2 条"改为"全局共享"或"按需分配"（见 §10）
+
+### 16.7 明确不做
+
+应用内实时导航、跳高德 App 深链（`androidamap://` / `intent://`）、后台定位、足迹打卡、离线地图、去除水印、自建瓦片。
+
+### 16.8 建议起手顺序
+
+1. **A-1**（唯一会崩溃的问题）+ **A-2**（可见缺陷）——小而确定，不牵扯架构。
+2. **A-3 / A-4**（文档与元数据一致性）——纯修正。
+3. **B-1 / B-2**（安全与合规）——B-2 会简化后续所有地图入口。
+4. 之后按产品优先级在 **C-1**（快照附件，无需迁移）与 **E-1 / E-2**（文档补齐，让交付面完整）之间选择。

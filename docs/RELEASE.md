@@ -161,7 +161,7 @@ keytool -genkeypair -v -keystore release.jks -alias paperchat `
 app/build/outputs/apk/release/PaperChat-0.4.0-22-release.apk
 ```
 
-Release 变体只打包 `arm64-v8a`，并压缩原生库；`0.4.0-21` 的 APK 约 28.8MB。Debug 变体仍包含 `arm64-v8a` 与 `x86_64`。
+Release 变体只打包 `arm64-v8a`，并压缩原生库；`0.4.0-22` 的 APK 约 40.4MB（含高德 `3dmap` 原生库约 11.5MB）。Debug 变体仍包含 `arm64-v8a` 与 `x86_64`，但高德 `3dmap` 只有 ARM 原生库，x86_64 上交互地图不可用。
 
 如果没有 `keystore.properties`，Release 仍会执行 R8 与资源压缩，但产出未签名 APK。
 
@@ -215,7 +215,7 @@ Base64 编码示例：
 - [ ] `:app:testDebugUnitTest` 全部通过
 - [ ] `:app:connectedDebugAndroidTest` 全部通过
 - [ ] `:app:lintDebug` 无 error
-- [ ] `:app:assembleRelease` 成功，arm64 APK ≤ 30MB
+- [ ] `:app:assembleRelease` 成功，arm64 APK ≤ 45MB（`0.4.0-22` 实测约 40.4MB）
 - [ ] Release APK 只含 `arm64-v8a`，dex 不含 `.env` Key
 - [ ] Android 15（API 35）与 Android 16（API 36）上冷启动、发送、附件、搜索、设置页
 - [ ] 系统字号 200% 下主要页面无截断

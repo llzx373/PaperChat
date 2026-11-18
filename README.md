@@ -54,6 +54,7 @@ $env:JAVA_HOME='F:\SDK\jdk-21'
 | [功能介绍](./docs/FEATURES.md) | 按模块说明当前版本已实现的能力、默认值与限制 |
 | [使用手册](./docs/USER-GUIDE.md) | 从安装、配置供应商到搜索、专家、备份与故障排查 |
 | [需求与设计](./docs/PRD-and-Design.md) | 产品目标、功能需求、视觉规范、数据模型、架构与测试现状 |
+| [地图接入](./docs/AMap-3DMap-Requirements.md) | 高德地图需求、实施记录与剩余工作清单（Backlog） |
 | [构建与发布](./docs/RELEASE.md) | 单元测试、仪器测试、Baseline Profile、Macrobenchmark 与签名发布 |
 | [隐私说明](./docs/PRIVACY.md) | 本地数据、Key、网络请求、统计与删除方式 |
 | [历史文档归档](./docs/archive/README.md) | 已完成的实施计划与一次性验证记录，仅作历史参考 |
