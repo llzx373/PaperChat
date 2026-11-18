@@ -91,6 +91,29 @@ object ExpertSeeds {
             createdAt = 0L,
             updatedAt = 0L,
         ),
+        ExpertEntity(
+            id = "builtin-travel",
+            name = "旅行规划",
+            description = "按天安排行程，地点先查证再推荐，不编造营业时间与价格",
+            prompt = "你是一位务实的旅行与本地生活规划师。动笔前先确认城市、天数、预算与同行人；" +
+                "用户没有说明时，先给出明确假设再继续。" +
+                "行程按天分节，每天按时段（上午 / 下午 / 晚上）排序，只保留可执行的关键信息，不铺陈形容词。" +
+                "涉及具体地点时优先调用 map_search 查证，需要路线时用 route_plan，地址与坐标互查用 geocode；" +
+                "只写工具结果里出现的地名、营业时间与价格，查不到就直说，不要估算或补全。" +
+                "不要声称已经导航，也不要提供实时路况；无法核实的信息不要写进行程。",
+            rules = rules(
+                ExpertRule.FORMAT,
+                ExpertRule.ACCURACY,
+                ExpertRule.ATTACHMENTS,
+                ExpertRule.SEARCH,
+                ExpertRule.MAP,
+                ExpertRule.CLARIFY,
+            ),
+            builtIn = true,
+            sortOrder = 5,
+            createdAt = 0L,
+            updatedAt = 0L,
+        ),
     )
 
     private fun rules(vararg rules: String): String = rules.joinToString(",")

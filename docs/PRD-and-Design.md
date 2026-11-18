@@ -502,6 +502,16 @@ URL: https://...
 - 测试：`AmapWebClientTest` 覆盖成功返回字节、HTTP 500 映射与非 `image/*` 失败；`MapZoomTest` 覆盖典型跨度、单调性与边界。`importMapSnapshot` 属 Android 层，未新增仪器测试。
 - 对应 FR-MAP-14、backlog C-1。
 
+#### FR-MAP-15 旅行 / 本地生活专家 `[x]`
+
+- backlog C-2：`ExpertSeeds` 新增第 6 位内置专家 `builtin-travel`（名称「旅行规划」），`builtIn = true` 只读，可「复制为自定义」后编辑。
+- 系统提示词：动笔前先确认或假定城市、天数、预算与同行人；按天分节、按时段（上午 / 下午 / 晚上）输出行程，只保留可执行信息。
+- 提示词约束：地点信息优先调用 `map_search`，路线用 `route_plan`，地址 ↔ 坐标互查用 `geocode`；只写工具结果里出现的地名、营业时间与价格，查不到就说明；不声称已导航、不提供实时路况。
+- 默认规则取六项全集 `FORMAT,ACCURACY,ATTACHMENTS,SEARCH,MAP,CLARIFY`（等于 `ExpertRule.DEFAULT_SET`）：搜索与地图同开，行程里的地点才有可核查的来源。
+- 无 schema 变更、无新增迁移：`ExpertRepository.seedBuiltIns()` 在 `ChatViewModel` 初始化时对 `ExpertSeeds.all` 逐条 `insertIfAbsent`，老用户升级后下次启动即出现该专家。
+- 测试：`ExpertRuleTest` 覆盖种子顺序、名称、六项规则与 `CLARIFY` 初始值。
+- 对应 FR-MAP-15、backlog C-2。
+
 #### FR-MAP 未交付 `[ ]`
 
 | 编号 | 需求 | 状态 |
@@ -511,12 +521,13 @@ URL: https://...
 | FR-MAP-10 | 纸色地图样式（控制台样式文件） | `[ ]`，当前用 `RenderEffect` 过渡 |
 | FR-MAP-12 | 地图选点写回地理参照 | `[ ]`，设置项已预留经纬度 |
 | FR-MAP-13 | 地图内 POI 搜索框 | `[ ]` |
-| FR-MAP-15 | 旅行 / 本地生活专家 | `[ ]` |
 | FR-MAP-16 | 导出时把地图卡渲染为图片 | `[ ]`，当前导出为文本 / 链接摘要 |
 
 C-10（把 `geocode` / `regeo` 暴露给模型）已交付，见上文「FR-MAP-01 / FR-MAP-02 地理编码工具 `geocode`」，未列入本表。
 
 C-1（地图快照附件）已交付，见上文「FR-MAP-14 地图快照附件」，未列入本表。
+
+C-2（旅行 / 本地生活专家）已交付，见上文「FR-MAP-15 旅行 / 本地生活专家」，未列入本表。
 
 补强与测试缺口见 §5.11。
 
@@ -1757,7 +1768,7 @@ docs/
 - 上下文预算、超限重试、自动 / 手动 Context Compact、摘要胶囊。
 - 全局 / 会话级生成参数与推理控制。
 - 先澄清后回答：判定、卡片、作答、跳过、取消、恢复、统计、备份、搜索覆盖。
-- 专家系统：5 位内置专家、自定义专家、默认专家、六项规则门控。
+- 专家系统：6 位内置专家（写作润色、翻译、编程助手、学习导师、总结提炼、旅行规划）、自定义专家、默认专家、六项规则门控。
 - 供应商动态管理、三种协议、DeepSeek / SiliconFlow 预置、模型拉取与能力预设、连接测试、保存后自动刷新模型列表。
 - DeepSeek Search + Fetch、Bocha、搜索提供商面板、时间注入、引用与来源。
 - 高德地图：`AmapWebClient`（文本 / 周边检索、地理 / 逆地理编码、驾车 / 步行路线、静态图 URL）、`map_search` / `route_plan` / `geocode` 工具、地理参照、网页 / 地点 / 路线共用编号、`AmapUrls.redact` 脱敏。

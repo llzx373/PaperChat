@@ -68,10 +68,48 @@ class ExpertRuleTest {
             "builtin-coder" to true,
             "builtin-tutor" to true,
             "builtin-summarizer" to false,
+            "builtin-travel" to true,
         )
         expected.forEach { (id, clarify) ->
             val seed = ExpertSeeds.all.first { it.id == id }
             assertThat(ExpertRule.isEnabled(seed.rules, ExpertRule.CLARIFY)).isEqualTo(clarify)
         }
+    }
+
+    @Test
+    fun builtInSeedsKeepExpectedOrderAndNames() {
+        assertThat(ExpertSeeds.all.map { it.id }).containsExactly(
+            "builtin-writer",
+            "builtin-translator",
+            "builtin-coder",
+            "builtin-tutor",
+            "builtin-summarizer",
+            "builtin-travel",
+        ).inOrder()
+        assertThat(ExpertSeeds.all.map { it.name }).containsExactly(
+            "写作润色",
+            "翻译",
+            "编程助手",
+            "学习导师",
+            "总结提炼",
+            "旅行规划",
+        ).inOrder()
+        assertThat(ExpertSeeds.all.map { it.sortOrder }).containsExactly(0, 1, 2, 3, 4, 5).inOrder()
+        assertThat(ExpertSeeds.all.all { it.builtIn && it.prompt.isNotBlank() }).isTrue()
+    }
+
+    @Test
+    fun travelExpertEnablesAllSixRules() {
+        val travel = ExpertSeeds.all.first { it.id == "builtin-travel" }
+
+        assertThat(ExpertRule.parse(travel.rules)).containsExactly(
+            ExpertRule.FORMAT,
+            ExpertRule.ACCURACY,
+            ExpertRule.ATTACHMENTS,
+            ExpertRule.SEARCH,
+            ExpertRule.MAP,
+            ExpertRule.CLARIFY,
+        )
+        assertThat(travel.rules).isEqualTo(ExpertRule.DEFAULT_SET)
     }
 }
