@@ -25,7 +25,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -37,6 +40,9 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -56,6 +62,7 @@ import com.paperchat.network.map.formatDistance
 import com.paperchat.ui.theme.PaperTheme
 
 private const val TAG = "PlaceCard"
+private const val MAP_UNAVAILABLE = "地图不可用"
 
 @Composable
 fun PlaceCard(
@@ -82,10 +89,13 @@ fun PlaceCard(
                 .size(width = 84.dp, height = 62.dp)
                 .clip(RoundedCornerShape(9.dp))
                 .background(colors.washContent),
+            contentAlignment = Alignment.Center,
         ) {
             val latitude = citation.latitude
             val longitude = citation.longitude
-            if (latitude != null && longitude != null && apiKey.isNotBlank()) {
+            // 断网、Key 无效或缺少坐标时不留空白方块：同一块纸色区域上给一行小字。
+            var thumbnailFailed by remember(latitude, longitude, apiKey) { mutableStateOf(false) }
+            if (latitude != null && longitude != null && apiKey.isNotBlank() && !thumbnailFailed) {
                 val url = remember(latitude, longitude, apiKey) {
                     AmapWebClient().staticMapUrl(
                         apiKey = apiKey,
@@ -109,7 +119,20 @@ fun PlaceCard(
                     contentDescription = "${citation.title} 位置缩略图",
                     contentScale = ContentScale.Crop,
                     colorFilter = paperColorFilter(colors.isDark),
+                    onError = { thumbnailFailed = true },
                     modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                Text(
+                    text = MAP_UNAVAILABLE,
+                    style = MaterialTheme.typography.labelMedium.copy(fontSize = 10.sp),
+                    color = colors.inkTertiary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .padding(horizontal = 4.dp)
+                        .semantics { contentDescription = MAP_UNAVAILABLE },
                 )
             }
         }
