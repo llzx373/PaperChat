@@ -3,7 +3,7 @@
 | 项目 | 内容 |
 | --- | --- |
 | 文档版本 | v1.0（当前实现基线） |
-| 日期 | 2026-11-17 |
+| 日期 | 2026-11-18 |
 | 状态 | 与 `0.4.0-22` 实现同步 |
 | 平台 | Android |
 | 应用名 | PaperChat |
@@ -11,7 +11,7 @@
 | 当前版本 | `0.4.0-22`（仅 Debug） |
 | 目标版本 | `1.0.0` |
 | SDK | minSdk 35 / targetSdk 36 / compileSdk 37 |
-| 数据库 | Room v14 |
+| 数据库 | Room v17 |
 | 备份格式 | `.paperchat` v2 |
 
 状态标记：`[x]` 当前已实现；`[~]` 已实现但仍有后续收尾；`[ ]` 当前版本未包含。
@@ -81,6 +81,7 @@ v1.0 明确不做：
 - 跨设备同步、定时自动备份、ChatGPT / Claude 等外部平台导入。
 - 任何对外分享能力。
 - 云端账号、团队协作、插件市场、自定义 Agent 编排。
+- 应用内实时导航、后台定位、足迹记录；不做离线地图与自建瓦片。
 - iOS / 桌面端。
 - 应用商店上架与商业化。
 
@@ -122,12 +123,17 @@ v1.0 明确不做：
 | 搜索 | 搜索开 / 关、提供商切换、条目数、超时、正文抓取 | `[x]` |
 | 搜索 | 时间 / 时区注入、引用上标与来源列表 | `[x]` |
 | 搜索 | 首次搜索隐私提示、测试搜索 | `[x]` |
+| 地图 | 地点检索 `map_search`、地理参照、与网页来源共用 `[n]` 编号 | `[x]` |
+| 地图 | 地点卡（静态缩略图、失败纸色占位）、全屏交互地图、ABI 降级占位 | `[x]` |
+| 地图 | 路线规划 `route_plan`、路线卡、全屏折线 | `[x]` |
+| 地图 | 纸色样式、会话地图页、地图选点、快照附件、公交 / 骑行 | `[ ]` |
 | 渲染 | Markdown、表格、任务列表、代码高亮、图片、链接 | `[x]` |
 | 渲染 | LaTeX 公式（离线） | `[x]` |
 | 渲染 | Mermaid 图表（离线） | `[x]` |
 | 渲染 | 引用上标、常见内联 HTML、文本选择 | `[x]` |
+| 渲染 | 图片磁盘缓存上限 64MB、稳定缓存键（剔除 `key` 参数） | `[x]` |
 | 专家 | 内置 5 位专家、自定义专家、默认专家 | `[x]` |
-| 专家 | 排版 / 事实 / 附件 / 搜索 / 澄清规则与入口门控 | `[x]` |
+| 专家 | 排版 / 事实 / 附件 / 搜索 / 地图 / 澄清规则与入口门控 | `[x]` |
 | 服务商 | 动态供应商列表、新增、删除、设默认、启用 / 禁用 | `[x]` |
 | 服务商 | OpenAI 兼容 / Responses / Anthropic | `[x]` |
 | 服务商 | DeepSeek 锁定预设、SiliconFlow 预置 | `[x]` |
@@ -385,8 +391,9 @@ v1.0 明确不做：
 | 状态 | 行为 |
 | --- | --- |
 | 搜索开 | 声明 `web_search` 工具，模型自行决定是否调用；最多 3 轮，每轮最多 2 条查询 |
-| 搜索关 | 不声明工具，模型直接回答 |
+| 搜索关 | 不声明任何检索工具，模型直接回答 |
 
+- 专家「搜索」与「地图」规则都开启时，同一开关下再声明 `map_search` 与 `route_plan`；搜索关闭时它们一并关闭。
 - 新会话默认状态由设置决定；会话内可切换并记忆。
 - 专家关闭搜索规则或模型不支持工具时不显示搜索入口。
 - 首次开启搜索需确认隐私提示。
@@ -422,6 +429,72 @@ URL: https://...
 6. 从最终 Markdown 提取 `[n]`，写入 citations；忽略越界与重复索引。
 7. 全部搜索失败时返回 `search_unavailable`，模型据此声明。
 
+#### FR-MAP-01 地图数据层 `[x]`
+
+- `AmapWebClient` 走高德 Web 服务（`https://restapi.amap.com`）：文本检索、周边检索、地理编码、逆地理编码、驾车 / 步行路线与静态图 URL。
+- 超时：连接 / 写 8 秒、读 20 秒；`status` 是字符串，`"1"` 为成功。
+- 错误统一映射为中文：Key 无效或平台不匹配、配额超限 / 过于频繁、无接口权限、HTTP 状态码、网络失败、非法 JSON、解析不到地点 / 路线。
+- Web Key 只在 query 的 `key` 参数里；日志与错误提示必须经 `AmapUrls.redact` 脱敏（见 §5.9）。
+- 对应 `docs/AMap-3DMap-Requirements.md` 的 FR-MAP-01。
+
+#### FR-MAP-02 地点检索与来源编号 `[x]`
+
+- 搜索开启、专家搜索与地图规则均允许且模型支持工具时声明 `map_search`：参数 `query`、可选 `city`、可选圆心 + 半径（默认 3,000 m）。
+- 地点与网页结果共用同一套 `[n]` 编号，按规范化 URL 去重；空结果不算错误。
+- 每类工具每轮最多 2 条查询，`web_search` / `map_search` / `route_plan` 共享 `MAX_TOOL_ROUNDS = 3` 的轮次上限；超限回「本轮工具调用次数已达上限」。
+- 地图未配置、断网、配额超限或 Key 无效时返回 `map_unavailable`，模型据此纯文本回答，不阻断消息流；地图结果单次注入上限 6,000 字。
+- `ChatViewModel.executeToolCalls` 按 `call.name` 分发，三类工具各自独立计数。
+- 对应 FR-MAP-02。
+
+#### FR-MAP-03 路线规划 `[x]`
+
+- `route_plan` 接收起点 / 终点（可选名称 + 经纬度）与 `mode`（`car` / `walk`），返回距离、耗时与主要路段。
+- 驾车用 `/v3/direction/driving`（`extensions=all`、`strategy=0`），步行走 `/v3/direction/walking`；公交与骑行未接入。
+- 路线作为来源持久化为 `kind = "route"`，`routeJson` 保存折线与前 12 条路段标签。
+- 对应 FR-MAP-03、FR-MAP-11。
+
+#### FR-MAP-04 地理参照 `[x]`
+
+- 「设置 → 搜索服务 → 地理参照」填写城市名（经纬度字段已存储并注入提示，但暂无 UI）。
+- 保存在 `SettingsStore`，随 `.paperchat` 备份导出 / 恢复；未填写时由模型追问，不猜测。
+- 城市与坐标写入系统提示（`mapReferencePrompt`），让「附近 / 这边」有确定含义。
+- 不申请定位权限，也不读取真实位置。
+- 对应 FR-MAP-04。
+
+#### FR-MAP-05 / FR-MAP-06 地点卡与来源行 `[x]`
+
+- 来源区按 `kind` 分派：`place` 走 `PlaceCard`，`route` 走 `RouteCard`，其余仍是网页 `SourceRow`。
+- 地点卡：静态图缩略图（`staticmap`，`zoom=15`，168×124，单标记）+ 编号 + 名称 + 地址 + 距离 + 外链按钮；缩略图用 `paperColorFilter`、全屏地图用 `mapPaperRenderEffect` 套纸色滤镜。
+- 长地名 / 长地址最多 2 行省略；无地址或无距离时只显示名称与「高德地图」。
+- 缩略图加载失败（断网、Key 无效、缺坐标）显示纸色占位 +「地图不可用」，不阻塞消息流。
+- 外链只允许 `https://uri.amap.com/...`，不引入 `androidamap://` / `intent://` 深链。
+- 正文内联 `map` 围栏块（FR-MAP-08）未实现。
+- 对应 FR-MAP-05、FR-MAP-06。
+
+#### FR-MAP-07 / FR-MAP-11 全屏交互地图 `[x]`
+
+- 点击地点卡或路线卡打开全屏 `Dialog`（`PlaceViewerDialog` / `RouteViewerDialog`），与 `AttachmentViewerDialog` 同一范式。
+- 地点：`TextureMapView` + 单标记，缩放 16；路线：折线 + 起终点标记 + `newLatLngBounds` 自适应，底部路段列表最多 12 条、可滚动。
+- 地图套 `RenderEffect` 降饱和 + 暖色偏移（`mapPaperRenderEffect`）；「高德地图」水印、审图号与版权信息保留。
+- `MapView` 只在 Dialog 内用 `AndroidView(factory, onRelease)` 创建，关闭即 `onDestroy`；消息列表不常驻地图。
+- `MapCapability.isSupported` 按 `Build.SUPPORTED_ABIS` 判断：无 ARM 原生库的设备（x86_64 模拟器）不创建 `TextureMapView`，显示「此设备不支持交互地图」，标题、地址 / 路段、距离与外链照常。
+- 对应 FR-MAP-07、FR-MAP-11。
+
+#### FR-MAP 未交付 `[ ]`
+
+| 编号 | 需求 | 状态 |
+| --- | --- | --- |
+| FR-MAP-08 | 正文 `map` 围栏块渲染为地点卡 | `[ ]` |
+| FR-MAP-09 | 会话地图页（汇总当前会话全部地点） | `[ ]`，单地点查看已由 Dialog 覆盖 |
+| FR-MAP-10 | 纸色地图样式（控制台样式文件） | `[ ]`，当前用 `RenderEffect` 过渡 |
+| FR-MAP-12 | 地图选点写回地理参照 | `[ ]`，设置项已预留经纬度 |
+| FR-MAP-13 | 地图内 POI 搜索框 | `[ ]` |
+| FR-MAP-14 | 地图快照附件 | `[ ]` |
+| FR-MAP-15 | 旅行 / 本地生活专家 | `[ ]` |
+| FR-MAP-16 | 导出时把地图卡渲染为图片 | `[ ]`，当前导出为文本 / 链接摘要 |
+
+补强与测试缺口见 §5.11。
+
 ### 3.6 专家系统
 
 #### FR-EXPERT-01 定义与作用范围 `[x]`
@@ -434,8 +507,8 @@ URL: https://...
 
 #### FR-EXPERT-02 提示词合成 `[x]`
 
-- 未选择专家：系统提示词为身份 + 排版 + 事实 + 附件 +（续写）+（搜索与时间）。
-- 选择专家：以专家原文开头，不再拼接基础身份句；按固定顺序追加已启用规则：排版、事实、附件、续写、搜索 / 时间。
+- 未选择专家：系统提示词为身份 + 排版 + 事实 + 附件 +（续写）+（搜索 / 地图与时间）。
+- 选择专家：以专家原文开头，不再拼接基础身份句；按固定顺序追加已启用规则：排版、事实、附件、续写、搜索、地图 / 时间。
 - 规则全部关闭且非续写时，系统消息严格等于专家原文。
 - `CLARIFY` 规则不参与系统提示词合成，只控制是否发起澄清。
 
@@ -447,6 +520,7 @@ URL: https://...
 | ACCURACY | 追加不编造事实与语言要求 | 无 |
 | ATTACHMENTS | 追加图片 / 文档处理要求 | 关闭后隐藏附件入口，拦截草稿附件与图片校验 |
 | SEARCH | 追加 `web_search` 与引用要求，并注入时间 / 时区 | 关闭后隐藏搜索入口，不声明工具，不触发搜索隐私确认 |
+| MAP | 追加 `map_search` / `route_plan` 与地点引用要求，禁止编造地名与声称已导航 | 关闭后不声明地图工具、不发起高德请求；与 `SEARCH` 规则和会话搜索开关同时门控 |
 | CLARIFY | 无 | 关闭后该专家永不发起澄清，全局模式无法覆盖 |
 
 - 会话原有搜索开关状态不被强制改写；切回允许搜索的专家后恢复原状态。
@@ -530,7 +604,7 @@ URL: https://...
 | 分组 | 项目 |
 | --- | --- |
 | AI 服务 | 服务商与模型入口；专家入口与默认专家 |
-| 搜索服务 | 搜索提供商面板；默认提供商；返回条目数 3–10；读取网页正文；新会话默认搜索 |
+| 搜索服务 | 搜索提供商面板；默认提供商；返回条目数 3–10；读取网页正文；新会话默认搜索；地理参照（城市） |
 | 外观 | 10 种纸张背景；对话按钮不透明度；对话背景图片与 0–30 模糊度；深色模式；字号 |
 | 生成参数 | Temperature、Top P、Top K、最大输出、惩罚、Anthropic 思考预算；恢复默认 |
 | 对话 | 自动裁剪上下文；自动压缩；保留原文 0–20；压缩模型与提示词；澄清模式、问题上限、判定模型与提示词；自动标题；保持键盘；流式渲染 |
@@ -542,6 +616,8 @@ URL: https://...
 - 字号四档：小 0.9 / 标准 1.0 / 大 1.15 / 特大 1.3，叠加系统字体缩放。
 - 深色模式：跟随系统 / 浅色 / 深色。
 - 纸张背景：晨纸、米纸、冷纸、横线纸、方格纸、点阵纸、牛皮纸、羊皮纸、柠檬便签、薄荷便签。
+- 「地理参照」位于「搜索服务」分组内，只保存城市名（经纬度字段已预留），随 `.paperchat` 备份导出 / 恢复。
+- 地图没有独立总开关：`map_search` / `route_plan` 由专家「搜索」与「地图」规则 + 会话搜索开关共同门控，关闭任一项都不声明工具、不发起地图请求。
 
 ### 3.10 使用统计
 
@@ -564,7 +640,7 @@ URL: https://...
 
 - 通过 SAF 导出版本化 ZIP，包含 `manifest.json`、`data.json` 与附件条目。
 - 清单记录应用 / 数据库 / 格式版本、数量、附件大小与 SHA-256。
-- 数据包含会话、消息、分支、引用、附件、自定义对话背景、供应商、模型、专家、上下文摘要、澄清记录、使用统计、全局及会话级生成参数和其他非敏感设置。
+- 数据包含会话、消息、分支、引用、附件、自定义对话背景、供应商、模型、专家、上下文摘要、澄清记录、使用统计、全局及会话级生成参数、地理参照（城市 / 可选经纬度）和其他非敏感设置。
 - 不保存原设备绝对路径；不包含 API Key、搜索 Key 或 Keystore 密文。
 - 导入校验格式版本、JSON、实体引用、消息树循环、ZIP 路径、重复条目、附件数量与校验值。
 - 限制：元数据 64MB、解压总量 2GB、条目数 20,000。
@@ -587,6 +663,11 @@ URL: https://...
 - 权限最小化：`INTERNET`、`ACCESS_NETWORK_STATE`；相册 / 文件用系统选择器，相机调用系统相机。
 - 外部链接仅允许 HTTP / HTTPS，拒绝 `intent://`、`file://`。
 - 首次启动展示说明；首次开启搜索展示隐私提示；回答底部标注 AI 生成内容。
+- 地图能力跟随搜索开关与专家「搜索」「地图」规则：触发时才把查询词、坐标与静态图请求发送给高德（`restapi.amap.com`），披露范围见 [PRIVACY.md](./PRIVACY.md) §3.1。
+- 不申请定位权限；「地理参照」是手动填写的城市（可选经纬度），只保存在本机并写入系统提示供模型理解「附近」。
+- 高德 SDK 的隐私合规初始化统一在 `PaperChatApp.onCreate`（`MapsInitializer.updatePrivacyShow` / `updatePrivacyAgree`），早于任何 `MapView` 创建。
+- 高德 `3dmap` 是纯 JAR、不含 `AndroidManifest.xml`，合并清单仍只有 `INTERNET` 与 `ACCESS_NETWORK_STATE`，未新增权限。
+- 交互地图由 `3dmap` 在应用内渲染，SDK 会连接高德服务加载瓦片；「高德地图」水印、审图号与版权信息不裁剪、不遮挡、不加滤镜消除。
 
 ### 3.13 无障碍与性能
 
@@ -754,6 +835,15 @@ InkPageTransition(
 - 转场期间两层页面均拦截指针事件；覆盖进入时新页在上层，退出显露时旧页在上层。
 - 系统「移除动画」时直接切换；`INK_BLUR` 代码保留但未开放。
 
+#### 地图查看器的转场选择
+
+- 地点卡 / 路线卡打开的全屏地图使用 `Dialog`（`PlaceViewerDialog` / `RouteViewerDialog`），与 `AttachmentViewerDialog` 同一范式：`DialogProperties(usePlatformDefaultWidth = false)`，关闭后回到消息原位。
+- 不新增 `PaperPage` 分支，所以不经过 `InkPageTransition`，也不进入返回栈：系统返回键与关闭按钮都只关闭 Dialog。
+- 理由：
+  - `MapView` 必须随查看结束销毁；`InkPageTransition` 的 content lambda 在转场期间会为旧页与新页各渲染一次，页面内的 `AndroidView` 会被重建并重新拉瓦片（见 §9 风险表）。
+  - 地图是「查看一份来源」的临时层，不是新页面；用 Dialog 不会打断消息滚动位置与阅读上下文。
+- 会话地图页（FR-MAP-09）仍未交付；若实现，需先把 `PaperAdaptivePage` 下移到页面分支内，并按需求文档的 D-2 方案在转场结束后创建 `MapView`。
+
 #### 典型场景
 
 | 场景 | 时长 | 曲线 | 属性 |
@@ -809,7 +899,7 @@ InkPageTransition(
 - 设置自动保存；供应商、搜索提供商、专家使用显式保存。
 - 供应商详情包含名称、协议、端点、Key、网络选项、启用、默认、测试连接、模型列表。
 - 搜索提供商面板包含 DeepSeek / Bocha 配置、通用设置与测试搜索。
-- 专家详情包含名称、简介、系统提示词、五项规则、默认开关与删除 / 复制。
+- 专家详情包含名称、简介、系统提示词、六项规则、默认开关与删除 / 复制。
 
 #### 4.5.6 深色模式
 
@@ -847,11 +937,12 @@ InkPageTransition(
 | UI | Jetpack Compose + Material 3 |
 | 架构 | 单 Activity + ViewModel + 单向数据流；手动 `AppContainer` 依赖注入 |
 | 导航 | 自定义 `PaperPage` sealed interface + `InkPageTransition`，不使用 Navigation Compose |
-| 本地库 | Room 2.8.5（version 12） |
+| 本地库 | Room 2.8.5（version 17） |
 | 偏好 | SharedPreferences（`SettingsStore`） |
 | 密钥 | Android Keystore + AES-GCM（`SecretStore`） |
 | 网络 | OkHttp 5.5.1 + kotlinx.serialization；手写 SSE 解析 |
-| 图片 | Coil 3.6.3 |
+| 图片 | Coil 3.6.3（磁盘缓存上限 64MB；`StableHttpKeyer` + `StableDiskCacheKeyInterceptor` 提供剔除 `key` 的稳定缓存键） |
+| 地图 | 高德 `com.amap.api:3dmap:10.0.600`（纯 JAR、仅 `arm64-v8a` / `armeabi-v7a` 原生库，Release 需 `implementation`）；数据层 `AmapWebClient`（高德 Web 服务 REST） |
 | 文档 | PdfBox-Android 2.0.27.0 + 系统 PdfRenderer + 自研 DOCX / 文本提取 |
 | Markdown | commonmark-java 0.30.0 + GFM Tables / Strikethrough / Task List + 自研 Compose 渲染 |
 | 数学公式 | RaTeX 0.1.15（Rust + Android Canvas，字体本地打包） |
@@ -861,6 +952,8 @@ InkPageTransition(
 | Java | 编译目标 17，构建 JDK 21 |
 | 测试 | JUnit4 + Truth + Turbine + MockWebServer + Room Testing + Compose UI Test |
 | 性能 | Baseline Profile + Macrobenchmark（`:baselineprofile` 模块） |
+
+R8：`proguard-rules.pro` 保留 `com.amap.api.**` 与 `com.autonavi.**` 并 `-dontwarn com.amap.api.**`；`3dmap` 反射密集，Release 已实测不白屏，规则不得删除。
 
 ### 5.2 架构
 
@@ -883,6 +976,7 @@ InkPageTransition(
 │  ConversationRepository / ProviderRepository  │
 │  ExpertRepository / UsageRepository           │
 │  LlmClientFactory / SearchService             │
+│  AmapWebClient / MapModels                    │
 │  ConnectionTester / ModelListClient           │
 │  SettingsStore / SecretStore / BackupService  │
 └───────────────┬──────────────────────────────┘
@@ -905,7 +999,7 @@ InkPageTransition(
 
 ### 5.3 数据模型
 
-#### Room 表（version 12）
+#### Room 表（version 17）
 
 ```sql
 conversations(
@@ -984,7 +1078,13 @@ citations(
   url TEXT NOT NULL,
   domain TEXT,
   snippet TEXT,
-  provider TEXT NOT NULL
+  provider TEXT NOT NULL,
+  kind TEXT NOT NULL DEFAULT 'web',  -- web / place / route
+  latitude REAL,
+  longitude REAL,
+  address TEXT,
+  distanceMeters INTEGER,
+  routeJson TEXT
 )
 
 providers(
@@ -1089,6 +1189,9 @@ usage_records(
 | `11→12` | 新建 clarifications；回填 experts.rules 的 `CLARIFY` |
 | `12→13` | conversations 增加 `archived` |
 | `13→14` | usage_records 增加 `firstTokenAt` |
+| `14→15` | experts.rules 回填 `MAP`（继承原搜索状态） |
+| `15→16` | citations 增加 `kind` / `latitude` / `longitude` / `address` / `distanceMeters` |
+| `16→17` | citations 增加 `routeJson` |
 
 迁移原则：
 
@@ -1104,6 +1207,7 @@ filesDir/
   attachments/{conversationId}/{uuid}.jpg     -- 压缩发送图
 cacheDir/
   camera/{uuid}.jpg                           -- 相机临时输出（FileProvider）
+  image_cache/                                -- Coil 图片磁盘缓存（≤ 64MB，「清理缓存」整目录删除）
 ```
 
 - 数据库存绝对路径；`localPath` 用于本地查看，`sendPath` 用于发送。
@@ -1219,12 +1323,13 @@ ChatViewModel.send()
       文档以 <document> 包裹；图片 Base64；附件 token 计入预算
       澄清块并入对应 user 消息；有澄清块时追加回显提示
   → 搜索开启（专家搜索规则允许、模型支持工具）：
-      system prompt 注入当前时间与时区
-      声明 web_search 工具
+      system prompt 注入当前时间与时区；有地理参照时追加城市 / 坐标
+      声明 web_search；专家地图规则允许时再声明 map_search 与 route_plan
   → streamChat 收集事件：
       Delta → 更新 streamingContent（50ms 合并）
       Reasoning → 累积 reasoning
-      ToolCallsReady → 执行搜索，最多 3 轮、每轮 2 条查询
+      ToolCallsReady → 按 call.name 分发 web_search / map_search / route_plan，
+                       最多 3 轮、每类每轮 2 条查询
       Failed / Completed
   → 超限时缩小预算重试一次
   → 解析 [n] 引用，写入 citations
@@ -1293,6 +1398,27 @@ class SearchService {
 - 配置写入 `SettingsStore`；Key 存 `SecretStore`。
 - 测试搜索：固定查询，展示返回条数与错误信息，不触发正文抓取。
 
+#### 地图数据层
+
+```kotlin
+class AmapWebClient(
+    private val client: OkHttpClient = amapClient(),   // 连接 / 写 8s，读 20s
+    private val baseUrl: String = "https://restapi.amap.com",
+) {
+    suspend fun searchPlaces(apiKey: String, keywords: String, city: String? = null, ...): MapOutcome<List<MapPlace>>
+    suspend fun searchAround(apiKey: String, latitude: Double, longitude: Double, ...): MapOutcome<List<MapPlace>>
+    suspend fun geocode(...) / reverseGeocode(...): MapOutcome<MapGeocode>
+    suspend fun route(...) / drivingRoute(...) / walkingRoute(...): MapOutcome<MapRoute>
+    fun staticMapUrl(apiKey: String, latitude: Double, longitude: Double, ...): String
+}
+```
+
+- `MapModels` 提供 `MapPlace` / `MapRoute` / `RouteSnapshot` / `MapGeocode` / `MapOutcome`，以及中文的距离与耗时格式化。
+- 地点与路线外链统一为 `https://uri.amap.com/...`；`normalizeUrl` 去掉 fragment 与尾部 `/` 后作为编号去重键。
+- `staticMapUrl` 的 `markers` 必须写成 `mid,0xRRGGBB,0:lng,lat`（缺颜色会返回 `UNKNOWN_ERROR`），单次最多 10 个标记。
+- `geocode` / `regeo` 已实现且有单测，但尚未声明为模型工具。
+- 地点与路线来源在 `ChatViewModel.buildCitations` 落库；路线额外序列化 `RouteSnapshot` 到 `routeJson`。
+
 ### 5.7 附件管道
 
 ```text
@@ -1341,6 +1467,10 @@ class SearchService {
 - `.env` 必须在 `.gitignore` 中；构建脚本不得打印 Key。
 - Release 构建不内置任何 Key。
 - 明文 HTTP 与跳过证书校验：见 FR-LLM-05。
+- 高德 Web Key `AMAP_WEB_KEY`：`BuildConfig` 字段，Debug 从 `.env` 注入，Release 固定为空。
+- 高德 Android SDK Key `AMAP_ANDROID_SDK_KEY`：通过 `manifestPlaceholders["amapApiKey"]` 注入 `com.amap.api.v2.apikey` meta-data；Debug / Release 都读 `.env`，未配置时为空串。
+- 高德请求 URL 的 Key 一律经 `AmapUrls.redact` 脱敏后再进日志 / 错误提示：只把 query 中 `key` 的值替换为 `***`，`keyword`、`keys` 等参数与参数顺序、编码保持不变。
+- 地图 Key 不进入 Room、Markdown 导出或 `.paperchat` 备份；地点 / 路线来源只保存名称、地址、坐标、距离与路线快照。
 
 ### 5.10 性能
 
@@ -1361,24 +1491,29 @@ class SearchService {
 - 图片：消息列表使用压缩发送图，全屏查看才加载原图；Coil 按显示尺寸采样。
 - 动画：只动 alpha / translation / scale；纸纹静态缓存。
 - 基线测试：Macrobenchmark 覆盖启动、设置页滚动与长回答流式 Markdown。
+- 地图缩略图用高德静态图（`zoom=15`、168×124、单标记），列表里不创建任何原生地图 View。
+- 图片统一写入 `cacheDir/image_cache`，Coil 磁盘缓存上限 64MB（内存缓存保留 Coil 默认）；缓存键剔除 `key`，Key 轮换后同一张图不重复占盘。
+- 交互地图只在全屏 Dialog 内创建，`AndroidView.onRelease` 调 `onDestroy`，关闭即释放纹理与原生库；`MapView` 不常驻消息列表，也不参与页面转场。
+- 「清理缓存」整目录删除 `image_cache`，Coil 随后自动重建（`ImageDiskCacheRebuildTest` 覆盖）。
 
 ### 5.11 测试现状
 
-当前共有 36 个单元测试文件与 28 个仪器测试文件，覆盖：
+当前共有 44 个单元测试文件（251 个用例）与 28 个仪器测试文件，覆盖：
 
 #### 单元测试（JVM）
 
 - 协议与网络：`ChatCompletionsClientTest`、`DeepSeekResponsesClientTest`、`AnthropicClientTest`、`TokenUsageParsingTest`、`ConnectionTesterTest`、`NetworkSecurityTest`。
 - 搜索：`DeepSeekSearchClientTest`、`BochaSearchClientTest`、`SearchServiceTest`、`SearchProviderPolicyTest`、`CitationParserTest`。
+- 地图与图片：`AmapWebClientTest`、`AmapUrlsTest`、`MapCapabilityTest`、`ImageCacheKeysTest`、`ImageDiskCacheRebuildTest`、`SearchContextTest`（网页 / 地点 / 路线共用编号）、`ExpertRuleTest`（`MAP` 规则与旧数据继承）。
 - 上下文与附件：`ContextBudgetTest`、`ContextComposerTest`、`ContextOverflowTest`、`AttachmentBudgetTest`。
-- 对话数据：`ConversationMarkdownTest`、`ConversationBundleTest`、`GenerationOverridesTest`、`ModelDefaults2026Test`、`ModelFallbackTest`、`ExpertRuleTest`、`ClarifyProtocolTest`、`SystemPromptBuilderTest`。
+- 对话数据：`ConversationMarkdownTest`、`ConversationBundleTest`、`GenerationOverridesTest`、`ModelDefaults2026Test`、`ModelFallbackTest`、`ClarifyProtocolTest`、`SystemPromptBuilderTest`。
 - 备份：`BackupCodecTest`、`UsageBackupCodecTest`。
 - 渲染：`MarkdownParserTest`、`MarkdownParserPerformanceTest`、`CodeHighlighterTest`、`TableColumnWidthTest`、`PaperColorContrastTest`、`PaperToneTest`、`PaperPageInsetTest`、`EmptyChatLayoutTest`。
 - 设置 / 动效：`MotionPolicyTest`、`PageTransitionStyleTest`、`UsageHeatmapTest`。
 
 #### 仪器测试（Room / Compose）
 
-- 数据库：`DatabaseMigrationTest`（1→13）、`ChatDaoTest`（含归档过滤）、`ConversationBranchTest`、`ProviderRepositoryTest`、`ExpertRepositoryTest`、`UsageRepositoryTest`。
+- 数据库：`DatabaseMigrationTest`（1→17，含 `16→17`）、`ChatDaoTest`（含归档过滤）、`ConversationBranchTest`、`ProviderRepositoryTest`、`ExpertRepositoryTest`、`UsageRepositoryTest`。
 - 备份：`BackupServiceTest`、`BackupRestoreDialogTest`。
 - 对话：`ChatViewModelTest`、`PaperComposerTest`、`MessageItemTest`、`ChatHeaderTest`、`ClarificationCardTest`、`ContextCapsuleViewTest`、`GenerationParamsEditorTest`、`SettingsPageTest`、`SearchProvidersPageTest`。
 - 供应商 / 专家：`AddProviderPageTest`、`ExpertDetailPageTest`。
@@ -1394,6 +1529,17 @@ class SearchService {
 | UI | Compose UI Test | TalkBack 完整朗读顺序（`0.4.0-21` 不验证）；Android 17 + HyperOS 上 Compose 测试类仍可能卡住 |
 | 性能 | Macrobenchmark + Baseline Profile | 定期复跑；Android 17 真机基线已建立（冷启动 / 滚动 / 流式），Baseline Profile 含启动规则 |
 | 真机 | 手动验收 | Android 15 / 16 真机、弱网与证书场景；Android 17 主要路径已验收 |
+| 地图 | Compose / 仪器测试 | 需求文档 §16.4 的 D-1…D-5：`DatabaseMigrationTest` 的 1→17、16→17 已写但在真机未跑；`PlaceCard` / `RouteCard` 无 Compose 测试（长地名、空地址、无坐标、夜纸）；网页 + 地点 + 路线混排只有 `SearchContextTest` 的编号覆盖，缺 UI 验证；`MapView` 生命周期与 `InkPageTransition` 重入未测；ABI 降级路径未测 |
+
+#### 地图验证记录
+
+| 阶段 | 方式 | 结论 |
+| --- | --- | --- |
+| Phase 0（`3dmap:10.0.600` 探针） | Android 17 / arm64 真机 + `assembleRelease -PuseDebugReleaseSigning` | 渲染、标记、折线、水印正常；R8 Release 不白屏；合并清单未新增权限；Release 28.87MB → 40.34MB（+11.47MB） |
+| Phase 1（数据层与工具） | MockWebServer 单测、真机、`.env` 真实 Key | 5 个 Web 接口均 `status=1`；非法 Key 映射为中文；`:app:testDebugUnitTest`、`:app:lintDebug`、`:app:assembleDebug` 通过；真机启动不崩溃 |
+| Phase 2（地点卡与全屏地图） | 真机截图 + Release 构建 | 地点卡、长地名 / 长地址、无地址 / 无距离、全屏地图与纸色滤镜均通过；`3dmap` 提升为 `implementation` 后 Release 40.34MB → 40.37MB |
+| 路线卡 | 真机临时探针（验证后移除）+ 真实接口 + Release | 驾车 8,556 m / 1,019 s / 14 段，步行 9,531 m / 7,625 s / 26 段；卡片 → 全屏折线通过；Release 构建通过 |
+| 未验证 | — | x86_64 降级路径、`MapView` 与转场重入、地点 / 路线卡 Compose 测试、真机迁移 1→17 与 16→17 均未执行 |
 
 ---
 
@@ -1471,10 +1617,13 @@ app/src/main/java/com/paperchat/
 │   │   ├── ContextCapsuleView.kt
 │   │   ├── ConversationsPage.kt
 │   │   ├── GenerationParamsEditor.kt
+│   │   ├── MapCapability.kt
 │   │   ├── MessageItem.kt
 │   │   ├── OnboardingPage.kt
 │   │   ├── PaperComposer.kt
 │   │   ├── PaperTopBar.kt
+│   │   ├── PlaceCard.kt
+│   │   ├── RouteCard.kt
 │   │   ├── SearchProvidersPage.kt
 │   │   └── SettingsPage.kt
 │   ├── experts/
@@ -1490,6 +1639,9 @@ app/src/main/java/com/paperchat/
 │       ├── UsageHeatmap.kt
 │       ├── UsageStatsPage.kt
 │       └── UsageStatsViewModel.kt
+├── image/
+│   ├── ImageCacheKeys.kt
+│   └── StableDiskCacheKeyInterceptor.kt
 ├── network/
 │   ├── AnthropicClient.kt
 │   ├── ChatCompletionsClient.kt
@@ -1502,6 +1654,10 @@ app/src/main/java/com/paperchat/
 │   ├── NetworkStatus.kt
 │   ├── ProviderProtocol.kt
 │   ├── TokenUsage.kt
+│   ├── map/
+│   │   ├── AmapUrls.kt
+│   │   ├── AmapWebClient.kt
+│   │   └── MapModels.kt
 │   ├── models/ModelListClient.kt
 │   └── search/
 │       ├── BochaSearchClient.kt
@@ -1537,7 +1693,7 @@ app/src/main/java/com/paperchat/
         ├── Theme.kt
         └── Type.kt
 
-app/src/test/java/com/paperchat/          # 36 个单元测试
+app/src/test/java/com/paperchat/          # 44 个单元测试（251 个用例）
 app/src/androidTest/java/com/paperchat/   # 28 个仪器测试
 baselineprofile/                          # Baseline Profile 与 Macrobenchmark
 app/src/release/java/com/paperchat/benchmark/
@@ -1548,6 +1704,8 @@ docs/
   PRD-and-Design.md
   RELEASE.md
   PRIVACY.md
+  AMap-3DMap-Requirements.md
+  AMap-Integration-Plan.md
   archive/
   third-party/
 ```
@@ -1574,9 +1732,11 @@ docs/
 - 上下文预算、超限重试、自动 / 手动 Context Compact、摘要胶囊。
 - 全局 / 会话级生成参数与推理控制。
 - 先澄清后回答：判定、卡片、作答、跳过、取消、恢复、统计、备份、搜索覆盖。
-- 专家系统：5 位内置专家、自定义专家、默认专家、五项规则门控。
+- 专家系统：5 位内置专家、自定义专家、默认专家、六项规则门控。
 - 供应商动态管理、三种协议、DeepSeek / SiliconFlow 预置、模型拉取与能力预设、连接测试、保存后自动刷新模型列表。
 - DeepSeek Search + Fetch、Bocha、搜索提供商面板、时间注入、引用与来源。
+- 高德地图：`AmapWebClient`（文本 / 周边检索、地理 / 逆地理编码、驾车 / 步行路线、静态图 URL）、`map_search` / `route_plan` 工具、地理参照、网页 / 地点 / 路线共用编号、`AmapUrls.redact` 脱敏。
+- 地点卡（静态缩略图 + 纸色占位）、路线卡、`3dmap` 全屏交互地图、按 ABI 降级、Coil 磁盘缓存 64MB 与稳定缓存键。
 - 图片 / PDF / DOCX / TXT / MD 输入、压缩、附件持久化与孤儿清理。
 - 会话列表、搜索与最近搜索、置顶、归档、重命名、删除、清空、Markdown 导出与会话包导出。
 - 本地使用统计与年度热力图、`.paperchat` v2 备份与恢复。
@@ -1587,15 +1747,20 @@ docs/
 ### 7.2 已知限制
 
 - 当前发布 Debug 与 Debug 签名 RC；正式 Release 签名尚未启用，正式包尚未对外发布。
-- Release 变体只含 `arm64-v8a` 并压缩原生库，`0.4.0-21` APK 约 28.8MB；Debug 仍含 `arm64-v8a` 与 `x86_64`。
-- 高德 `3dmap` 只提供 `arm64-v8a` / `armeabi-v7a` 原生库，x86_64 设备不提供交互地图：地点卡 / 路线卡的全屏地图按 ABI 降级为静态图与「此设备不支持交互地图」文本提示，列表缩略图（Web 静态图）不受影响。
+- Release 变体只含 `arm64-v8a` 并压缩原生库，`0.4.0-22` APK 约 40.4MB（其中 `3dmap` 原生库约 11.5MB；引入前 28.87MB）；Debug 仍含 `arm64-v8a` 与 `x86_64`。
+- 高德 `3dmap` 只提供 `arm64-v8a` / `armeabi-v7a` 原生库，x86_64 设备不提供交互地图：地点卡 / 路线卡的全屏地图按 ABI 降级为纸色占位与「此设备不支持交互地图」文本提示，列表缩略图（Web 静态图）不受影响。
+- 纸色地图（FR-MAP-10）受高德控制台样式文件阻塞，当前用 `RenderEffect` 降饱和 + 暖色偏移过渡。
+- 会话地图页（FR-MAP-09）、地图选点（FR-MAP-12）、地图快照附件（FR-MAP-14）与公交 / 骑行路线未实现；`geocode` / `regeo` 未声明为模型工具。
+- `web_search` / `map_search` / `route_plan` 共享 `MAX_TOOL_ROUNDS = 3`，每类每轮最多 2 条；混排时是否互相饿死未做压力测试。
+- Release 构建的 `AMAP_WEB_KEY` 为空：地图检索会降级为「未配置」、地点缩略图显示「地图不可用」；交互地图使用 Android SDK Key，不受影响。
+- 地点来源在 Markdown 导出中为带坐标的链接 + 地址 / 距离，路线为文本摘要（不外链）；把地图卡渲染为图片（FR-MAP-16）未实现。
 - `0.4.0-21` RC 使用 Debug 签名，无法覆盖安装到未来的正式签名包；切换前需备份并卸载重装。
 - 搜索使用 SQL LIKE；Android SQLite 无 FTS5，FTS4 中文分词不支持子串匹配，bigram 方案在当前数据量下收益不足，暂不建立 FTS 索引（见 [FTS 验证归档](./archive/Fts-Spike.md)）。
 - 2026 模型默认值表为静态规则，需要随服务商模型更新复核。
 - 单会话 Markdown 导出仍不内联附件；需要附件时使用「导出会话包」。
 - 扫描版 PDF 按页转图片，单条图片超过 10 张会丢弃多余部分。
 - 相机依赖系统相机应用（FileProvider 临时文件），未声明 CAMERA 权限。
-- 「清理缓存」只删除临时缓存与相机临时文件，不删除已发送附件。
+- 「清理缓存」删除图片磁盘缓存、临时文件与相机临时文件，不删除已发送附件。
 - 图片列表缩略图由 Coil 即时解码，未单独生成缩略图文件。
 - Baseline Profile 已在 Android 17 真机重新生成，并包含启动规则。
 - Release 签名依赖本地 `keystore.properties` 或 CI secrets；未配置时只产出未签名 APK。
@@ -1643,6 +1808,7 @@ docs/
 18. `.paperchat` 备份可预览、合并 / 替换恢复；附件校验和与失败回滚正确；备份不含 Key。
 19. 通过 Android 15 / 16 两档设备的基础回归。
 20. 版本名符合 `n.n.n-x`，Debug APK 可覆盖安装。
+21. 地图可用：arm64 真机能打开地点卡与全屏交互地图，x86_64 降级为「此设备不支持交互地图」且不崩溃；高德 Key 不出现在日志、错误提示与备份中。
 
 ---
 
@@ -1663,6 +1829,13 @@ docs/
 | 内置开发 Key 泄露 | 费用被盗刷 | 仅 Debug 注入、`.env` 忽略、Release 不内置、Key 可轮换 |
 | 先澄清后回答增加一次请求 | 首字延迟 | 8s 超时、失败静默降级、可关闭、可跳过、专用判定模型 |
 | 过度澄清 | 用户觉得拖沓 | 默认智能判断、六条不该问规则、随时跳过、专家可关闭 |
+| 高德 `3dmap` 无 `x86_64` 原生库 | x86_64 设备 / 模拟器上误用交互地图会 `UnsatisfiedLinkError` | `MapCapability` 按 `Build.SUPPORTED_ABIS` 判据降级；不创建 `TextureMapView`；ABI 列表有单测 |
+| `3dmap` 体积（+11.47MB） | Release APK 接近门限 | Release 只打 arm64 + R8；体积门限调到 45MB（实测 40.4MB） |
+| 纸色地图依赖高德控制台样式 | 视觉与纸张不一致，进度不可控 | 当前用 `RenderEffect` 降饱和过渡；样式文件到位后替换 |
+| 高德 Key 出现在请求 URL | 日志或错误信息泄露 Key | `AmapUrls.redact` 统一脱敏、错误只回可读文案、单测断言不含 `key=` |
+| 高德配额 / Key 失效 | 地点卡空白、回答没有地点 | 中文错误映射、静态图纸色占位、`map_unavailable` 降级为纯文本 |
+| `InkPageTransition` content lambda 重入 | 页内 `MapView` 被重建，闪烁与流量浪费 | 地图走全屏 Dialog 不参与转场；会话地图页若实现按需求文档的 D-2 在转场结束后创建 `MapView` |
+| 工具轮次共享上限 | 网页与地点混排时互相挤占 | 每类每轮 2 条、共享 3 轮上限；尚未做压力测试（见 §7.2） |
 
 ---
 
@@ -1704,6 +1877,14 @@ docs/
 | D-30 | 页面转场统一走 `InkPageTransition`；当前固定精简 + 翻页覆盖 |
 | D-31 | `0.4.0-21` 作为收口 RC：Debug 签名、Release 仅 `arm64-v8a` + 原生库压缩、本机出包并手动发布到 Gitea |
 | D-32 | `0.4.0-21` 不验证 TalkBack 完整朗读顺序，仅保留语义覆盖与 Compose 断言；该限制不阻塞 RC |
+| D-33 | 高德地图跳过 Web-only 试点，直接接入 `3dmap` 渲染层 + Web 数据层（`AmapWebClient`），两条线都保留 |
+| D-34 | 地点 / 路线地图使用全屏 Dialog（沿 `AttachmentViewerDialog` 范式），不新增 `PaperPage`、不进返回栈；会话地图页延后 |
+| D-35 | 地图不设独立总开关，由专家 `SEARCH` / `MAP` 规则 + 会话搜索开关门控，避免第三层开关 |
+| D-36 | 不申请定位权限；位置语义来自用户手动填写的「地理参照」 |
+| D-37 | `3dmap` 进 Release 使用 `implementation`（`debugImplementation` 会导致 Release 编译失败）；ProGuard 保留 `com.amap.api.**` / `com.autonavi.**` |
+| D-38 | Release 体积门限由 30MB 调整为 45MB（`0.4.0-22` 实测 40.4MB，其中 `3dmap` 约 11.5MB） |
+| D-39 | 纸色地图（FR-MAP-10）等待控制台样式文件，当前用 `RenderEffect` + `ColorMatrix` 降饱和过渡 |
+| D-40 | x86_64 保留在 Debug ABI 中，运行期按 ABI 降级，不为地图单独拆包或移除 ABI |
 
 ### 10.2 仍需确认
 
@@ -1730,6 +1911,9 @@ docs/
 | 密钥无效 | 密钥无效，请检查服务商设置 |
 | 余额不足 | 账户余额不足，请前往服务商充值 |
 | 搜索失败 | 搜索暂时不可用，已基于已有知识回答 |
+| 地点缩略图失败 | 地图不可用 |
+| 设备不支持地图 | 此设备不支持交互地图 |
+| 地图来源标记 | 高德地图 |
 | 首次搜索提示 | 你的问题会发送给所选的搜索服务商 |
 | 非安全连接 | 非安全连接 |
 | AI 标识 | 内容由 AI 生成，请自行核实 |
@@ -1745,6 +1929,7 @@ docs/
 - commonmark-java + GFM Tables / Strikethrough / Task List
 - PdfBox-Android、系统 PdfRenderer
 - RaTeX、Merman、AndroidSVG
+- 高德地图 Android SDK `com.amap.api:3dmap`、高德 Web 服务 API（`restapi.amap.com`、`uri.amap.com`）
 - Haze
 - AndroidX SplashScreen、Photo Picker、SAF
 - Macrobenchmark、Baseline Profile
