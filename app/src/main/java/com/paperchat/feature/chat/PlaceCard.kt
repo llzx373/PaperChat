@@ -24,7 +24,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -37,7 +36,6 @@ import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -52,7 +50,6 @@ import androidx.compose.ui.window.DialogProperties
 import coil3.compose.AsyncImage
 import com.amap.api.maps.AMap
 import com.amap.api.maps.CameraUpdateFactory
-import com.amap.api.maps.MapsInitializer
 import com.amap.api.maps.TextureMapView
 import com.amap.api.maps.model.LatLng
 import com.amap.api.maps.model.MarkerOptions
@@ -203,7 +200,6 @@ fun PlaceViewerDialog(
     val colors = PaperTheme.colors
     val latitude = citation.latitude
     val longitude = citation.longitude
-    val context = LocalContext.current
     // x86_64 等缺少 3dmap 原生库的 ABI 上不创建 TextureMapView，避免 UnsatisfiedLinkError。
     val mapSupported = MapCapability.isSupported
 
@@ -219,10 +215,6 @@ fun PlaceViewerDialog(
             if (!mapSupported) {
                 UnsupportedMapPlaceholder(modifier = Modifier.fillMaxSize())
             } else if (latitude != null && longitude != null) {
-                LaunchedEffect(Unit) {
-                    MapsInitializer.updatePrivacyShow(context, true, true)
-                    MapsInitializer.updatePrivacyAgree(context, true)
-                }
                 SettledMap(
                     latitude = latitude,
                     longitude = longitude,

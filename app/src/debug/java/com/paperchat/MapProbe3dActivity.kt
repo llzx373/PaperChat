@@ -22,8 +22,6 @@ class MapProbe3dActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        MapsInitializer.updatePrivacyShow(this, true, true)
-        MapsInitializer.updatePrivacyAgree(this, true)
         Log.i(TAG, "sdk version ${MapsInitializer.getVersion()}")
         setContent {
             PaperChatTheme {

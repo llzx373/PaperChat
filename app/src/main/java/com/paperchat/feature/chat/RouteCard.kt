@@ -25,13 +25,11 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
@@ -41,7 +39,6 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.amap.api.maps.CameraUpdateFactory
-import com.amap.api.maps.MapsInitializer
 import com.amap.api.maps.TextureMapView
 import com.amap.api.maps.model.LatLng
 import com.amap.api.maps.model.LatLngBounds
@@ -119,7 +116,6 @@ fun RouteViewerDialog(
 ) {
     val colors = PaperTheme.colors
     val route = remember(citation.routeJson) { citation.decodeRoute() }
-    val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
     // x86_64 等缺少 3dmap 原生库的 ABI 上不创建 TextureMapView，避免 UnsatisfiedLinkError。
     val mapSupported = MapCapability.isSupported
@@ -136,10 +132,6 @@ fun RouteViewerDialog(
             if (!mapSupported) {
                 UnsupportedMapPlaceholder(modifier = Modifier.fillMaxSize())
             } else if (route != null && route.points.size >= 2) {
-                LaunchedEffect(Unit) {
-                    MapsInitializer.updatePrivacyShow(context, true, true)
-                    MapsInitializer.updatePrivacyAgree(context, true)
-                }
                 RouteMap(route = route, modifier = Modifier.fillMaxSize())
             } else {
                 Text(
