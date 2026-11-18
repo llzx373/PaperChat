@@ -510,19 +510,19 @@ progress == 1f -> 创建 TextureMapView
 
 ### 16.3 C 类：未实现的需求项
 
-| ID | 需求 | 依赖 | 备注 |
-| --- | --- | --- | --- |
-| C-1 | **FR-MAP-14 地图快照附件** | 复用 `AttachmentKind.IMAGE`，**无需数据库迁移** | 新增 `AttachmentProcessor.importMapSnapshot` + `ChatViewModel.attachMapSnapshot`；入口需 `allowsAttachments && allowsMap` |
-| C-2 | **FR-MAP-15 旅行 / 本地生活专家** | `ExpertSeeds.kt` + 提示词模板 | 内置专家 `builtIn = true` 只读；需同步 `ExpertRuleTest` 的种子断言与 `docs/FEATURES.md` 内置专家表 |
-| C-3 | **FR-MAP-08 正文内联地点卡** | `ui/markdown/Markdown.kt` | 扩 `MdBlock`（新增 `Map` 分支）+ `MarkdownBlockView` 分支；注意流式解析时未闭合围栏不可崩 |
-| C-4 | **FR-MAP-12 地图选点** | `3dmap` 长按回调 | `SettingsStore` 已有 `mapLatitude`/`mapLongitude` 字段但**无 UI**；可复用 `PlaceViewerDialog` 加长按取点 |
-| C-5 | **FR-MAP-09 会话地图页** | 需先定 `InkPageTransition` 方案 | 边际价值已被 Dialog 覆盖，建议先看真实使用再决定 |
-| C-6 | **FR-MAP-10 纸色地图** | **外部依赖**：高德控制台创建并发布样式后才可下载离线 ZIP | 落地方式：ZIP 内 `style.data`/`style_extra.data`/`textures.zip` 打进 assets，用 `setStyleData/setStyleExtraData/setStyleTextureData`；纹理需单独申请权限 |
-| C-7 | **FR-MAP-13 地图内 POI 搜索框** | Web + 3dmap | 低优先 |
-| C-8 | **FR-MAP-16 导出时渲染地图卡为图片** | 无 | 低优先；当前 Markdown 导出为文本摘要 |
-| C-9 | 公交 / 骑行路线 | `AmapWebClient` 新增接口 | 当前 `route_plan` 只有 `car`/`walk` |
-| C-10 | `geocode` / `regeo` 暴露给模型 | 客户端已实现且有单测，**未声明为工具** | 可做"这个地址在哪"类工具 |
-| C-11 | 路线卡缩略图 | 静态图接口叠加折线 | 列表内即可预览，不必点开 |
+| ID | 需求 | 依赖 | 备注 | 状态 |
+| --- | --- | --- | --- | --- |
+| C-1 | **FR-MAP-14 地图快照附件** | 复用 `AttachmentKind.IMAGE`，**无需数据库迁移** | 新增 `AttachmentProcessor.importMapSnapshot` + `ChatViewModel.attachMapSnapshot`；入口需 `allowsAttachments && allowsMap` | **已完成**：地点/路线查看器底部「保存为附件」，Web 静态图 + 4/10 限额（`81a4eb2`） |
+| C-2 | **FR-MAP-15 旅行 / 本地生活专家** | `ExpertSeeds.kt` + 提示词模板 | 内置专家 `builtIn = true` 只读；需同步 `ExpertRuleTest` 的种子断言与 `docs/FEATURES.md` 内置专家表 | **待办** |
+| C-3 | **FR-MAP-08 正文内联地点卡** | `ui/markdown/Markdown.kt` | 扩 `MdBlock`（新增 `Map` 分支）+ `MarkdownBlockView` 分支；注意流式解析时未闭合围栏不可崩 | **待办** |
+| C-4 | **FR-MAP-12 地图选点** | `3dmap` 长按回调 | `SettingsStore` 已有 `mapLatitude`/`mapLongitude` 字段但**无 UI**；可复用 `PlaceViewerDialog` 加长按取点 | **待办** |
+| C-5 | **FR-MAP-09 会话地图页** | 需先定 `InkPageTransition` 方案 | 边际价值已被 Dialog 覆盖，建议先看真实使用再决定 | **待办** |
+| C-6 | **FR-MAP-10 纸色地图** | **外部依赖**：高德控制台创建并发布样式后才可下载离线 ZIP | 落地方式：ZIP 内 `style.data`/`style_extra.data`/`textures.zip` 打进 assets，用 `setStyleData/setStyleExtraData/setStyleTextureData`；纹理需单独申请权限 | **待办（阻塞于外部审批）** |
+| C-7 | **FR-MAP-13 地图内 POI 搜索框** | Web + 3dmap | 低优先 | **待办** |
+| C-8 | **FR-MAP-16 导出时渲染地图卡为图片** | 无 | 低优先；当前 Markdown 导出为文本摘要 | **待办** |
+| C-9 | 公交 / 骑行路线 | `AmapWebClient` 新增接口 | 当前 `route_plan` 只有 `car`/`walk` | **待办** |
+| C-10 | `geocode` / `regeo` 暴露给模型 | 客户端已实现且有单测，**未声明为工具** | 可做"这个地址在哪"类工具 | **已完成**：`geocode` 工具（地址↔坐标双向，独立配额，结果进统一编号，`12b7a72`） |
+| C-11 | 路线卡缩略图 | 静态图接口叠加折线 | 列表内即可预览，不必点开 | **待办** |
 
 ### 16.4 D 类：测试缺口
 
