@@ -20,6 +20,7 @@ class StorageManager(context: Context) {
 
     fun clearCache(): Long {
         val freed = directorySize(cacheDir())
+        // 按目录整删：Coil 的图片磁盘缓存（cacheDir/image_cache）也在这里，会一并清掉并随后自动重建。
         cacheDir().listFiles()?.forEach { it.deleteRecursively() }
         return freed
     }
