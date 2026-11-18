@@ -200,6 +200,28 @@ internal fun mapZoomForSpan(latitudeSpan: Double, longitudeSpan: Double): Int {
 private fun encodeQuery(value: String): String =
     java.net.URLEncoder.encode(value, "UTF-8")
 
+// 列表缩略图只有 84×62 dp，60 个点足够表现走向；原始折线常有几百个点，直接拼 URL 会超长。
+internal const val MAP_POLYLINE_MAX_POINTS = 60
+
+/**
+ * 均匀抽稀折线。
+ *
+ * 点数不超过 [maxPoints] 时原样返回（不复制、不改顺序）；否则按下标等距取样，
+ * 第 0 个与最后一个点一定保留，保证折线走向与起终点不漂移。
+ * 纯函数，可在 JVM 单测直接调用；空列表返回空，[maxPoints] 小于 2 时按 2 处理。
+ */
+internal fun samplePolyline(
+    points: List<Pair<Double, Double>>,
+    maxPoints: Int = MAP_POLYLINE_MAX_POINTS,
+): List<Pair<Double, Double>> {
+    val limit = maxPoints.coerceAtLeast(2)
+    if (points.size <= limit) return points
+    val lastIndex = points.lastIndex
+    return List(limit) { index ->
+        points[(index.toLong() * lastIndex / (limit - 1)).toInt()]
+    }
+}
+
 private fun parsePolyline(polyline: String): List<Pair<Double, Double>> {
     val points = mutableListOf<Pair<Double, Double>>()
     for (pair in polyline.split(";")) {

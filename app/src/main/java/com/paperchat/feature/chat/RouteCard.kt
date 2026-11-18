@@ -25,19 +25,27 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import coil3.compose.AsyncImage
 import com.amap.api.maps.CameraUpdateFactory
 import com.amap.api.maps.TextureMapView
 import com.amap.api.maps.model.LatLng
@@ -45,11 +53,19 @@ import com.amap.api.maps.model.LatLngBounds
 import com.amap.api.maps.model.MarkerOptions
 import com.amap.api.maps.model.PolylineOptions
 import com.paperchat.data.CitationEntity
+import com.paperchat.network.map.AmapWebClient
 import com.paperchat.network.map.RouteSnapshot
+import com.paperchat.network.map.mapZoomForSpan
+import com.paperchat.network.map.samplePolyline
 import com.paperchat.ui.theme.PaperTheme
 import kotlinx.serialization.json.Json
 
 private const val TAG = "RouteCard"
+
+// 与 PlaceCard 同为 84×62 dp 的缩略图，按 scale=2 拉 168×124 的原图，显示时不缩放。
+private const val ROUTE_THUMBNAIL_WIDTH = 168
+private const val ROUTE_THUMBNAIL_HEIGHT = 124
+
 private val routeJsonCodec = Json { ignoreUnknownKeys = true }
 
 internal fun CitationEntity.decodeRoute(): RouteSnapshot? {
@@ -61,21 +77,27 @@ internal fun CitationEntity.decodeRoute(): RouteSnapshot? {
 @Composable
 fun RouteCard(
     citation: CitationEntity,
+    apiKey: String,
     onOpen: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = PaperTheme.colors
     val route = remember(citation.routeJson) { citation.decodeRoute() }
+    val shape = RoundedCornerShape(12.dp)
 
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .clip(shape)
             .background(colors.washSubtle)
             .clickable(role = Role.Button, onClick = onOpen)
             .padding(horizontal = 11.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        RouteThumbnail(citation = citation, route = route, apiKey = apiKey)
+
+        Spacer(Modifier.width(10.dp))
+
         Column(Modifier.weight(1f)) {
             Text(
                 text = "[${citation.idx}] ${citation.title}",
@@ -107,6 +129,98 @@ fun RouteCard(
             modifier = Modifier.size(18.dp),
         )
     }
+}
+
+/**
+ * 路线卡左侧的静态图缩略图，尺寸 / 圆角 / 纸色滤镜与 `PlaceCard` 一致。
+ *
+ * 折线不足两个点、Key 未配置或图片加载失败时不留空白方块，改为纸色占位 +「地图不可用」。
+ */
+@Composable
+private fun RouteThumbnail(
+    citation: CitationEntity,
+    route: RouteSnapshot?,
+    apiKey: String,
+) {
+    val colors = PaperTheme.colors
+    val points = remember(route?.polyline) { route?.points.orEmpty() }
+    // 断网、Key 无效或折线不足两个点时不显示空图：同一块纸色区域上给一行小字。
+    var thumbnailFailed by remember(citation.routeJson, apiKey) { mutableStateOf(false) }
+
+    Box(
+        modifier = Modifier
+            .size(width = 84.dp, height = 62.dp)
+            .clip(RoundedCornerShape(9.dp))
+            .background(colors.washContent),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (route != null && points.size >= 2 && apiKey.isNotBlank() && !thumbnailFailed) {
+            val url = remember(citation.routeJson, apiKey) {
+                routeThumbnailUrl(
+                    route = route,
+                    points = points,
+                    apiKey = apiKey,
+                )
+            }
+            AsyncImage(
+                model = url,
+                contentDescription = "${citation.title} 路线缩略图",
+                contentScale = ContentScale.Crop,
+                colorFilter = paperColorFilter(colors.isDark),
+                onError = { thumbnailFailed = true },
+                modifier = Modifier.fillMaxSize(),
+            )
+        } else {
+            Text(
+                text = MAP_UNAVAILABLE,
+                style = MaterialTheme.typography.labelMedium.copy(fontSize = 10.sp),
+                color = colors.inkTertiary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .padding(horizontal = 4.dp)
+                    .semantics { contentDescription = MAP_UNAVAILABLE },
+            )
+        }
+    }
+}
+
+/**
+ * 缩略图地址：起终点两个标记 + 抽稀后的折线。
+ *
+ * `location` 取起终点中点；`zoom` 由起点、终点与抽稀点的包围盒跨度交给 `mapZoomForSpan`，
+ * 这样绕行路线不会被裁掉。折线必须先抽稀，几百个原始点会让 URL 超出服务端可接受的长度。
+ */
+private fun routeThumbnailUrl(
+    route: RouteSnapshot,
+    points: List<Pair<Double, Double>>,
+    apiKey: String,
+): String {
+    val sampled = samplePolyline(points)
+    var minLatitude = minOf(route.originLatitude, route.destinationLatitude)
+    var maxLatitude = maxOf(route.originLatitude, route.destinationLatitude)
+    var minLongitude = minOf(route.originLongitude, route.destinationLongitude)
+    var maxLongitude = maxOf(route.originLongitude, route.destinationLongitude)
+    for ((longitude, latitude) in sampled) {
+        if (longitude < minLongitude) minLongitude = longitude
+        if (longitude > maxLongitude) maxLongitude = longitude
+        if (latitude < minLatitude) minLatitude = latitude
+        if (latitude > maxLatitude) maxLatitude = latitude
+    }
+    return AmapWebClient().staticMapUrl(
+        apiKey = apiKey,
+        latitude = (route.originLatitude + route.destinationLatitude) / 2,
+        longitude = (route.originLongitude + route.destinationLongitude) / 2,
+        zoom = mapZoomForSpan(
+            latitudeSpan = maxLatitude - minLatitude,
+            longitudeSpan = maxLongitude - minLongitude,
+        ),
+        width = ROUTE_THUMBNAIL_WIDTH,
+        height = ROUTE_THUMBNAIL_HEIGHT,
+        markers = listOf(route.origin, route.destination),
+        paths = listOf(sampled),
+    )
 }
 
 @Composable

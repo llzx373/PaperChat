@@ -196,6 +196,14 @@ class AmapWebClient(
         }
     }
 
+    /**
+     * 静态地图地址。
+     *
+     * [paths] 按高德格式拼装：`weight,color,transparency,fillcolor,fillTransparency:lng,lat;lng,lat`，
+     * 最多 [MAX_STATIC_PATHS] 条（多条用 `|` 分隔）；`fillcolor` / `fillTransparency` 留空表示只画线、不填充。
+     * 折线点必须先抽稀（见 `MapModels.samplePolyline`）：原始折线常有几百个点，直接拼会让 URL 超长。
+     * 带 [markers] / [paths] 覆盖物时高德可自动适配视野，但 `location` 与 `zoom` 继续传不影响结果。
+     */
     fun staticMapUrl(
         apiKey: String,
         latitude: Double,
@@ -205,6 +213,7 @@ class AmapWebClient(
         height: Int = 400,
         scale: Int = 2,
         markers: List<MapPlace> = emptyList(),
+        paths: List<List<Pair<Double, Double>>> = emptyList(),
     ): String {
         val builder = "$baseUrl/v3/staticmap".toHttpUrl().newBuilder()
         builder.addQueryParameter("location", formatCoordinate(longitude, latitude))
@@ -216,6 +225,10 @@ class AmapWebClient(
                 "$MARKER_STYLE,0x$MARKER_COLOR,0:${marker.longitude},${marker.latitude}"
             }
             builder.addQueryParameter("markers", encoded)
+        }
+        val encodedPaths = paths.take(MAX_STATIC_PATHS).mapNotNull { it.toStaticPath() }
+        if (encodedPaths.isNotEmpty()) {
+            builder.addQueryParameter("paths", encodedPaths.joinToString("|"))
         }
         builder.addQueryParameter("key", apiKey)
         return builder.build().toString()
@@ -312,11 +325,29 @@ class AmapWebClient(
         }
     }
 
+    /**
+     * 一条折线按 `weight,color,transparency,fillcolor,fillTransparency:lng,lat;lng,lat` 拼装。
+     * `fillcolor` / `fillTransparency` 留空（只画线不填充）；少于 2 个有效点时返回 null，
+     * 单点画不出折线，直接丢掉比发一条无效 `paths` 更稳妥。
+     */
+    private fun List<Pair<Double, Double>>.toStaticPath(): String? {
+        val valid = filter { (longitude, latitude) -> longitude.isFinite() && latitude.isFinite() }
+        if (valid.size < 2) return null
+        val coordinates = valid.joinToString(";") { (longitude, latitude) ->
+            formatCoordinate(longitude, latitude)
+        }
+        return "$PATH_WEIGHT,$PATH_COLOR,$PATH_TRANSPARENCY,,:$coordinates"
+    }
+
     private companion object {
         const val DEFAULT_BASE_URL = "https://restapi.amap.com"
         const val MAX_STATIC_MARKERS = 10
         const val MARKER_STYLE = "mid"
         const val MARKER_COLOR = "8C6E4A"
+        const val MAX_STATIC_PATHS = 4
+        const val PATH_WEIGHT = 6
+        const val PATH_COLOR = "0x8C6E4A"
+        const val PATH_TRANSPARENCY = 1
     }
 }
 

@@ -586,6 +586,7 @@ private fun SourcesSection(
             when {
                 citation.isRoute -> RouteCard(
                     citation = citation,
+                    apiKey = com.paperchat.BuildConfig.AMAP_WEB_KEY,
                     onOpen = { onOpenPlace(citation) },
                     modifier = Modifier.padding(vertical = 3.dp),
                 )

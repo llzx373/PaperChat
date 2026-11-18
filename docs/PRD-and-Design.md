@@ -125,7 +125,7 @@ v1.0 明确不做：
 | 搜索 | 首次搜索隐私提示、测试搜索 | `[x]` |
 | 地图 | 地点检索 `map_search`、地理参照、与网页来源共用 `[n]` 编号 | `[x]` |
 | 地图 | 地点卡（静态缩略图、失败纸色占位）、全屏交互地图、ABI 降级占位 | `[x]` |
-| 地图 | 路线规划 `route_plan`、路线卡、全屏折线 | `[x]` |
+| 地图 | 路线规划 `route_plan`、路线卡（静态缩略图 + 失败纸色占位）、全屏折线 | `[x]` |
 | 地图 | 地理编码 `geocode`（地址 → 坐标 / 坐标 → 地址），与地点共用 `[n]` 编号 | `[x]` |
 | 地图 | 地图快照附件（全屏地图存为 `IMAGE` 附件，复用现有附件管道，无迁移） | `[x]` |
 | 地图 | 纸色样式、会话地图页、地图选点、公交 / 骑行 | `[ ]` |
@@ -458,6 +458,9 @@ URL: https://...
 - 工具枚举 id 即 `RouteSnapshot.mode` 的持久化内容（`car` / `walk` / `bus` / `bike`，`MapRouteMode.fromId` 对未知值与旧值均安全）；高德 URI 的 `mode` 单独用 `uriMode` 映射：驾车 `car`、公交 `bus`、步行 `walk`、骑行 `ride`，链接不因工具语义妥协（`MapRoute.url` 与 `SourceItem.Route` 的 `routeUrl` 都走 `uriMode`）。
 - 步骤展示沿用 `MAX_SNAPSHOT_STEPS = 12`：解析层保留完整 steps 以拼折线，`RouteSnapshot.stepLabels` 只取前 12 条。
 - 路线作为来源持久化为 `kind = "route"`，`routeJson` 保存折线与前 12 条路段标签。
+- backlog C-11：路线卡补静态图缩略图（84×62 dp，与地点卡同尺寸、同圆角、同 `paperColorFilter`）。`AmapWebClient.staticMapUrl` 新增可选 `paths`，按 `weight,color,transparency,fillcolor,fillTransparency:lng,lat;lng,lat` 拼装：weight 6、color `0x8C6E4A`、transparency 1，`fillcolor` / `fillTransparency` 留空（只画线不填充），最多 4 条（多条用 `|` 分隔），少于 2 个有效点的折线直接丢弃；`markers` 行为不变。
+- 折线先经 `samplePolyline`（`MapModels.kt` 顶层 internal 纯函数，默认上限 `MAP_POLYLINE_MAX_POINTS = 60`）均匀抽稀：首尾点必保留、点数不足时原样返回、空列表返回空、`maxPoints < 2` 按 2 处理；原始折线常有几百个点，抽稀后 URL 约 1.7 KB。
+- 缩略图传起点 / 终点两个 `markers` 与一条 `paths`，`location` 取起终点中点，`zoom` 由起点、终点与抽稀点的包围盒跨度交给 `mapZoomForSpan`（绕行路线不会被裁掉），按 168×124、`scale=2` 拉图。Key 为空、折线不足两个点或 `AsyncImage` `onError` 时显示纸色占位 +「地图不可用」，右侧文字与点击打开全屏不受影响；`RouteCard` 新增 `apiKey` 参数，调用点复用 `PlaceCard` 的 `BuildConfig.AMAP_WEB_KEY` 注入方式。
 - 对应 FR-MAP-03、FR-MAP-11。
 
 #### FR-MAP-01 / FR-MAP-02 地理编码工具 `geocode` `[x]`
@@ -1531,20 +1534,20 @@ class AmapWebClient(
 - 图片：消息列表使用压缩发送图，全屏查看才加载原图；Coil 按显示尺寸采样。
 - 动画：只动 alpha / translation / scale；纸纹静态缓存。
 - 基线测试：Macrobenchmark 覆盖启动、设置页滚动与长回答流式 Markdown。
-- 地图缩略图用高德静态图（`zoom=15`、168×124、单标记），列表里不创建任何原生地图 View。
+- 地图缩略图用高德静态图（地点卡 `zoom=15`、单标记；路线卡起终点双标记 + 抽稀折线），统一按 168×124 拉图、显示为 84×62，列表里不创建任何原生地图 View。
 - 图片统一写入 `cacheDir/image_cache`，Coil 磁盘缓存上限 64MB（内存缓存保留 Coil 默认）；缓存键剔除 `key`，Key 轮换后同一张图不重复占盘。
 - 交互地图只在全屏 Dialog 内创建，`AndroidView.onRelease` 调 `onDestroy`，关闭即释放纹理与原生库；`MapView` 不常驻消息列表，也不参与页面转场。
 - 「清理缓存」整目录删除 `image_cache`，Coil 随后自动重建（`ImageDiskCacheRebuildTest` 覆盖）。
 
 ### 5.11 测试现状
 
-当前共有 44 个单元测试文件（251 个用例）与 28 个仪器测试文件，覆盖：
+当前共有 47 个单元测试文件（295 个用例）与 28 个仪器测试文件，覆盖：
 
 #### 单元测试（JVM）
 
 - 协议与网络：`ChatCompletionsClientTest`、`DeepSeekResponsesClientTest`、`AnthropicClientTest`、`TokenUsageParsingTest`、`ConnectionTesterTest`、`NetworkSecurityTest`。
 - 搜索：`DeepSeekSearchClientTest`、`BochaSearchClientTest`、`SearchServiceTest`、`SearchProviderPolicyTest`、`CitationParserTest`。
-- 地图与图片：`AmapWebClientTest`、`AmapUrlsTest`、`MapCapabilityTest`、`ImageCacheKeysTest`、`ImageDiskCacheRebuildTest`、`SearchContextTest`（网页 / 地点 / 路线共用编号）、`ExpertRuleTest`（`MAP` 规则与旧数据继承）。
+- 地图与图片：`AmapWebClientTest`、`AmapUrlsTest`、`MapZoomTest`、`MapPolylineTest`、`MapCapabilityTest`、`ImageCacheKeysTest`、`ImageDiskCacheRebuildTest`、`SearchContextTest`（网页 / 地点 / 路线共用编号）、`ExpertRuleTest`（`MAP` 规则与旧数据继承）。
 - 上下文与附件：`ContextBudgetTest`、`ContextComposerTest`、`ContextOverflowTest`、`AttachmentBudgetTest`。
 - 对话数据：`ConversationMarkdownTest`、`ConversationBundleTest`、`GenerationOverridesTest`、`ModelDefaults2026Test`、`ModelFallbackTest`、`ClarifyProtocolTest`、`SystemPromptBuilderTest`。
 - 备份：`BackupCodecTest`、`UsageBackupCodecTest`。
@@ -1581,6 +1584,7 @@ class AmapWebClient(
 | 路线卡 | 真机临时探针（验证后移除）+ 真实接口 + Release | 驾车 8,556 m / 1,019 s / 14 段，步行 9,531 m / 7,625 s / 26 段；卡片 → 全屏折线通过；Release 构建通过 |
 | 公交 / 骑行路线（C-9） | MockWebServer 单测 + `:app:testDebugUnitTest` / `:app:compileDebugKotlin` / `:app:lintDebug` | 公交：`city` 参数、距离 / 耗时、3 段步骤、折线 7 点、缺 `distance` 时按分段求和、缺 `city` 不发请求、无方案回「路线解析失败」；骑行：v4 `data.paths` 解析与 `errcode != 0` 失败；URI mode 映射 `bus` / `ride`；真机与真实 Key 未验证 |
 | 地图快照附件（FR-MAP-14） | MockWebServer 单测 + `MapZoomTest` 纯函数单测 + `compileDebugKotlin` / `lintDebug` | `staticMapBytes` 的字节、HTTP 500 与非 `image/*` 三条路径通过；`importMapSnapshot` 与「保存为附件」按钮仅有编译保证，真机保存 / 发送与失败提示未验证 |
+| 路线卡缩略图（C-11） | `AmapWebClientTest` + `MapPolylineTest` + `:app:testDebugUnitTest` / `:app:compileDebugKotlin` / `:app:lintDebug` | `staticMapUrl` 的 `paths` 编码形态与 `markers` 不变、单点 / 空折线不拼 `paths`；`samplePolyline` 首尾保留、数量上限、均匀取样、空 / 短列表原样返回；真机实际出图与弱网失败占位未验证 |
 | 未验证 | — | x86_64 降级路径、`MapView` 与转场重入、地点 / 路线卡 Compose 测试、真机迁移 1→17 与 16→17 均未执行 |
 
 ---
@@ -1778,7 +1782,7 @@ docs/
 - 供应商动态管理、三种协议、DeepSeek / SiliconFlow 预置、模型拉取与能力预设、连接测试、保存后自动刷新模型列表。
 - DeepSeek Search + Fetch、Bocha、搜索提供商面板、时间注入、引用与来源。
 - 高德地图：`AmapWebClient`（文本 / 周边检索、地理 / 逆地理编码、驾车 / 步行 / 公交 / 骑行路线、静态图 URL）、`map_search` / `route_plan` / `geocode` 工具、地理参照、网页 / 地点 / 路线共用编号、`AmapUrls.redact` 脱敏。
-- 地点卡（静态缩略图 + 纸色占位）、路线卡、`3dmap` 全屏交互地图、按 ABI 降级、Coil 磁盘缓存 64MB 与稳定缓存键。
+- 地点卡（静态缩略图 + 纸色占位）、路线卡（静态缩略图 + 起终点标记 + 抽稀折线、失败纸色占位）、`3dmap` 全屏交互地图、按 ABI 降级、Coil 磁盘缓存 64MB 与稳定缓存键。
 - 全屏地图「保存为附件」（FR-MAP-14）：`staticMapBytes` 拉静态图原图，`importMapSnapshot` 归一为 JPEG 后复用 `AttachmentKind.IMAGE`，无数据库迁移；入口受专家附件 / 地图规则门控。
 - 图片 / PDF / DOCX / TXT / MD 输入、压缩、附件持久化与孤儿清理。
 - 会话列表、搜索与最近搜索、置顶、归档、重命名、删除、清空、Markdown 导出与会话包导出。
@@ -1955,7 +1959,7 @@ docs/
 | 密钥无效 | 密钥无效，请检查服务商设置 |
 | 余额不足 | 账户余额不足，请前往服务商充值 |
 | 搜索失败 | 搜索暂时不可用，已基于已有知识回答 |
-| 地点缩略图失败 | 地图不可用 |
+| 地点 / 路线缩略图失败 | 地图不可用 |
 | 设备不支持地图 | 此设备不支持交互地图 |
 | 地图来源标记 | 高德地图 |
 | 首次搜索提示 | 你的问题会发送给所选的搜索服务商 |

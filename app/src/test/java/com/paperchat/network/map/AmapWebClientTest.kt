@@ -4,6 +4,7 @@ import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.runBlocking
 import mockwebserver3.MockResponse
 import mockwebserver3.MockWebServer
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import org.junit.After
 import org.junit.Before
@@ -177,6 +178,78 @@ class AmapWebClientTest {
         assertThat(url).contains("/v3/staticmap")
         assertThat(url).contains("key=web-key")
         assertThat(url).contains("markers=mid%2C0x8C6E4A%2C0%3A120.14%2C30.25")
+        // 没有折线时不拼 paths，既有请求保持原样
+        assertThat(url).doesNotContain("paths=")
+    }
+
+    @Test
+    fun staticMapUrlCarriesPathsWithPaperColor() {
+        val url = client.staticMapUrl(
+            apiKey = "web-key",
+            latitude = 30.25,
+            longitude = 120.15,
+            zoom = 13,
+            width = 168,
+            height = 124,
+            markers = listOf(
+                MapPlace(id = "A", name = "起点", latitude = 30.2, longitude = 120.1),
+                MapPlace(id = "B", name = "终点", latitude = 30.3, longitude = 120.2),
+            ),
+            paths = listOf(
+                listOf(120.1 to 30.2, 120.15 to 30.25, 120.2 to 30.3),
+            ),
+        )
+
+        // paths=weight,color,transparency,fillcolor,fillTransparency:lng,lat;lng,lat
+        // fillcolor / fillTransparency 留空（只画线不填充），折线点是 lng,lat 顺序
+        assertThat(url).contains(
+            "paths=6%2C0x8C6E4A%2C1%2C%2C%3A120.100000%2C30.200000%3B" +
+                "120.150000%2C30.250000%3B120.200000%2C30.300000",
+        )
+        assertThat(url.toHttpUrl().queryParameter("paths"))
+            .isEqualTo("6,0x8C6E4A,1,,:120.100000,30.200000;120.150000,30.250000;120.200000,30.300000")
+        // markers 行为不变
+        assertThat(url.toHttpUrl().queryParameter("markers"))
+            .isEqualTo("mid,0x8C6E4A,0:120.1,30.2;mid,0x8C6E4A,0:120.2,30.3")
+        assertThat(url.toHttpUrl().queryParameter("size")).isEqualTo("168*124")
+        assertThat(url.toHttpUrl().queryParameter("zoom")).isEqualTo("13")
+    }
+
+    @Test
+    fun staticMapUrlDropsPathsWithLessThanTwoPoints() {
+        val url = client.staticMapUrl(
+            apiKey = "web-key",
+            latitude = 30.25,
+            longitude = 120.14,
+            paths = listOf(listOf(120.1 to 30.2), emptyList()),
+        )
+
+        assertThat(url).doesNotContain("paths=")
+    }
+
+    @Test
+    fun sampledLongPolylineKeepsUrlShort() {
+        // 真实驾车折线常有几百个点：抽稀到 60 个再拼 URL，长度必须留在服务端可接受的范围
+        val polyline = (0 until 400).map { index ->
+            (120.1 + index * 0.0005) to (30.2 + index * 0.0003)
+        }
+        val url = client.staticMapUrl(
+            apiKey = "web-key",
+            latitude = 30.26,
+            longitude = 120.2,
+            zoom = 12,
+            width = 168,
+            height = 124,
+            markers = listOf(
+                MapPlace(id = "A", name = "起点", latitude = 30.2, longitude = 120.1),
+                MapPlace(id = "B", name = "终点", latitude = 30.4, longitude = 120.3),
+            ),
+            paths = listOf(samplePolyline(polyline)),
+        )
+
+        assertThat(url.toHttpUrl().queryParameter("paths").orEmpty().count { it == ';' })
+            .isEqualTo(MAP_POLYLINE_MAX_POINTS - 1)
+        assertThat(url.length).isLessThan(2_048)
     }
 
     @Test

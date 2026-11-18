@@ -162,7 +162,7 @@ PaperChat 是一个本地优先的 Android AI 对话应用，核心体验是「�
 - `geocode` 是双向工具：给 `address`（可带 `city`）解析坐标，给 `latitude` + `longitude` 反查格式化地址，两者二选一、地址优先；只有用户明确问「某地址在哪里 / 这个坐标是什么地方」时才调用，已有 `map_search` 结果时不重复解析。地址超过 120 字按 120 字截断，与 `AmapWebClient.geocode` 一致。
 - 地点与网页结果**共用同一套 `[n]` 编号**，按 URL / 地点 URL 去重；超过连接工具上限时回「本轮工具调用次数已达上限」。
 - 地点以**卡片**呈现：静态地图缩略图（带标记点）+ 编号 + 名称 + 地址 + 距离 + 外链按钮；网页来源仍是文本行。缩略图加载失败（断网、Key 无效或地点缺少坐标）时显示纸色占位 +「地图不可用」，不阻塞消息流。
-- 路线以**路线卡**呈现：起点 → 终点、出行方式、距离与耗时；点击打开全屏折线图，含起终点标记与可滚动路段列表。
+- 路线以**路线卡**呈现：静态地图缩略图（起点 / 终点双标记 + 纸色折线）+ 起点 → 终点、出行方式、距离与耗时；点击打开全屏折线图，含起终点标记与可滚动路段列表。缩略图的折线先均匀抽稀到 60 个点再拼 `paths`，避免原始折线把 URL 撑长；折线不足两个点、Key 未配置或图片加载失败时显示纸色占位 +「地图不可用」，右侧文字与点击打开全屏不受影响。
 - `route_plan` 支持四种方式：驾车 `car`、步行 `walk`、公交 `bus`、骑行 `bike`。驾车走 `/v3/direction/driving`（`extensions=all`、`strategy=0`），步行走 `/v3/direction/walking`，骑行走 `/v4/direction/bicycling`，公交走 `/v3/direction/transit/integrated`。
 - 公交必须带 `city`（城市名或 citycode，来自工具参数；没给城市时回 `map_unavailable: 公交路线需要城市名`，不发起请求）。公交响应多方案只取 `route.transits[0]`：`duration` 是耗时，距离取 `transits[].distance`（缺失时累加各段步行与线路距离），步行段用 `walking.steps[].instruction`、公交段用「乘坐 <buslines[].name>」，折线按 segments 顺序拼接各步行 steps 与 buslines 的 `polyline`。
 - 路线卡的出行方式文案取工具枚举 id（`car` / `walk` / `bus` / `bike`），外链的 URI `mode` 单独映射（骑行是 `ride`）；`RouteSnapshot.mode` 存工具枚举 id，旧数据 `car` / `walk` 继续可读。
@@ -182,7 +182,7 @@ PaperChat 是一个本地优先的 Android AI 对话应用，核心体验是「�
 - 外链仅允许 `https://uri.amap.com/...`；不引入 `androidamap://` / `intent://` 深链。
 - 地图水印与审图号不得裁剪或去除。
 - Web Key 出现在 URL 查询串中，日志与错误提示一律脱敏。
-- 地点缩略图由 Coil 加载，写入 `cacheDir/image_cache`，磁盘上限 64MB；缓存键剔除 `key` 参数，Key 轮换后同一张图仍命中缓存。
+- 地点缩略图由 Coil 加载，写入 `cacheDir/image_cache`，磁盘上限 64MB；缓存键剔除 `key` 参数，Key 轮换后同一张图仍命中缓存。路线卡缩略图走同一个 Coil 缓存，`paths` 参与缓存键，不同路线互不覆盖。
 
 ## 7. 专家系统
 
@@ -329,7 +329,7 @@ Gemini 不再支持，不保留协议与预设。
 - TalkBack 语义覆盖按钮状态、消息角色、代码块、公式、分支切换与澄清卡片；完整朗读回归不在 `0.4.0-21` 验证范围。
 - minSdk 35（Android 15），targetSdk 36，compileSdk 37。
 - 只打包 `arm64-v8a` 与 `x86_64`，不支持 32 位设备与 x86 模拟器。
-- 高德 `3dmap` 只有 `arm64-v8a` / `armeabi-v7a` 原生库，x86_64 模拟器无法初始化地图；地点卡缩略图是 Web 静态图，不受 ABI 影响。全屏地点页与路线页用 `MapCapability.isSupported` 判断 ABI：x86_64 上不创建 `TextureMapView`（不会抛 `UnsatisfiedLinkError`），只显示纸色占位与「此设备不支持交互地图」，标题、地址 / 路段、距离与外链按钮照常显示。
+- 高德 `3dmap` 只有 `arm64-v8a` / `armeabi-v7a` 原生库，x86_64 模拟器无法初始化地图；地点卡与路线卡的列表缩略图是 Web 静态图，不受 ABI 影响。全屏地点页与路线页用 `MapCapability.isSupported` 判断 ABI：x86_64 上不创建 `TextureMapView`（不会抛 `UnsatisfiedLinkError`），只显示纸色占位与「此设备不支持交互地图」，标题、地址 / 路段、距离与外链按钮照常显示。
 - 流式 UI 合并间隔 50ms，流式内容每 5 秒落库一次；Markdown 解析在后台执行。
 - Baseline Profile 与 Macrobenchmark 已接入，覆盖启动、设置页滚动与长回答流式 Markdown。
 
@@ -341,7 +341,7 @@ Gemini 不再支持，不保留协议与预设。
 - 应用商店上架与自动更新（应用内检查更新已搁置，等待明确启动）。
 - TalkBack 完整朗读回归不在 `0.4.0-21` 验证范围；Android 15 / 16 真机回归仍待执行。Android 17 真机已完成主要路径、澄清与搜索验收。
 - 正式 Release 签名尚未启用；当前发布 Debug 构建与 Debug 签名 RC（`0.4.0-24` 仅 arm64）。正式签名与 Android 15 / 16 回归已搁置，等待明确启动。
-- x86_64 设备（含模拟器）不提供交互地图：全屏地点页与路线页只有纸色占位与「此设备不支持交互地图」，标题、地址 / 路段、距离与外链按钮照常显示；列表缩略图仍是服务端静态图。
+- x86_64 设备（含模拟器）不提供交互地图：全屏地点页与路线页只有纸色占位与「此设备不支持交互地图」，标题、地址 / 路段、距离与外链按钮照常显示；地点卡与路线卡的列表缩略图仍是服务端静态图。
 
 ## 15. 当前限制与已知问题
 

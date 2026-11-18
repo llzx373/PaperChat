@@ -59,7 +59,9 @@ import com.paperchat.network.map.formatDistance
 import com.paperchat.ui.theme.PaperTheme
 
 private const val TAG = "PlaceCard"
-private const val MAP_UNAVAILABLE = "地图不可用"
+
+/** 地点卡 / 路线卡缩略图取不到时的占位文案，两张卡片共用同一口径。 */
+internal const val MAP_UNAVAILABLE = "地图不可用"
 
 @Composable
 fun PlaceCard(
@@ -359,7 +361,8 @@ internal fun Modifier.mapPaperRenderEffect(isDark: Boolean): Modifier {
     }
 }
 
-private fun paperColorFilter(isDark: Boolean): ColorFilter {
+/** 缩略图的纸色滤镜：降饱和 + 暖色偏移；地点卡与路线卡共用。 */
+internal fun paperColorFilter(isDark: Boolean): ColorFilter {
     val matrix = if (isDark) {
         ColorMatrix().apply {
             setToSaturation(0.55f)
