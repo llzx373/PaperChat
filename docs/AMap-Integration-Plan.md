@@ -6,7 +6,7 @@
 | 基线版本 | `0.4.0-22`（Debug） |
 | 状态 | Key 与 SDK 能力已验证；业务功能尚未实施 |
 | 验证设备 | 25053RP5CC（Android 17，arm64-v8a，HyperOS V816） |
-| 已知探针 | `app/src/debug/java/com/paperchat/MapProbeActivity.kt`、`app/src/debug/AndroidManifest.xml` |
+| 已知探针 | `app/src/debug/java/com/paperchat/MapProbe3dActivity.kt`、`app/src/debug/AndroidManifest.xml` |
 
 本文只记录**已经验证的事实**与**基于这些事实可实施的功能**。未验证的能力会显式标注，不把推测写成结论。
 
@@ -16,9 +16,9 @@
 
 1. `.env` 中的两把 Key 都有效：
    - `AMAP_WEB_KEY`：文本搜索、周边搜索、地理编码、逆地理编码、驾车路径规划、静态地图全部返回 `status=1 / OK`。
-   - `AMAP_ANDROID_SDK_KEY`：`map2d:6.0.0` 在真机上成功渲染地图，日志 `MapProbe: map loaded`，无 `INVALID_USER` 或平台不匹配错误，说明包名 `com.paperchat` 与 debug 签名 SHA1 绑定正确。
+   - `AMAP_ANDROID_SDK_KEY`：`3dmap:10.0.600` 在真机上成功渲染地图，日志 `MapProbe3d: map loaded`，无 `INVALID_USER` 或平台不匹配错误，说明包名 `com.paperchat` 与 debug 签名 SHA1 绑定正确。R8 Release 变体同样渲染通过。
 2. **纸感地图是主要约束**：
-   - `map2d:6.0.0` 没有自定义地图样式 API，只能使用高德默认高饱和配色。
+   - `map2d:6.0.0` 没有自定义地图样式 API，只能使用高德默认高饱和配色；`3dmap:10.0.600` 才有 `setCustomMapStyleID` / `setCustomMapStyle`。
    - 静态地图 API 的 `style` 参数被忽略（带与不带参数返回的 PNG SHA256 完全一致）。
    - 只有 `3dmap:10.0.600` 提供 `setCustomMapStyleID` / `setCustomMapStyle`，可以做出“晨纸 / 夜纸”配色。
 3. **推荐顺序**：先做纯 Web 能力（地点卡、`map_search`、路线卡），零原生库、零权限、Release 体积不变；验证有价值后再引入 `3dmap` 做交互地图与纸色样式。
@@ -44,7 +44,7 @@
 | 环境变量 | Key 类型 | 绑定方式 | 验证结果 |
 | --- | --- | --- | --- |
 | `AMAP_WEB_KEY` | Web 服务 | 不绑定包名 / SHA1；可选数字签名 `sig` | 6 个 HTTP 接口全部通过 |
-| `AMAP_ANDROID_SDK_KEY` | Android 平台 SDK | 包名 + 发布 / 调试版安全码（SHA1） | `map2d` 真机渲染通过 |
+| `AMAP_ANDROID_SDK_KEY` | Android 平台 SDK | 包名 + 发布 / 调试版安全码（SHA1） | `3dmap` 真机与 R8 Release 渲染通过 |
 
 注意：
 
@@ -100,21 +100,26 @@
 
 | SDK | 版本 | 体积 | 原生库 | 自定义样式 | 隐私合规接口 | 实测 |
 | --- | --- | --- | --- | --- | --- | --- |
-| `map2d` | 6.0.0（2019-11） | 650KB JAR | 无，纯 Java | **不支持** | **无** | 真机渲染成功，`MapProbe: map loaded` |
-| `3dmap` | 10.0.600（2024-03） | 18.9MB JAR | `arm64-v8a`、`armeabi-v7a` | 支持 `setCustomMapStyleID` / `setCustomMapStyle` | 有 `updatePrivacyShow` / `updatePrivacyAgree` | 未接入 |
+| `map2d` | 6.0.0（2019-11） | 650KB JAR | 无，纯 Java | **不支持** | **无** | 已验证后移除 |
+| `3dmap` | 10.0.600（2024-03） | 18.9MB JAR | `arm64-v8a`、`armeabi-v7a` | 支持 `setCustomMapStyleID` / `setCustomMapStyle` | 有 `updatePrivacyShow` / `updatePrivacyAgree` | **真机 + R8 Release 渲染通过** |
 
 `map2d` 已验证的 API 面：
 
 - `MapView` 生命周期、`AMap`、相机移动、Marker、Polyline、点击 / 长按 / 地图加载回调。
 - 没有 `setCustomMapStyle*`，只有 `setMyLocationStyle`。
 - 没有隐私合规初始化方法，初始化即创建 `MapView`；生产使用存在合规风险。
+- **已从依赖中移除**：`map2d` 与 `3dmap` 的 assets（`assets/location_map_gps_locked.png` 等）路径冲突，`mergeDebugJavaResource` 会失败，二者不能共存。
 
 `3dmap` 的已知工程约束：
 
 - Maven Central 最新版就是 10.0.600，2024-03 之后没有更新。
 - JAR 内只有 `arm64-v8a` 与 `armeabi-v7a` 原生库，**没有 x86_64**；x86_64 模拟器无法使用。
-- Release 引入后预计体积增加约 18MB（当前 Release 约 29MB）。
+- **纯 JAR，不含 `AndroidManifest.xml`**，不会合并任何权限。
+- Release 实测体积 `28.87MB → 40.34MB`（+11.47MB），远低于按完整 JAR 估算的 18.9MB。
 - 必须先调用 `MapsInitializer.updatePrivacyShow/updatePrivacyAgree`，再创建地图。
+- `InkPageTransition` 重入会销毁并重建 `MapView`，需先定方案。
+
+Phase 0 的完整验证记录见 `docs/AMap-3DMap-Requirements.md` §12。
 
 ---
 
@@ -150,7 +155,7 @@
 | B1 | 会话地图页 | 当前会话所有地点一张图，点标记跳回对应消息 | `3dmap` + 地点持久化 | ARM only；需要新 `PaperPage` 分支 |
 | B2 | 内嵌交互小地图 | 长按拖动、双指缩放；懒加载、离开销毁 | `3dmap` | 列表滚动中不要常驻 |
 | B3 | 纸色地图 | 控制台创建“晨纸 / 夜纸”样式 ID，`setCustomMapStyleID` 应用 | `3dmap` + 控制台样式 | 只有 3D SDK 支持 |
-| B4 | 路线绘制 | Polyline + 起终点 Marker，相机自动适配 | `3dmap` 或 `map2d` | `map2d` 可用但没有纸色 |
+| B4 | 路线绘制 | Polyline + 起终点 Marker，相机自动适配 | `3dmap` | 已确认可用 |
 
 不建议在这层使用 `map2d` 做正式功能：风格无法定制，且 SDK 自 2019 年未更新、缺少隐私合规接口。它可以继续作为 Key / 环境探针。
 
@@ -177,8 +182,8 @@
 | 方案 | 纸感 | 交互 | 体积 | ABI | 权限 | 结论 |
 | --- | --- | --- | --- | --- | --- | --- |
 | 静态地图 + ColorMatrix | 中：可调色、可叠纸纹，但压不掉 POI 图标 | 无（点击进全屏静态图） | 0 | 全 | 无 | Phase 1 推荐 |
-| `map2d` 默认样式 | 低：高饱和、信息密集 | 有 | +0.65MB | 全 | 无 | 仅探针 |
-| `3dmap` + 自定义样式 | 高：可做晨纸 / 夜纸 | 有 | +18MB | 仅 ARM | 无（地图本身） | Phase 2 评估 |
+| `map2d` 默认样式 | 低：高饱和、信息密集 | 有 | +0.65MB | 全 | 无 | 已移除，与 3dmap assets 冲突 |
+| `3dmap` + 自定义样式 | 高：可做晨纸 / 夜纸 | 有 | **+11.47MB（实测）** | 仅 ARM | 无（地图本身） | **推荐，Phase 0 已通过** |
 
 控制台自定义样式需要单独设计并真机校验；静态地图无法使用该样式。若 Phase 1 的地点卡纸感不足，再评估 `3dmap`。
 
@@ -189,8 +194,10 @@
 ### Phase 0（已完成）
 
 - 验证两把 Key。
-- `map2d` Debug 探针：`MapProbeActivity`。
-- 工程改动：`debugImplementation(libs.amap.map2d)`、`manifestPlaceholders["amapApiKey"]`、Debug manifest。
+- `3dmap` Debug 探针：`MapProbe3dActivity`（`TextureMapView` + `AndroidView`，覆盖真实的 Compose 集成路径）。
+- 工程改动：`debugImplementation(libs.amap.map3d)`、`manifestPlaceholders["amapApiKey"]`、Debug manifest、AMap ProGuard 规则。
+- `map2d` 因 assets 冲突已移除；`map2d` 探针 `MapProbeActivity` 同步删除。
+- R8 Release 真机渲染、权限合并、体积增量均已验证，见 `docs/AMap-3DMap-Requirements.md` §12。
 
 ### Phase 1：纯 Web 地点卡与搜索工具
 
@@ -210,7 +217,7 @@
 
 仅在 Phase 1 验证有价值后启动。
 
-1. 替换 `map2d` 依赖为 `3dmap:10.0.600`，初始化前调用隐私合规接口。
+1. 将 `3dmap:10.0.600` 从 `debugImplementation` 提升为 `implementation`（依赖已就位），初始化前调用隐私合规接口。
 2. 控制台创建“晨纸 / 夜纸”样式，真机校验道路、水系、地名、夜间对比度。
 3. 新增 `PaperPage.Map` 与 `InkPageTransition` 分支；标记点击跳转消息并复用来源高亮。
 4. ABI 策略：保留 `arm64-v8a`；x86_64 模拟器下不初始化地图或直接移除该 ABI，需要单独评审。
@@ -299,16 +306,16 @@ AMAP_WEB_KEY=...
 
 ```powershell
 adb install -r app\build\outputs\apk\debug\PaperChat-0.4.0-22-debug.apk
-adb shell am start -n com.paperchat/.MapProbeActivity
-adb logcat -s MapProbe:* AMap2DMap:*
+adb shell am start -n com.paperchat/.MapProbe3dActivity
+adb logcat -s MapProbe3d:*
 ```
 
-期望：地图渲染，日志出现 `MapProbe: map loaded`，无 `INVALID_USER` / `USERKEY_PLAT_NOMATCH`。
+期望：地图渲染，日志出现 `MapProbe3d: map loaded`，无 `INVALID_USER` / `USERKEY_PLAT_NOMATCH`。
 
 注意：
 
-- HyperOS / MIUI 可能拦截 adb 安装；需要开启“USB 安装”，保持屏幕唤醒并在设备上确认。
-- `MapProbeActivity` 当前为 Debug-only 且 `exported=true`，仅用于验证；进入正式开发后应改成 `exported=false` 或移除。
+- HyperOS / MIUI 可能拦截 adb 安装；需要开启“USB 安装”，保持屏幕唤醒并在设备上确认。仓库内提供 `scripts/install-apk.ps1` 自动确认。
+- `MapProbe3dActivity` 当前为 Debug-only 且 `exported=true`，仅用于验证；进入正式开发后应改成 `exported=false` 或移除。
 
 ### 8.4 建议起手
 
@@ -323,8 +330,9 @@ adb logcat -s MapProbe:* AMap2DMap:*
 | 新环境 debug SHA1 不同 | Android Key 鉴权失败 | 登记新调试版安全码或复制 `debug.keystore` |
 | 正式签名切换 | 现有 Android Key 失效 | 切换前登记 Release SHA1，更新 Key |
 | Web Key 泄露 / 滥用 | 配额被刷、费用风险 | Key 脱敏、配额监控、必要时轮换；签名只能混淆 |
-| 3D SDK 体积 +18MB | Release 体积接近 48MB | 仅在 Phase 1 验证有价值后引入 |
-| 3D SDK 无 x86_64 | 模拟器不可用 | ARM64 环境；或按 ABI 禁用地图功能 |
+| 3D SDK 体积 +11.47MB | Release 体积 `28.87MB → 40.34MB` | 已实测；需重写 `docs/RELEASE.md` 的 `≤30MB` 门限 |
+| 3D SDK 无 x86_64 | x86_64 模拟器不可用 | 保留 ABI，运行期按 `Build.SUPPORTED_ABIS` 禁用地图入口 |
+| `InkPageTransition` 重入重建 `MapView` | 转场闪烁与重复拉瓦片 | Phase 2 前定方案（建议转场结束后再创建） |
 | `map2d` 无隐私接口 | 合规风险 | 不用于生产；生产用 `3dmap` 或纯 Web |
 | 静态图无法自定义样式 | 纸感不足 | ColorMatrix 调色 + 纸纹；必要时转 3D 样式 |
 | POI 图标噪音 | 与纸墨视觉冲突 | 卡片尺寸做小、降低对比度、减少标注；接受为“参考资料图” |
@@ -371,11 +379,11 @@ Invoke-RestMethod "https://restapi.amap.com/v3/place/text?keywords=咖啡馆&cit
 
 ### 10.3 Android SDK
 
-- 依赖：`com.amap.api:map2d:6.0.0`（Debug）。
-- 清单：`com.amap.api.v2.apikey` = `${amapApiKey}`。
+- 依赖：`com.amap.api:3dmap:10.0.600`（Debug；`map2d` 已移除）。
+- 清单：`com.amap.api.v2.apikey` = `${amapApiKey}`（Debug manifest）。
 - 设备：25053RP5CC，Android 17，arm64-v8a。
-- 结果：地图渲染成功；`adb logcat -s MapProbe:*` 输出 `map loaded`；无鉴权错误。
-- `3dmap:10.0.600` 仅做了 JAR 结构检查（原生库 ABI、类 API），尚未在设备上运行。
+- 结果：地图渲染成功；`adb logcat -s MapProbe3d:*` 输出 `map loaded`；无鉴权错误。
+- `3dmap:10.0.600` 已在真机与 R8 Release 变体上验证渲染、权限合并与体积增量。
 
 ---
 

@@ -186,8 +186,7 @@ dependencies {
     implementation(libs.haze)
     implementation(libs.androidx.profileinstaller)
 
-    debugImplementation(libs.amap.map2d)
-
+    debugImplementation(libs.amap.map3d)
     testImplementation(libs.junit)
     testImplementation(libs.truth)
     testImplementation(libs.turbine)

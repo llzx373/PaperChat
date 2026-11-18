@@ -28,5 +28,10 @@
 # Coil
 -dontwarn io.coil-kt.coil3.**
 
+# AMap SDK (reflection-heavy native bridge)
+-keep class com.amap.api.** { *; }
+-keep class com.autonavi.** { *; }
+-dontwarn com.amap.api.**
+
 # Compose tooling is debug-only
 -dontwarn androidx.compose.ui.tooling.**

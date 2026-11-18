@@ -7,7 +7,7 @@
             android:value="${amapApiKey}" />
 
         <activity
-            android:name=".MapProbeActivity"
+            android:name=".MapProbe3dActivity"
             android:exported="true"
             android:theme="@style/Theme.PaperChat" />
     </application>

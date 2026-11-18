@@ -4,7 +4,7 @@
 | --- | --- |
 | 日期 | 2026-11-18 |
 | 基线版本 | `0.4.0-22`（Debug） |
-| 状态 | 需求草案，待评审；`3dmap:10.0.600` 尚未真机验证 |
+| 状态 | **Phase 0 已验证通过**（见 §12）；需求待评审 |
 | 前置文档 | `docs/AMap-Integration-Plan.md`（能力清单与实测记录） |
 | 目标 | 跳过 Web-only 试点，直接引入 `3dmap`，一次做到"可交互地图 + 地点来源 + 路线" |
 
@@ -53,16 +53,14 @@
 
 ## 3. 必须先接受的硬约束
 
-这四条不是"尽量"，而是**不改需求就必须改工程基线**。
+这四条不是"尽量"，而是**不改需求就必须改工程基线**。Phase 0 已逐条实测，结论见「实测」列，详见 §12。
 
-| 编号 | 约束 | 事实依据 | 可选处置 |
+| 编号 | 约束 | 实测结论 | 处置 |
 | --- | --- | --- | --- |
-| C-1 | `3dmap:10.0.600` 只有 `arm64-v8a` / `armeabi-v7a`，无 `x86_64` | `AMap-Integration-Plan.md` §3.2 | ① Debug 去掉 `x86_64`（模拟器不能开发）；② 保留 `x86_64`，运行期按 `Build.SUPPORTED_ABIS` 禁用地图入口（**推荐**）；③ 按 ABI 拆包 |
-| C-2 | Release 体积显著上升 | `useLegacyPackaging = true`，`.so` 不压缩 | 实测 arm64-only 增量后重写门限；`docs/RELEASE.md` 现为 `arm64 APK ≤ 30MB`，当前 28.8MB |
-| C-3 | SDK 清单会合并新权限 | 3dmap 通常带入 WIFI / 存储 / 电话状态，可能含定位 | 用 `tools:node="remove"` 逐项剔除，合并后清单 diff 必须为空 |
-| C-4 | R8 全开下反射密集 SDK 易白屏 | `isMinifyEnabled = true`，`proguard-rules.pro` 无 amap 规则 | 显式 `-keep`，且验收必须跑 **release 变体**，不能只看 debug |
-
-> C-2 的补充：18.9MB 是 JAR 体积（含两个 ABI）。Release 只打包 `arm64-v8a`，实际 APK 增量应小于该值，**必须实测后写进文档**，不要把 18.9MB 当成结论。
+| C-1 | `3dmap:10.0.600` 只有 `arm64-v8a` / `armeabi-v7a`，无 `x86_64` | **成立**。APK 内仅 `lib/arm64-v8a/libAMapSDK_MAP_v10_0_600.so`；debug 变体仍声明 `x86_64`，x86_64 模拟器上会 `UnsatisfiedLinkError` | 保留 `x86_64` ABI，运行期按 `Build.SUPPORTED_ABIS` 禁用地图入口（**推荐**）；或 Debug 去掉 `x86_64`；或按 ABI 拆包 |
+| C-2 | Release 体积显著上升 | **成立但远小于预估**。Release 实测 `28.87MB → 40.34MB`，**增量 11.47MB**（原预估 18.9MB，因 release 只打包 arm64 且 R8 生效） | 重写 `docs/RELEASE.md` 的体积门限（现为 `≤30MB`）；不需要为体积牺牲功能 |
+| C-3 | SDK 清单会合并新权限 | **不成立**。`3dmap` 是纯 JAR，**不含 `AndroidManifest.xml`**，不会合并任何权限。合并结果仍只有 `INTERNET` + `ACCESS_NETWORK_STATE`（外加 AndroidX 的 `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` 与系统的 `ACCESS_LOCAL_NETWORK`） | 无需 `tools:node="remove"`；但每次升级 SDK 后仍需复核合并清单 |
+| C-4 | R8 全开下反射密集 SDK 易白屏 | **不成立**。`assembleRelease -PuseDebugReleaseSigning` + R8 混淆，真机渲染成功，`map loaded`，截图确认地图、标记、连线、水印均正常 | 保留 `-keep class com.amap.api.**` / `com.autonavi.**` 作为预防；ProGuard 规则不应被后续误删 |
 
 ---
 
@@ -260,3 +258,86 @@ val distanceMeters: Int? = null
 | Phase 4 扩展 | 选点、快照附件、旅行专家 | 按需启动 |
 
 Phase 0 是硬门禁：如果 `3dmap` 在 R8 Release 下无法稳定渲染，后续全部退回 Web-only 方案，不在原生渲染上继续投入。
+
+---
+
+## 12. Phase 0 验证记录（2026-11-18）
+
+### 12.1 环境与制品
+
+| 项 | 值 |
+| --- | --- |
+| 设备 | 25053RP5CC（Android 17 / API 37，arm64-v8a，HyperOS V816） |
+| 依赖 | `com.amap.api:3dmap:10.0.600`（Maven Central，2024-03 后无新版） |
+| 制品类型 | **纯 JAR**，未压缩 18,923,462 bytes，**不含 `AndroidManifest.xml`** |
+| 原生库 | `lib/arm64-v8a/libAMapSDK_MAP_v10_0_600.so`（19,998,832）、`lib/armeabi-v7a/...`（13,411,708），**无 x86_64** |
+| SDK 自述版本 | `MapsInitializer.getVersion()` 返回 `10.0.600` |
+
+### 12.2 通过项
+
+| 验证 | 方法 | 结果 |
+| --- | --- | --- |
+| Key 鉴权 | `MapProbe3dActivity` 真机启动 | 通过，无 `INVALID_USER` / `USERPLAT_NOMATCH` |
+| 地图渲染 | `TextureMapView` + `AndroidView`，`setOnMapLoadedListener` | 通过，日志 `MapProbe3d: map loaded` |
+| 标记与折线 | `MarkerOptions` ×2 + `PolylineOptions` | 通过，截图可见标记、连线 |
+| 水印保留 | 截图检查 | 通过，左下角"高德地图"与审图号完整 |
+| **R8 Release 渲染** | `assembleRelease -PuseDebugReleaseSigning`，安装后启动 | **通过**，无白屏、无崩溃 |
+| 权限合并 | `dumpsys package com.paperchat` + manifest merger blame | **通过**，未新增任何权限 |
+| 体积 | APK 实测 | Debug 111.3MB → 122.9MB；**Release 28.87MB → 40.34MB（+11.47MB）** |
+| 现有测试 | `:app:testDebugUnitTest` + `:app:lintDebug` | 全部通过 |
+
+### 12.3 阻塞项与新发现
+
+**C-1 已确认成立，且 debug 变体当前会彻底不可用**
+
+`app/build.gradle.kts` 的 debug 分支声明 `abiFilters += listOf("arm64-v8a", "x86_64")`。`3dmap` 无 x86_64 原生库，因此在 x86_64 模拟器上 `MapView` 初始化会抛 `UnsatisfiedLinkError`。真机（arm64）不受影响。
+
+**新问题：`InkPageTransition` 重入会销毁并重建 `MapView`**
+
+这是 Phase 0 新发现、任务书原先未列的风险，用 `MapTransitionProbeActivity` 实测：
+
+```text
+navigate -> B
+[A] factory #2      <- 转场开始时 A 页 MapView 被重新创建
+[A] onRelease #1    <- 旧实例释放
+[A] map loaded
+[A] onRelease #2    <- 转场结束时再次释放
+navigate -> A
+[A] factory #3
+[A] map loaded
+```
+
+原因：`InkPageTransition` 的 content lambda 在转场期间会为"旧页"和"新页"各调用一次（`PageCoverPageTransition.kt` 的两个渲染层）。当旧 target 与新 target 都渲染同一分支时，`AndroidView` 被判定为重建。
+
+影响：每次页面转场（包括打开设置、切换会话）都会重建地图并重新拉瓦片，产生**闪烁与流量浪费**；`MapView` 生命周期管理若依赖 `onRelease` 释放，会出现一次多余的销毁。
+
+**处置建议（Phase 1 前必须定方案）**
+
+| 方案 | 做法 | 取舍 |
+| --- | --- | --- |
+| D-1 记忆化 | 把 `MapView` 实例提升到 `remember` 持有，`AndroidView(factory = { cachedView })` | 需要额外管理 `onDestroy`，转场期间两页共享同一实例会错位 |
+| D-2 延迟创建 | 转场动画结束（进度 1f）后才创建 `MapView`，转场中显示纸色占位 | 实现简单、无闪烁，代价是地图晚约 264ms 出现 |
+| D-3 按页面隔离 | 地图页不参与 `when` 分支复用，改为独立页面栈 | 需改 `InkPageTransition` 结构，影响全部页面 |
+
+倾向 **D-2**：与"安静、阅读优先"的产品调性一致，且不需要改动转场框架。
+
+### 12.4 未验证项
+
+| 项 | 原因 | 下一步 |
+| --- | --- | --- |
+| 自定义地图样式 | 需在高德控制台创建"晨纸 / 夜纸"样式 ID，属外部依赖 | 创建后单独验证 `setCustomMapStyleID` |
+| `setCustomMapStyle(byte[])` 本地样式 | API 存在，但样式 JSON 需控制台导出 | 若可本地加载，则 FR-MAP-10 不依赖外网配置，值得优先试 |
+| 静态图与地点卡视觉 | 属 Phase 1 | 先出 3 个配色方案 |
+| `map_search` 配额与轮次 | 属 Phase 1 | 与网页搜索共用 `MAX_TOOL_ROUNDS` 时实测 |
+
+### 12.5 Phase 0 结论
+
+**门禁通过，可以进入 Phase 1。** 四条硬约束中只有 C-1（无 x86_64）和 C-2（体积 +11.47MB）成立，且都有明确处置；C-3、C-4 经实测不成立。新发现的转场重入问题需要在 Phase 2 引入地图页前确定方案（建议 D-2），不阻塞 Phase 1 的纯 Web 数据层。
+
+配套工程改动（已落地）：
+
+- `gradle/libs.versions.toml`：新增 `amap3dmap = "10.0.600"` 与 `amap-map3d`，**移除 `map2d`**（两者 assets 冲突，无法共存）。
+- `app/build.gradle.kts`：`debugImplementation(libs.amap.map3d)`。
+- `app/src/debug/AndroidManifest.xml`：`MapProbe3dActivity`。
+- `app/proguard-rules.pro`：新增 AMap `-keep` / `-dontwarn`。
+- `app/src/debug/java/com/paperchat/MapProbe3dActivity.kt`：`3dmap` 探针（替代原 `map2d` 的 `MapProbeActivity`）。
