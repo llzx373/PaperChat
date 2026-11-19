@@ -516,6 +516,16 @@ object DatabaseMigrations {
         }
     }
 
+    /**
+     * R-14：历史来源。citation 增加两个可空列，旧行保持 NULL（历史来源之外的类型不使用它们）。
+     */
+    val MIGRATION_20_21 = object : Migration(20, 21) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE citations ADD COLUMN sourceConversationId TEXT")
+            db.execSQL("ALTER TABLE citations ADD COLUMN sourceMessageId TEXT")
+        }
+    }
+
     val ALL = arrayOf(
         MIGRATION_1_2,
         MIGRATION_2_3,
@@ -536,5 +546,6 @@ object DatabaseMigrations {
         MIGRATION_17_18,
         MIGRATION_18_19,
         MIGRATION_19_20,
+        MIGRATION_20_21,
     )
 }

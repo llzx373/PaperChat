@@ -320,8 +320,10 @@ internal fun MathParagraphView(
     val fontSizeDp = textSizePx / density.density
     val codeBackground = PaperTheme.colors.washSubtle.toArgb()
     val plain = remember(inlines) { mathAwarePlainText(inlines) }
-    val fallback = remember(inlines, color, onCitationClick) {
-        mathFallbackSpanned(inlines, color.toArgb(), onCitationClick)
+    // R-14：`[hN]` 与 `[n]` 一样可点；回调由 MarkdownView 通过 CompositionLocal 提供。
+    val onHistoryClick = LocalHistoryCitationClick.current
+    val fallback = remember(inlines, color, onCitationClick, onHistoryClick) {
+        mathFallbackSpanned(inlines, color.toArgb(), onCitationClick, onHistoryClick)
     }
     var rendered by remember(inlines, textSizePx, color) { mutableStateOf<Spanned?>(null) }
 
@@ -336,6 +338,7 @@ internal fun MathParagraphView(
                 color = color.toArgb(),
                 codeBackground = codeBackground,
                 onCitationClick = onCitationClick,
+                onHistoryClick = onHistoryClick,
             )
             builder as Spanned
         }.getOrNull()
@@ -370,20 +373,41 @@ private suspend fun appendMathInlines(
     color: Int,
     codeBackground: Int,
     onCitationClick: (Int) -> Unit,
+    onHistoryClick: (Int) -> Unit,
     styled: MdInline.Styled? = null,
 ) {
     inlines.forEach { inline ->
         val start = builder.length
         when (inline) {
             is MdInline.Text -> builder.append(inline.text)
-            is MdInline.Styled -> appendMathInlines(context, builder, inline.children, fontSizeDp, color, codeBackground, onCitationClick, inline)
+            is MdInline.Styled -> appendMathInlines(
+                context,
+                builder,
+                inline.children,
+                fontSizeDp,
+                color,
+                codeBackground,
+                onCitationClick,
+                onHistoryClick,
+                inline,
+            )
             is MdInline.Code -> {
                 builder.append(inline.text)
                 builder.setSpan(TypefaceSpan("monospace"), start, builder.length)
                 builder.setSpan(BackgroundColorSpan(codeBackground), start, builder.length)
             }
             is MdInline.Link -> {
-                appendMathInlines(context, builder, inline.children, fontSizeDp, color, codeBackground, onCitationClick, styled)
+                appendMathInlines(
+                    context,
+                    builder,
+                    inline.children,
+                    fontSizeDp,
+                    color,
+                    codeBackground,
+                    onCitationClick,
+                    onHistoryClick,
+                    styled,
+                )
                 if (isSafeWebUrl(inline.url)) {
                     builder.setSpan(URLSpan(inline.url), start, builder.length)
                     builder.setSpan(UnderlineSpan(), start, builder.length)
@@ -411,6 +435,12 @@ private suspend fun appendMathInlines(
             is MdInline.Citation -> {
                 builder.append("[${inline.index}]")
                 builder.setSpan(CitationClickableSpan(color) { onCitationClick(inline.index) }, start, builder.length)
+                builder.setSpan(SuperscriptSpan(), start, builder.length)
+                builder.setSpan(RelativeSizeSpan(0.65f), start, builder.length)
+            }
+            is MdInline.HistoryCitation -> {
+                builder.append("[h${inline.index}]")
+                builder.setSpan(CitationClickableSpan(color) { onHistoryClick(inline.index) }, start, builder.length)
                 builder.setSpan(SuperscriptSpan(), start, builder.length)
                 builder.setSpan(RelativeSizeSpan(0.65f), start, builder.length)
             }
@@ -453,6 +483,7 @@ private fun mathAwarePlainText(inlines: List<MdInline>): String = buildString {
             is MdInline.Math -> append("数学公式：${inline.latex}")
             is MdInline.ImageRef -> append(inline.alt)
             is MdInline.Citation -> append("[${inline.index}]")
+            is MdInline.HistoryCitation -> append("[h${inline.index}]")
             else -> Unit
         }
     }
@@ -463,6 +494,7 @@ private fun mathFallbackSpanned(
     inlines: List<MdInline>,
     color: Int,
     onCitationClick: (Int) -> Unit,
+    onHistoryClick: (Int) -> Unit,
 ): Spanned = SpannableStringBuilder().apply {
     fun appendFallback(items: List<MdInline>): Unit = items.forEach { inline ->
         val start = length
@@ -477,6 +509,10 @@ private fun mathFallbackSpanned(
             is MdInline.Citation -> {
                 append("[${inline.index}]")
                 setSpan(CitationClickableSpan(color) { onCitationClick(inline.index) }, start, length)
+            }
+            is MdInline.HistoryCitation -> {
+                append("[h${inline.index}]")
+                setSpan(CitationClickableSpan(color) { onHistoryClick(inline.index) }, start, length)
             }
             else -> Unit
         }

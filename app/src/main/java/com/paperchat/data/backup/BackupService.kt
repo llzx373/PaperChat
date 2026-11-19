@@ -322,11 +322,29 @@ class BackupService(
                 modelId = imported.modelId?.let(modelIds::get),
             )
         }
-        val citations = data.citations.map { imported ->
-            imported.copy(
-                id = if (replace) imported.id else UUID.randomUUID().toString(),
-                messageId = messageIds.getValue(imported.messageId),
-            )
+        // R-14：历史来源的源会话 / 源消息要一起重写；映射不到（源不在备份里）时丢弃该行，
+        // 保留助手消息本身，MERGE 与 REPLACE 一致。
+        val citations = data.citations.mapNotNull { imported ->
+            val messageId = messageIds.getValue(imported.messageId)
+            if (imported.isHistory) {
+                val sourceConversationId = imported.sourceConversationId
+                    ?.let(conversationIds::get)
+                    ?: return@mapNotNull null
+                val sourceMessageId = imported.sourceMessageId
+                    ?.let(messageIds::get)
+                    ?: return@mapNotNull null
+                imported.copy(
+                    id = if (replace) imported.id else UUID.randomUUID().toString(),
+                    messageId = messageId,
+                    sourceConversationId = sourceConversationId,
+                    sourceMessageId = sourceMessageId,
+                )
+            } else {
+                imported.copy(
+                    id = if (replace) imported.id else UUID.randomUUID().toString(),
+                    messageId = messageId,
+                )
+            }
         }
         val clarifications = data.clarifications.mapNotNull { imported ->
             val conversationId = conversationIds[imported.conversationId]

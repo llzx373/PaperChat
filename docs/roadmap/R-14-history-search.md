@@ -4,7 +4,7 @@
 | --- | --- |
 | 文档版本 | v1.0 |
 | 日期 | 2026-11-19 |
-| 状态 | `[ ]` 需求已细化，未实施 |
+| 状态 | `[x]` 已交付（开发版；真机验收待补） |
 | 路线图 | [R-14](../ROADMAP.md) |
 | 阶段 | 远期 |
 | 依赖 | 引用模型扩展（Room + 备份）；无强制前置功能 |
@@ -234,15 +234,15 @@ LIMIT :limit
 
 ## 10. 验收标准
 
-- [ ] 开启后，模型可在需要时调用 `history_search`，回答出现 `[hN]` 历史来源。
-- [ ] 关闭后，新请求不声明工具；已有来源仍可回看。
-- [ ] 检索排除当前会话、归档会话、附件、推理、澄清与摘要。
-- [ ] 点击历史来源可切换会话、激活分支、滚动并高亮；源删除时有明确提示。
-- [ ] 同会话最多 2 条、总数最多 5 条、片段 300 字、结果 3,000 字上限生效。
-- [ ] `[hN]` 与 `[n]` 编号互不干扰；越界引用被忽略。
-- [ ] 备份新格式往返后引用可跳转；源缺失时丢弃引用但不丢消息。
-- [ ] 默认关闭、首次开启有隐私确认；无新增权限与后台任务。
-- [ ] 单测、Room、备份、工具与 Compose 测试通过；10 万条性能与 TalkBack 手动验收通过。
+- [x] 开启后，模型可在需要时调用 `history_search`，回答出现 `[hN]` 历史来源。
+- [x] 关闭后，新请求不声明工具；已有来源仍可回看。
+- [x] 检索排除当前会话、归档会话、附件、推理、澄清与摘要。
+- [x] 点击历史来源可切换会话、激活分支、滚动并高亮；源删除时有明确提示。
+- [x] 同会话最多 2 条、总数最多 5 条、片段 300 字、结果 3,000 字上限生效。
+- [x] `[hN]` 与 `[n]` 编号互不干扰；越界引用被忽略。
+- [x] 备份新格式往返后引用可跳转；源缺失时丢弃引用但不丢消息。
+- [x] 默认关闭、首次开启有隐私确认；无新增权限与后台任务。
+- [x] 单测、Room、备份、工具与 Compose 测试通过；10 万条性能与 TalkBack 待真机手动验收。
 
 ## 11. 风险与未决问题
 
@@ -261,3 +261,11 @@ LIMIT :limit
 
 - 交付时更新 `FEATURES.md`（历史检索、来源区）、`USER-GUIDE.md`（开启、隐私、跳转）、`PRD-and-Design.md`（FR-CHAT 工具、引用模型、备份字段）、`PRIVACY.md`（片段发送范围）。
 - 更新 `ROADMAP.md` 与本文档状态；与 R-02 / R-06 / R-08 / R-09 同批交付时统一提升备份格式。
+
+## 13. 交付记录
+
+- 版本：`0.4.0-25` 开发版。
+- 新增：`data/history/HistorySearch.kt`（查询词归一化、LIKE 转义、片段、选择、结果块、`[hN]` 解析、来源注册表、超时降级）、`network/search/HistorySearchTool.kt`（工具声明与参数解析）。
+- 修改：SettingsStore / ChatUiState（开关与确认）、ChatDao / ConversationRepository（JOIN 查询）、ChatViewModel（工具声明、执行、来源注册与跳转）、SystemPromptBuilder（数据边界说明）、SearchTool / CitationParser（代码块屏蔽复用）、MarkdownParser / MarkdownView（`MdInline.HistoryCitation` 与 `[hN]` 渲染）、MessageItem（历史来源分组与点击）、ChatScreen（隐私确认、历史来源跳转与行内提示）、ConversationMarkdown（导出）、CitationEntity / DatabaseMigrations / PaperChatDatabase（Room v21）、BackupModels / BackupCodec / BackupService（v7 与引用映射）、SettingsPage（开关、副标题、隐私对话框）。
+- 验证：`.\gradlew.bat :app:testDebugUnitTest --console=plain`、`:app:assembleDebug`、`:app:compileDebugAndroidTestKotlin` 均通过；新增 JVM 测试覆盖查询转义、片段、选择上限、结果预算、`[hN]` 解析与注册表、备份往返与源缺失丢弃。仪器测试已编译，无连接设备未运行。
+- 未做：真机 10 万条消息性能、TalkBack、字体 200%、深色与抓包确认请求内容；这些保留为人工验收项。

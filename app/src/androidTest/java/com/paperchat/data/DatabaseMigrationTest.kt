@@ -17,55 +17,58 @@ class DatabaseMigrationTest {
     private val context = ApplicationProvider.getApplicationContext<Context>()
 
     @Test
-    fun migratesFromVersion14To20() = verifyMigration(startVersion = 14)
+    fun migratesFromVersion14To21() = verifyMigration(startVersion = 14)
 
     @Test
-    fun migratesFromVersion15To20() = verifyMigration(startVersion = 15)
+    fun migratesFromVersion15To21() = verifyMigration(startVersion = 15)
 
     @Test
-    fun migratesFromVersion1To20() = verifyMigration(startVersion = 1)
+    fun migratesFromVersion1To21() = verifyMigration(startVersion = 1)
 
     @Test
-    fun migratesFromVersion2To20() = verifyMigration(startVersion = 2)
+    fun migratesFromVersion2To21() = verifyMigration(startVersion = 2)
 
     @Test
-    fun migratesFromVersion3To20() = verifyMigration(startVersion = 3)
+    fun migratesFromVersion3To21() = verifyMigration(startVersion = 3)
 
     @Test
-    fun migratesFromVersion4To20() = verifyMigration(startVersion = 4)
+    fun migratesFromVersion4To21() = verifyMigration(startVersion = 4)
 
     @Test
-    fun migratesFromVersion5To20() = verifyMigration(startVersion = 5)
+    fun migratesFromVersion5To21() = verifyMigration(startVersion = 5)
 
     @Test
-    fun migratesFromVersion6To20() = verifyMigration(startVersion = 6)
+    fun migratesFromVersion6To21() = verifyMigration(startVersion = 6)
 
     @Test
-    fun migratesFromVersion7To20() = verifyMigration(startVersion = 7)
+    fun migratesFromVersion7To21() = verifyMigration(startVersion = 7)
 
     @Test
-    fun migratesFromVersion10To20() = verifyMigration(startVersion = 10)
+    fun migratesFromVersion10To21() = verifyMigration(startVersion = 10)
 
     @Test
-    fun migratesFromVersion11To20() = verifyMigration(startVersion = 11)
+    fun migratesFromVersion11To21() = verifyMigration(startVersion = 11)
 
     @Test
-    fun migratesFromVersion12To20() = verifyMigration(startVersion = 12)
+    fun migratesFromVersion12To21() = verifyMigration(startVersion = 12)
 
     @Test
-    fun migratesFromVersion13To20() = verifyMigration(startVersion = 13)
+    fun migratesFromVersion13To21() = verifyMigration(startVersion = 13)
 
     @Test
-    fun migratesFromVersion16To20() = verifyMigration(startVersion = 16)
+    fun migratesFromVersion16To21() = verifyMigration(startVersion = 16)
 
     @Test
-    fun migratesFromVersion17To20() = verifyMigration(startVersion = 17)
+    fun migratesFromVersion17To21() = verifyMigration(startVersion = 17)
 
     @Test
-    fun migratesFromVersion18To20() = verifyMigration(startVersion = 18)
+    fun migratesFromVersion18To21() = verifyMigration(startVersion = 18)
 
     @Test
-    fun migratesFromVersion19To20() = verifyMigration(startVersion = 19)
+    fun migratesFromVersion19To21() = verifyMigration(startVersion = 19)
+
+    @Test
+    fun migratesFromVersion20To21() = verifyMigration(startVersion = 20)
 
     private fun verifyMigration(startVersion: Int) = runBlocking {
         val name = "migration-$startVersion.db"
@@ -108,6 +111,32 @@ class DatabaseMigrationTest {
 
             if (startVersion >= 2) {
                 assertThat(dao.getCitations(CONVERSATION_ID)).hasSize(1)
+                val migratedCitation = dao.getCitations(CONVERSATION_ID).single()
+                assertThat(migratedCitation.sourceConversationId).isNull()
+                assertThat(migratedCitation.sourceMessageId).isNull()
+                // R-14：迁移后可以写入 history 引用，两个新列可空。
+                dao.insertCitations(
+                    listOf(
+                        CitationEntity(
+                            id = "migration-history-citation",
+                            messageId = ASSISTANT_MESSAGE_ID,
+                            idx = 1,
+                            title = "历史会话",
+                            url = "",
+                            domain = null,
+                            snippet = "助手 · 2026-11-12 14:30\n…片段…",
+                            provider = "history",
+                            kind = CitationKind.HISTORY,
+                            sourceConversationId = CONVERSATION_ID,
+                            sourceMessageId = MESSAGE_ID,
+                        ),
+                    ),
+                )
+                val history = dao.getCitations(CONVERSATION_ID)
+                    .single { it.id == "migration-history-citation" }
+                assertThat(history.isHistory).isTrue()
+                assertThat(history.sourceConversationId).isEqualTo(CONVERSATION_ID)
+                assertThat(history.sourceMessageId).isEqualTo(MESSAGE_ID)
             }
             if (startVersion >= 3) {
                 val provider = providerDao.getProvider(PROVIDER_ID)

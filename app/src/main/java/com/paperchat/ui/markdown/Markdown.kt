@@ -192,6 +192,8 @@ sealed interface MdInline {
     data class Break(val hard: Boolean) : MdInline
     data class ImageRef(val url: String, val alt: String) : MdInline
     data class Citation(val index: Int) : MdInline
+    /** R-14：历史会话来源，编号独立于网页 / 地点的 [Citation]。 */
+    data class HistoryCitation(val index: Int) : MdInline
 }
 
 private data class HtmlTagInline(
@@ -531,15 +533,18 @@ object MarkdownParser {
         if (text.isEmpty()) return emptyList()
         val parts = mutableListOf<MdInline>()
         var cursor = 0
-        citationPattern.findAll(text).forEach { match ->
+        // `[n]` 与 `[hN]` 是两套编号：前缀不同，互不覆盖，同一段文字里可以相邻出现。
+        val matches = citationPattern.findAll(text).map { it to false } +
+            historyCitationPattern.findAll(text).map { it to true }
+        matches.sortedBy { it.first.range.first }.forEach { (match, history) ->
             if (match.range.first > cursor) {
                 parts += MdInline.Text(text.substring(cursor, match.range.first))
             }
             val index = match.groupValues[1].toIntOrNull()
-            if (index != null && index > 0) {
-                parts += MdInline.Citation(index)
-            } else {
-                parts += MdInline.Text(match.value)
+            parts += when {
+                index == null || index <= 0 -> MdInline.Text(match.value)
+                history -> MdInline.HistoryCitation(index)
+                else -> MdInline.Citation(index)
             }
             cursor = match.range.last + 1
         }
@@ -550,6 +555,7 @@ object MarkdownParser {
     }
 
     private val citationPattern = Regex("\\[(\\d{1,3})](?!\\()")
+    private val historyCitationPattern = Regex("\\[h(\\d{1,2})](?!\\()")
 
     private fun toInline(node: Node): MdInline? = when (node) {
         is CmText -> MdInline.Text(node.literal)
@@ -706,6 +712,14 @@ internal fun mapFencesToReadableText(content: String): String {
 private val LocalMarkdownImageOpener = staticCompositionLocalOf<(MdBlock.Image) -> Unit> { {} }
 
 /**
+ * R-14：`[hN]` 点击回调。
+ *
+ * 走 CompositionLocal 而不是再加一层参数：行内渲染链（段落 / 表格 / 列表 / 公式）都在本包内，
+ * 只有消息层知道「哪条历史来源对应哪一行」。
+ */
+internal val LocalHistoryCitationClick = staticCompositionLocalOf<(Int) -> Unit> { {} }
+
+/**
  * 一条注入系统文本菜单的自定义选区动作（R-01）。
  *
  * [key] 需在同一次组合内稳定，用作 `TextContextMenuItem` 的 key；[label] 就是菜单文案。
@@ -742,6 +756,8 @@ fun MarkdownView(
     headingPositions: MutableMap<Int, Rect>? = null,
     /** 目录点击后 1.4 秒内高亮的标题块下标。 */
     highlightedHeadingIndex: Int? = null,
+    /** R-14：点击 `[hN]` 只展开来源区并高亮对应历史行，不直接跳会话。 */
+    onHistoryCitationClick: (Int) -> Unit = {},
 ) {
     val blocks = parsedBlocks ?: rememberParsedBlocks(content, streaming)
     var viewerImage by remember { mutableStateOf<MdBlock.Image?>(null) }
@@ -749,6 +765,7 @@ fun MarkdownView(
     val selection = selectionState ?: ownedSelection
     CompositionLocalProvider(
         LocalMarkdownImageOpener provides { image -> viewerImage = image },
+        LocalHistoryCitationClick provides onHistoryCitationClick,
     ) {
         SelectionContainer(
             modifier = Modifier.markdownSelectionMenu(selectionActions, selection),
@@ -1377,9 +1394,10 @@ private fun inlinesToAnnotatedString(
     onCitationClick: (Int) -> Unit,
 ): AnnotatedString {
     val colors = PaperTheme.colors
-    return remember(inlines, colors.accent, onCitationClick) {
+    val onHistoryClick = LocalHistoryCitationClick.current
+    return remember(inlines, colors.accent, onCitationClick, onHistoryClick) {
         buildAnnotatedString {
-            appendInlines(inlines, SpanStyle(), colors, onCitationClick)
+            appendInlines(inlines, SpanStyle(), colors, onCitationClick, onHistoryClick)
         }
     }
 }
@@ -1413,10 +1431,11 @@ private fun MarkdownParagraphText(
     }
     val colors = PaperTheme.colors
     val opener = LocalMarkdownImageOpener.current
-    val rendered = remember(inlines, colors.accent, onCitationClick) {
+    val onHistoryClick = LocalHistoryCitationClick.current
+    val rendered = remember(inlines, colors.accent, onCitationClick, onHistoryClick) {
         val images = mutableListOf<InlineImageSpec>()
         val text = buildAnnotatedString {
-            appendInlines(inlines, SpanStyle(), colors, onCitationClick, images)
+            appendInlines(inlines, SpanStyle(), colors, onCitationClick, onHistoryClick, images)
         }
         ParagraphInlines(text, images)
     }
@@ -1522,6 +1541,7 @@ private fun AnnotatedString.Builder.appendInlines(
     style: SpanStyle,
     colors: PaperColors,
     onCitationClick: (Int) -> Unit,
+    onHistoryClick: (Int) -> Unit,
     inlineImages: MutableList<InlineImageSpec>? = null,
 ) {
     inlines.forEach { inline ->
@@ -1544,6 +1564,7 @@ private fun AnnotatedString.Builder.appendInlines(
                 ),
                 colors,
                 onCitationClick,
+                onHistoryClick,
                 inlineImages,
             )
 
@@ -1579,10 +1600,10 @@ private fun AnnotatedString.Builder.appendInlines(
                         ),
                     ),
                 ) {
-                    appendInlines(inline.children, style, colors, onCitationClick, inlineImages)
+                    appendInlines(inline.children, style, colors, onCitationClick, onHistoryClick, inlineImages)
                 }
             } else {
-                appendInlines(inline.children, style, colors, onCitationClick, inlineImages)
+                appendInlines(inline.children, style, colors, onCitationClick, onHistoryClick, inlineImages)
             }
 
             is MdInline.Break -> append(if (inline.hard) "\n" else " ")
@@ -1614,6 +1635,26 @@ private fun AnnotatedString.Builder.appendInlines(
                 ),
             ) {
                 append("[${inline.index}]")
+            }
+
+            // R-14：历史来源用 h 前缀区分，视觉上与网页 / 地点引用一致（上标、强调色）。
+            is MdInline.HistoryCitation -> withLink(
+                LinkAnnotation.Clickable(
+                    tag = "history-citation-${inline.index}",
+                    styles = TextLinkStyles(
+                        style = style.merge(
+                            SpanStyle(
+                                color = colors.accent,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                baselineShift = BaselineShift.Superscript,
+                            ),
+                        ),
+                    ),
+                    linkInteractionListener = { onHistoryClick(inline.index) },
+                ),
+            ) {
+                append("[h${inline.index}]")
             }
         }
     }

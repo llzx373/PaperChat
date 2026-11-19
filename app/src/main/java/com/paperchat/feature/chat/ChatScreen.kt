@@ -533,6 +533,14 @@ fun ChatScreen(
                             focusExcerptMessage = focusExcerpt
                                 ?.takeIf { it.first == state.conversationId }
                                 ?.second,
+                            // R-14：历史来源点击先校验源会话 / 消息是否存在（提示在 ViewModel 里），
+                            // 通过后复用摘抄本跳转：切换会话 + 激活分支 + 滚动 + 1.4 秒高亮。
+                            onOpenHistory = { conversationId, messageId ->
+                                viewModel.openHistorySource(conversationId, messageId) { target, message ->
+                                    focusExcerpt = target to message
+                                    viewModel.selectConversation(target, message)
+                                }
+                            },
                             onFocusConsumed = {
                                 focusCitation = null
                                 focusExcerpt = null
@@ -1095,6 +1103,8 @@ private fun ChatPage(
     expandedSourceMessageIds: Set<String> = emptySet(),
     onSourceExpandedChange: (String, Boolean) -> Unit = { _, _ -> },
     onOpenWebSource: (CitationEntity) -> Unit = {},
+    /** R-14：点击历史来源行；`ChatScreen` 负责校验、切换会话并高亮目标消息。 */
+    onOpenHistory: (String?, String?) -> Unit = { _, _ -> },
     /** R-13：附件预览弹窗里的「阅读原文」；由 `ChatScreen` 负责跳页。 */
     onOpenPdfAttachment: (AttachmentEntity) -> Unit = {},
     /** R-13：从 PDF 阅读页返回聊天时递增，用来把焦点送回输入框。 */
@@ -1432,6 +1442,14 @@ private fun ChatPage(
         }
     }
 
+    // R-14：历史来源点击失败的行内提示同样 3 秒自动淡出。
+    LaunchedEffect(state.historyNotice) {
+        if (state.historyNotice != null) {
+            kotlinx.coroutines.delay(3_000)
+            viewModel.clearHistoryNotice()
+        }
+    }
+
     // R-11：宽屏左栏切换会话时的行内提示（如「已停止当前回答」）自动淡出。
     LaunchedEffect(state.paneNotice) {
         if (state.paneNotice != null) {
@@ -1594,6 +1612,9 @@ private fun ChatPage(
                         },
                         onOpenPlace = { citation -> viewerPlace = citation },
                         onOpenWebSource = onOpenWebSource,
+                        onOpenHistory = { citation ->
+                            onOpenHistory(citation.sourceConversationId, citation.sourceMessageId)
+                        },
                         sourcesExpanded = message.id in expandedSourceMessageIds,
                         onSourcesExpandedChange = { expanded ->
                             onSourceExpandedChange(message.id, expanded)
@@ -1750,6 +1771,14 @@ private fun ChatPage(
                             SearchNotice(
                                 message = notice,
                                 onDismiss = viewModel::clearExcerptNotice,
+                            )
+                        }
+
+                        // R-14：历史来源点击失败（原会话 / 原消息已删除）的行内提示。
+                        state.historyNotice?.let { notice ->
+                            SearchNotice(
+                                message = notice,
+                                onDismiss = viewModel::clearHistoryNotice,
                             )
                         }
 

@@ -77,6 +77,10 @@ data class ChatSettings(
     val memoryEnabled: Boolean = false,
     /** R-09：用户手写的长期记忆，最多 4,000 字。 */
     val memoryText: String = "",
+    /** R-14：是否允许模型调用 `history_search` 检索过往会话；默认关闭。 */
+    val historySearchEnabled: Boolean = false,
+    /** R-14：隐私确认标记。随备份导出 / 恢复，避免换机重复弹窗。 */
+    val historySearchAcknowledged: Boolean = false,
 ) {
     val searchKind: SearchKind
         get() = SearchKind.fromId(searchProvider)
@@ -193,6 +197,8 @@ data class ChatUiState(
     val error: String? = null,
     val searchNotice: String? = null,
     val excerptNotice: String? = null,
+    /** R-14：历史来源点击后的行内提示（原会话 / 原消息已删除）。 */
+    val historyNotice: String? = null,
     /** R-12：模型列表是否已至少刷新过一次；未刷新时对话框显示「正在加载模型…」。 */
     val modelsLoaded: Boolean = false,
     /** R-12：换模型对话框作用的助手消息 id；null 表示对话框关闭。 */

@@ -4,6 +4,8 @@ import androidx.room.withTransaction
 import com.paperchat.data.attachments.AttachmentStore
 import com.paperchat.data.attachments.DraftAttachment
 import com.paperchat.data.clarify.ClarifyStatus
+import com.paperchat.data.history.HistorySearch
+import com.paperchat.data.history.HistorySearchRow
 import com.paperchat.data.settings.GenerationOverrides
 import com.paperchat.network.map.AmapWebClient
 import kotlinx.coroutines.CancellationException
@@ -75,6 +77,25 @@ class ConversationRepository(
     ).distinctBy { it.conversationId }.associate { it.conversationId to it.messageId }
 
     suspend fun getConversation(conversationId: String) = dao.getConversation(conversationId)
+
+    /**
+     * R-14：按关键词检索过往会话正文。查询词在这里 trim / 截断 / 转义后交给 SQL，
+     * 只返回本机 Room 里的片段，不写搜索历史。
+     */
+    suspend fun searchHistoryMessages(
+        currentConversationId: String,
+        rawQuery: String,
+        limit: Int = HistorySearch.FETCH_LIMIT,
+    ): List<HistorySearchRow> {
+        val query = HistorySearch.normalizeQuery(rawQuery) ?: return emptyList()
+        return dao.searchHistoryMessages(
+            currentConversationId = currentConversationId,
+            escapedQuery = HistorySearch.escapeLike(query),
+            limit = limit,
+        )
+    }
+
+    suspend fun getMessage(messageId: String) = dao.getMessage(messageId)
 
     suspend fun getGenerationOverrides(conversationId: String): GenerationOverrides? {
         val raw = dao.getConversation(conversationId)?.generationOverridesJson ?: return null

@@ -36,6 +36,7 @@ import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.FormatQuote
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material3.DropdownMenu
@@ -72,6 +73,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
@@ -83,6 +85,7 @@ import com.paperchat.data.MessageBranchInfo
 import com.paperchat.data.MessageEntity
 import com.paperchat.data.MessageRole
 import com.paperchat.data.MessageStatus
+import com.paperchat.data.history.HistoryCitationText
 import com.paperchat.data.reader.ReaderUrls
 import com.paperchat.data.usage.CostCalculator
 import com.paperchat.data.usage.MessageUsage
@@ -119,6 +122,8 @@ fun MessageItem(
     onOpenPlace: (CitationEntity) -> Unit = {},
     /** R-07：点击网页来源行进入来源阅读页；地点 / 路线卡仍走 [onOpenPlace]。 */
     onOpenWebSource: (CitationEntity) -> Unit = {},
+    /** R-14：点击历史来源行跳回原会话；存在性校验与提示在 ViewModel 里。 */
+    onOpenHistory: (CitationEntity) -> Unit = {},
     /** R-07：来源区的展开状态由 `ChatScreen` 持有，返回阅读页后仍保持。 */
     sourcesExpanded: Boolean = false,
     onSourcesExpandedChange: (Boolean) -> Unit = {},
@@ -176,6 +181,7 @@ fun MessageItem(
                 onQuote = onQuote,
                 onOpenPlace = onOpenPlace,
                 onOpenWebSource = onOpenWebSource,
+                onOpenHistory = onOpenHistory,
                 sourcesExpanded = sourcesExpanded,
                 onSourcesExpandedChange = onSourcesExpandedChange,
                 animateEntrance = animateEntrance,
@@ -340,6 +346,7 @@ private fun AssistantMessage(
     onQuote: () -> Unit,
     onOpenPlace: (CitationEntity) -> Unit,
     onOpenWebSource: (CitationEntity) -> Unit = {},
+    onOpenHistory: (CitationEntity) -> Unit = {},
     sourcesExpanded: Boolean = false,
     onSourcesExpandedChange: (Boolean) -> Unit = {},
     animateEntrance: Boolean,
@@ -355,7 +362,9 @@ private fun AssistantMessage(
     modifier: Modifier = Modifier,
 ) {
     val colors = PaperTheme.colors
+    // 网页 / 地点 / 路线共用 [n]，历史来源用 [hN]：两套编号可能撞车，高亮状态必须分开存。
     var highlighted by remember(message.id) { mutableStateOf<Int?>(null) }
+    var highlightedHistory by remember(message.id) { mutableStateOf<Int?>(null) }
     var reasoningExpanded by remember(message.id) { mutableStateOf(false) }
     val sourceRequester = remember { BringIntoViewRequester() }
     val statusHeight = with(LocalDensity.current) {
@@ -436,7 +445,7 @@ private fun AssistantMessage(
     // 不新造视觉样式。ChatPage 已经把这条消息滚进视野，这里只管展开并消费掉请求。
     LaunchedEffect(focusCitationIdx) {
         val index = focusCitationIdx ?: return@LaunchedEffect
-        if (citations.any { it.idx == index }) {
+        if (citations.any { !it.isHistory && it.idx == index }) {
             onSourcesExpandedChange(true)
             highlighted = index
         }
@@ -451,9 +460,17 @@ private fun AssistantMessage(
         if (highlighted == current) highlighted = null
     }
 
+    LaunchedEffect(highlightedHistory) {
+        val current = highlightedHistory ?: return@LaunchedEffect
+        delay(120)
+        runCatching { sourceRequester.bringIntoView() }
+        delay(1400)
+        if (highlightedHistory == current) highlightedHistory = null
+    }
+
     val citationClickState = rememberUpdatedState(
         newValue = { index: Int ->
-            if (citations.any { it.idx == index }) {
+            if (citations.any { !it.isHistory && it.idx == index }) {
                 onSourcesExpandedChange(true)
                 highlighted = index
             }
@@ -461,6 +478,18 @@ private fun AssistantMessage(
     )
     val onCitationClick: (Int) -> Unit = remember {
         { index -> citationClickState.value(index) }
+    }
+    // R-14：点击 [hN] 只展开来源区并高亮对应历史行，不直接跳会话。
+    val historyClickState = rememberUpdatedState(
+        newValue = { index: Int ->
+            if (citations.any { it.isHistory && it.idx == index }) {
+                onSourcesExpandedChange(true)
+                highlightedHistory = index
+            }
+        },
+    )
+    val onHistoryCitationClick: (Int) -> Unit = remember {
+        { index -> historyClickState.value(index) }
     }
 
     Row(
@@ -535,6 +564,7 @@ private fun AssistantMessage(
                         headingAnchors = headingAnchors,
                         headingPositions = headingPositions,
                         highlightedHeadingIndex = highlightedHeading,
+                        onHistoryCitationClick = onHistoryCitationClick,
                     )
                 }
 
@@ -588,11 +618,13 @@ private fun AssistantMessage(
                     SourcesSection(
                         citations = citations,
                         highlighted = highlighted,
+                        highlightedHistory = highlightedHistory,
                         expanded = sourcesExpanded,
                         requester = sourceRequester,
                         onToggle = { onSourcesExpandedChange(!sourcesExpanded) },
                         onOpenPlace = onOpenPlace,
                         onOpenWebSource = onOpenWebSource,
+                        onOpenHistory = onOpenHistory,
                     )
                 }
 
@@ -756,14 +788,24 @@ private fun ReasoningSection(
 private fun SourcesSection(
     citations: List<CitationEntity>,
     highlighted: Int?,
+    highlightedHistory: Int?,
     expanded: Boolean,
     requester: BringIntoViewRequester,
     onToggle: () -> Unit,
     onOpenPlace: (CitationEntity) -> Unit,
     onOpenWebSource: (CitationEntity) -> Unit,
+    onOpenHistory: (CitationEntity) -> Unit,
 ) {
     val colors = PaperTheme.colors
-    val visible = if (expanded) citations else citations.take(2)
+    // R-14：网页 / 地点 / 路线在前，历史来源在后；组内按 idx 升序。
+    val ordered = remember(citations) {
+        citations.sortedWith(compareBy<CitationEntity>({ if (it.isHistory) 1 else 0 }, { it.idx }))
+    }
+    val visible = if (expanded) ordered else ordered.take(2)
+    val webTotal = ordered.count { !it.isHistory }
+    val historyTotal = ordered.count { it.isHistory }
+    val visibleWeb = visible.filterNot { it.isHistory }
+    val visibleHistory = visible.filter { it.isHistory }
     val uriHandler = LocalUriHandler.current
     // R-07：不可读的来源不跳页，只在这里给一次行内提示（失败不弹窗）。
     var notice by remember { mutableStateOf<String?>(null) }
@@ -780,14 +822,16 @@ private fun SourcesSection(
             .padding(top = 16.dp),
     ) {
         HorizontalDivider(color = colors.rule.copy(alpha = 0.75f))
-        Text(
-            text = "来源 · ${citations.size}",
-            style = MaterialTheme.typography.labelMedium,
-            color = colors.inkTertiary,
-            modifier = Modifier.padding(top = 9.dp, bottom = 5.dp),
-        )
+        if (visibleWeb.isNotEmpty()) {
+            Text(
+                text = "来源 · $webTotal",
+                style = MaterialTheme.typography.labelMedium,
+                color = colors.inkTertiary,
+                modifier = Modifier.padding(top = 9.dp, bottom = 5.dp),
+            )
+        }
 
-        visible.forEach { citation ->
+        visibleWeb.forEach { citation ->
             when {
                 citation.isRoute -> RouteCard(
                     citation = citation,
@@ -825,6 +869,23 @@ private fun SourcesSection(
             }
         }
 
+        if (visibleHistory.isNotEmpty()) {
+            Text(
+                text = "历史会话 · $historyTotal",
+                style = MaterialTheme.typography.labelMedium,
+                color = colors.inkTertiary,
+                modifier = Modifier.padding(top = 9.dp, bottom = 5.dp),
+            )
+            visibleHistory.forEach { citation ->
+                HistorySourceRow(
+                    citation = citation,
+                    highlighted = highlightedHistory == citation.idx,
+                    requester = requester,
+                    onOpen = { onOpenHistory(citation) },
+                )
+            }
+        }
+
         notice?.let { message ->
             Text(
                 text = message,
@@ -851,6 +912,90 @@ private fun SourcesSection(
                     .clickable(role = Role.Button, onClick = onToggle)
                     .padding(top = 4.dp, bottom = 2.dp),
             )
+        }
+    }
+}
+
+/**
+ * R-14：历史来源行。
+ *
+ * 标题是会话标题快照，副标题「角色 · 时间」，片段两行省略；不显示域名与外链按钮，
+ * 点击交给 [onOpen] 走会话跳转（不用 `LocalUriHandler`）。
+ */
+@Composable
+private fun HistorySourceRow(
+    citation: CitationEntity,
+    highlighted: Boolean,
+    requester: BringIntoViewRequester,
+    onOpen: () -> Unit,
+) {
+    val colors = PaperTheme.colors
+    val background by animateColorAsState(
+        targetValue = if (highlighted) colors.washHighlight else Color.Transparent,
+        animationSpec = tween(240),
+        label = "historySourceHighlight",
+    )
+    val bringModifier = if (highlighted) {
+        Modifier.bringIntoViewRequester(requester)
+    } else {
+        Modifier
+    }
+    val excerpt = HistoryCitationText.excerpt(citation)
+    val subtitle = HistoryCitationText.subtitle(citation)
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(bringModifier)
+            .minimumInteractiveComponentSize()
+            .clip(RoundedCornerShape(10.dp))
+            .background(background)
+            .semantics { selected = highlighted }
+            .testTag("history-source-${citation.idx}")
+            .clickable(role = Role.Button, onClick = onOpen)
+            .padding(horizontal = 7.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(20.dp)
+                .clip(CircleShape)
+                .background(colors.washContent),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.History,
+                contentDescription = null,
+                tint = colors.inkSecondary,
+                modifier = Modifier.size(13.dp),
+            )
+        }
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = "[h${citation.idx}] ${citation.title}",
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.ink,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.inkTertiary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (excerpt.isNotBlank()) {
+                Text(
+                    text = excerpt,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.inkSecondary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(top = 2.dp),
+                )
+            }
         }
     }
 }
@@ -882,6 +1027,8 @@ private fun SourceRow(
             .minimumInteractiveComponentSize()
             .clip(RoundedCornerShape(10.dp))
             .background(background)
+            .semantics { selected = highlighted }
+            .testTag("source-row-${citation.idx}")
             // R-07：网页来源改为进入应用内阅读页，不再直接跳浏览器。
             .clickable(role = Role.Button, onClick = onOpen)
             .padding(horizontal = 7.dp, vertical = 7.dp),

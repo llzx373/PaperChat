@@ -264,6 +264,25 @@ class SettingsStore(
         get() = prefs.getBoolean(KEY_SEARCH_PRIVACY_ACK, false)
         set(value) = prefs.edit().putBoolean(KEY_SEARCH_PRIVACY_ACK, value).apply()
 
+    /**
+     * R-14：历史会话检索开关。默认关闭；只影响之后的请求，已有历史来源仍可回看。
+     */
+    var historySearchEnabled: Boolean
+        get() = prefs.getBoolean(KEY_HISTORY_SEARCH_ENABLED, false)
+        set(value) = prefs.edit().putBoolean(KEY_HISTORY_SEARCH_ENABLED, value).apply()
+
+    /** R-14：首次开启的隐私确认标记。随备份导出 / 恢复，换机后不再重复弹窗。 */
+    var historySearchAcknowledged: Boolean
+        get() = prefs.getBoolean(KEY_HISTORY_SEARCH_ACK, false)
+        set(value) = prefs.edit().putBoolean(KEY_HISTORY_SEARCH_ACK, value).apply()
+
+    fun saveHistorySearch(enabled: Boolean, acknowledged: Boolean) {
+        prefs.edit()
+            .putBoolean(KEY_HISTORY_SEARCH_ENABLED, enabled)
+            .putBoolean(KEY_HISTORY_SEARCH_ACK, acknowledged)
+            .apply()
+    }
+
     var expertDefaultId: String
         get() = prefs.getString(KEY_EXPERT_DEFAULT_ID, "") ?: ""
         set(value) {
@@ -494,6 +513,8 @@ class SettingsStore(
         clarifyModelId = clarifyModelId,
         memoryEnabled = memoryEnabled,
         memoryText = memoryText,
+        historySearchEnabled = historySearchEnabled,
+        historySearchAcknowledged = historySearchAcknowledged,
         generation = generationOverrides,
         onboardingDone = onboardingDone,
         expertDefaultId = expertDefaultId,
@@ -549,6 +570,18 @@ class SettingsStore(
         )
         memoryEnabled = restoredMemory.enabled
         memoryText = restoredMemory.text
+        // R-14：REPLACE 用备份值；MERGE 只开关不下调——本地或备份任一侧开启就保持开启，
+        // 确认标记取 OR，避免恢复把已确认的用户再弹一次。
+        historySearchEnabled = if (replace) {
+            settings.historySearchEnabled
+        } else {
+            historySearchEnabled || settings.historySearchEnabled
+        }
+        historySearchAcknowledged = if (replace) {
+            settings.historySearchAcknowledged
+        } else {
+            historySearchAcknowledged || settings.historySearchAcknowledged
+        }
         generationOverrides = settings.generation
         onboardingDone = if (replace) settings.onboardingDone else onboardingDone || settings.onboardingDone
         expertDefaultId = settings.expertDefaultId
@@ -616,6 +649,8 @@ class SettingsStore(
         private const val KEY_STREAMING = "streaming_enabled"
         private const val KEY_ONBOARDING_DONE = "onboarding_done"
         private const val KEY_SEARCH_PRIVACY_ACK = "search_privacy_acknowledged"
+        private const val KEY_HISTORY_SEARCH_ENABLED = "history_search_enabled"
+        private const val KEY_HISTORY_SEARCH_ACK = "history_search_acknowledged"
         private const val KEY_READER_NOTICE_SHOWN = "reader_network_notice_shown"
         private const val KEY_EXPERT_DEFAULT_ID = "expert_default_id"
         private const val KEY_MAP_CITY = "map_city"

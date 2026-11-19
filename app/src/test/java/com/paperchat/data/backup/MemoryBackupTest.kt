@@ -16,7 +16,7 @@ class MemoryBackupTest {
     private val memory = "称呼我老师；用简体中文；回答先给结论。"
 
     @Test
-    fun v6RoundTripKeepsMemoryAndSwitch() {
+    fun v7RoundTripKeepsMemoryAndSwitch() {
         val output = ByteArrayOutputStream()
 
         BackupCodec.write(
@@ -31,7 +31,7 @@ class MemoryBackupTest {
         )
         val restored = BackupCodec.read(ByteArrayInputStream(output.toByteArray()))
 
-        assertThat(restored.manifest.formatVersion).isEqualTo(6)
+        assertThat(restored.manifest.formatVersion).isEqualTo(7)
         assertThat(restored.data.settings.memoryEnabled).isTrue()
         assertThat(restored.data.settings.memoryText).isEqualTo(memory)
     }
@@ -41,7 +41,7 @@ class MemoryBackupTest {
         val archive = transformZip(validArchive()) { name, bytes ->
             when (name) {
                 "manifest.json" -> bytes.toString(Charsets.UTF_8)
-                    .replace("\"formatVersion\":6", "\"formatVersion\":5")
+                    .replace("\"formatVersion\":7", "\"formatVersion\":5")
                     .toByteArray(Charsets.UTF_8)
 
                 "data.json" -> bytes.toString(Charsets.UTF_8)

@@ -198,9 +198,16 @@ object CitationParser {
     private val inlineCode = Regex("`[^`\\n]*`")
     private val marker = Regex("\\[(\\d{1,3})](?!\\()")
 
+    /**
+     * 屏蔽围栏代码块与行内代码；`[n]` 与 `[hN]` 共用同一套屏蔽规则，
+     * 保证代码里的示例编号不会被当成引用（R-14 复用）。
+     */
+    internal fun stripCode(markdown: String): String =
+        markdown.replace(fencedCode, " ").replace(inlineCode, " ")
+
     fun indexes(markdown: String): List<Int> {
         if (markdown.isBlank()) return emptyList()
-        val text = markdown.replace(fencedCode, " ").replace(inlineCode, " ")
+        val text = stripCode(markdown)
         return marker.findAll(text)
             .mapNotNull { match -> match.groupValues[1].toIntOrNull() }
             .filter { it > 0 }
@@ -209,6 +216,7 @@ object CitationParser {
             .toList()
     }
 }
+
 
 val WEB_SEARCH_TOOL = ToolDefinition(
     name = "web_search",

@@ -53,6 +53,11 @@ import com.paperchat.data.context.ContextComposer
 import com.paperchat.data.context.ContextOverflow
 import com.paperchat.data.context.ContextUsage
 import com.paperchat.data.context.ContextUsageEstimator
+import com.paperchat.data.history.HistoryCitationText
+import com.paperchat.data.history.HistoryQueryResult
+import com.paperchat.data.history.HistorySearch
+import com.paperchat.data.history.HistorySourceContext
+import com.paperchat.data.history.IndexedHistoryHit
 import com.paperchat.data.noticeText
 import com.paperchat.data.pdf.PdfDocumentSource
 import com.paperchat.data.pdf.PdfPageAttachResult
@@ -94,7 +99,10 @@ import com.paperchat.network.search.SearchConfig
 import com.paperchat.network.search.SearchContext
 import com.paperchat.network.search.IndexedSource
 import com.paperchat.network.search.GEOCODE_TOOL
+import com.paperchat.network.search.HISTORY_SEARCH_NAME
+import com.paperchat.network.search.HISTORY_SEARCH_TOOL
 import com.paperchat.network.search.parseGeocodeRequest
+import com.paperchat.network.search.parseHistorySearchRequest
 import com.paperchat.network.search.MAP_SEARCH_TOOL
 import com.paperchat.network.search.ROUTE_PLAN_TOOL
 import com.paperchat.network.search.SourceItem
@@ -331,6 +339,8 @@ class ChatViewModel(
         mapLongitude = settingsStore.mapLongitude,
         memoryEnabled = settingsStore.memoryEnabled,
         memoryText = settingsStore.memoryText,
+        historySearchEnabled = settingsStore.historySearchEnabled,
+        historySearchAcknowledged = settingsStore.historySearchAcknowledged,
     )
 
     private data class BootState(
@@ -422,6 +432,7 @@ class ChatViewModel(
                     snapshot.activeExpert,
                     continuation = false,
                     searchActive = searchActive,
+                    historyActive = snapshot.settings.historySearchEnabled && model.supportsTools,
                     memory = memory,
                 )
                 val system = if (clarifications.isNotEmpty()) {
@@ -2604,6 +2615,45 @@ class ChatViewModel(
     }
 
     /**
+     * R-14：点击历史来源。
+     *
+     * 先在本地库确认源会话与源消息还在：会话被删提示「原会话已删除」，消息被删提示
+     * 「原消息已删除」，都不切换会话。两者都在时把跳转交给界面（与摘抄本跳转复用同一套
+     * 滚动 + 1.4 秒高亮 + 分支激活逻辑）。
+     */
+    fun openHistorySource(
+        conversationId: String?,
+        messageId: String?,
+        onOpen: (String, String) -> Unit,
+    ) {
+        if (conversationId.isNullOrBlank() || messageId.isNullOrBlank()) {
+            showHistoryNotice(HISTORY_MESSAGE_MISSING)
+            return
+        }
+        viewModelScope.launch {
+            val conversation = withContext(Dispatchers.IO) { repository.getConversation(conversationId) }
+            if (conversation == null) {
+                showHistoryNotice(HISTORY_CONVERSATION_MISSING)
+                return@launch
+            }
+            val message = withContext(Dispatchers.IO) { repository.getMessage(messageId) }
+            if (message == null) {
+                showHistoryNotice(HISTORY_MESSAGE_MISSING)
+                return@launch
+            }
+            onOpen(conversationId, messageId)
+        }
+    }
+
+    fun showHistoryNotice(message: String) {
+        _state.update { it.copy(historyNotice = message) }
+    }
+
+    fun clearHistoryNotice() {
+        _state.update { it.copy(historyNotice = null) }
+    }
+
+    /**
      * R-01 划词「引用」：把选区转成引用块追加到输入框末尾，不自动发送。
      *
      * 写输入框是主线程上的原子 `update`，连续点击多个动作时按点击顺序串行追加，不会互相覆盖。
@@ -3048,6 +3098,8 @@ class ChatViewModel(
             val content = StringBuilder(initialContent)
             val reasoning = StringBuilder(initialReasoning)
             val searchContext = SearchContext()
+            // R-14：历史来源独立编号（[hN]），与网页 / 地点的 [n] 互不干扰。
+            val historyContext = HistorySourceContext()
             val mapReference = mapReferenceFromSettings(settings)
             var addedChars = 0
             var lastUiUpdateAt = 0L
@@ -3159,10 +3211,16 @@ class ChatViewModel(
                 }
 
                 while (true) {
+                    val roundsLeft = toolRounds < MAX_TOOL_ROUNDS
                     val allowTools = expertAllowsSearch(expert) &&
                         SearchMode.isOn(mode) &&
                         active.model.supportsTools &&
-                        toolRounds < MAX_TOOL_ROUNDS
+                        roundsLeft
+                    // R-14：历史检索只受设置开关与模型能力约束，与网页 / 地图开关、专家规则无关；
+                    // 轮次与其它工具共享 MAX_TOOL_ROUNDS。
+                    val allowHistory = settings.historySearchEnabled &&
+                        active.model.supportsTools &&
+                        roundsLeft
                     val tools = buildList {
                         if (allowTools) add(WEB_SEARCH_TOOL)
                         if (allowTools && expertAllowsMap(expert)) {
@@ -3170,6 +3228,7 @@ class ChatViewModel(
                             add(ROUTE_PLAN_TOOL)
                             add(GEOCODE_TOOL)
                         }
+                        if (allowHistory) add(HISTORY_SEARCH_TOOL)
                     }
                     val provider = active.provider
                     val endpointError = NetworkSecurity.validateEndpoint(
@@ -3311,7 +3370,12 @@ class ChatViewModel(
                         break
                     }
                     if (calls.isEmpty()) break
-                    if (!allowTools) {
+                    // 声明了哪些工具就只能用哪些：网页 / 地图仍按原有门控判断，历史工具单独判断。
+                    if (calls.any { it.name != HISTORY_SEARCH_NAME } && !allowTools) {
+                        failure = "模型请求了当前不可用的工具"
+                        break
+                    }
+                    if (calls.any { it.name == HISTORY_SEARCH_NAME } && !allowHistory) {
                         failure = "模型请求了当前不可用的工具"
                         break
                     }
@@ -3329,6 +3393,8 @@ class ChatViewModel(
                         settings = settings,
                         credentials = searchCredentials,
                         context = searchContext,
+                        historyContext = historyContext,
+                        conversationId = conversationId,
                         mapKey = BuildConfig.AMAP_WEB_KEY,
                         mapReference = mapReference,
                     )
@@ -3348,7 +3414,11 @@ class ChatViewModel(
                     if (!preserveCitations) {
                         repository.replaceCitations(
                             assistantId,
-                            buildCitations(assistantId, searchContext.cited(content.toString())),
+                            buildCitations(
+                                assistantId,
+                                searchContext.cited(content.toString()),
+                                historyContext.cited(content.toString()),
+                            ),
                         )
                     }
                     repository.updateAssistant(
@@ -3383,7 +3453,11 @@ class ChatViewModel(
                     if (!preserveCitations) {
                         repository.replaceCitations(
                             assistantId,
-                            buildCitations(assistantId, searchContext.cited(content.toString())),
+                            buildCitations(
+                                assistantId,
+                                searchContext.cited(content.toString()),
+                                historyContext.cited(content.toString()),
+                            ),
                         )
                     }
                     repository.updateAssistant(
@@ -3401,7 +3475,11 @@ class ChatViewModel(
                     if (!preserveCitations) {
                         repository.replaceCitations(
                             assistantId,
-                            buildCitations(assistantId, searchContext.cited(content.toString())),
+                            buildCitations(
+                                assistantId,
+                                searchContext.cited(content.toString()),
+                                historyContext.cited(content.toString()),
+                            ),
                         )
                     }
                     repository.updateAssistant(
@@ -3440,6 +3518,8 @@ class ChatViewModel(
         settings: ChatSettings,
         credentials: SearchCredentials,
         context: SearchContext,
+        historyContext: HistorySourceContext,
+        conversationId: String,
         mapKey: String,
         mapReference: MapReference?,
     ): ToolExecution {
@@ -3447,7 +3527,8 @@ class ChatViewModel(
             it.name == WEB_SEARCH_NAME ||
                 it.name == MAP_SEARCH_NAME ||
                 it.name == ROUTE_PLAN_NAME ||
-                it.name == GEOCODE_NAME
+                it.name == GEOCODE_NAME ||
+                it.name == HISTORY_SEARCH_NAME
         }
         if (supported.isEmpty()) {
             return ToolExecution(
@@ -3500,6 +3581,17 @@ class ChatViewModel(
             val geocodeResult = executeGeocode(geocodeCalls, mapKey, context)
             bodiesByCallId += geocodeResult.bodies
             anySuccess = anySuccess || geocodeResult.anySuccess
+        }
+
+        // R-14：每轮最多 2 条历史查询，与其它工具共享轮次计数。
+        val historyCalls = supported
+            .filter { it.name == HISTORY_SEARCH_NAME }
+            .take(HistorySearch.MAX_QUERIES_PER_ROUND)
+        if (historyCalls.isNotEmpty()) {
+            anyAttempted = true
+            val historyResult = executeHistorySearch(historyCalls, conversationId, historyContext)
+            bodiesByCallId += historyResult.bodies
+            anySuccess = anySuccess || historyResult.anySuccess
         }
 
         if (!anyAttempted) {
@@ -3780,6 +3872,48 @@ class ChatViewModel(
         return ToolRoundResult(bodies, anySuccess)
     }
 
+    /**
+     * R-14：执行 `history_search`。
+     *
+     * 参数非法回 `history_invalid`；查询失败 / 超时回 `history_unavailable`（不中断回答）；
+     * 无结果回 `history_empty`（不是错误，不触发「搜索暂时不可用」提示）。命中结果按注册表
+     * 的真实编号包进 `<history_results>`，不包含消息 ID、路径或 Key。
+     */
+    private suspend fun executeHistorySearch(
+        calls: List<ToolCall>,
+        conversationId: String,
+        context: HistorySourceContext,
+    ): ToolRoundResult {
+        var anySuccess = false
+        val bodies = calls.associate { call ->
+            val request = parseHistorySearchRequest(call.arguments)
+            if (request == null) {
+                return@associate call.id to "history_invalid: 参数不完整"
+            }
+            val outcome = HistorySearch.query {
+                withContext(Dispatchers.IO) {
+                    repository.searchHistoryMessages(conversationId, request.query)
+                }
+            }
+            val body = when (outcome) {
+                is HistoryQueryResult.Unavailable -> "history_unavailable: 历史检索暂时不可用"
+                is HistoryQueryResult.Hit -> {
+                    val hits = HistorySearch.select(outcome.value, request.query, request.limit)
+                    if (hits.isEmpty()) {
+                        anySuccess = true
+                        "history_empty: 没有找到相关历史"
+                    } else {
+                        anySuccess = true
+                        val registered = context.register(hits)
+                        HistorySearch.formatIndexedResults(registered)
+                    }
+                }
+            }
+            call.id to body
+        }
+        return ToolRoundResult(bodies, anySuccess)
+    }
+
     private fun parseRouteRequest(arguments: String): RouteRequest? {
         val root = runCatching { json.parseToJsonElement(arguments).jsonObject }.getOrNull() ?: return null
         val origin = root["origin"]?.let { parseRoutePoint(it) } ?: return null
@@ -3839,50 +3973,71 @@ class ChatViewModel(
     private fun buildCitations(
         messageId: String,
         cited: List<IndexedSource>,
-    ): List<CitationEntity> = cited.map { (index, source) ->
-        when (source) {
-            is SourceItem.Web -> CitationEntity(
-                id = UUID.randomUUID().toString(),
-                messageId = messageId,
-                idx = index,
-                title = source.title.ifBlank { source.url },
-                url = source.url,
-                domain = source.result.domain.ifBlank { null },
-                snippet = source.excerpt.take(320).ifBlank { null },
-                provider = source.providerId,
-            )
+        historyCited: List<IndexedHistoryHit> = emptyList(),
+    ): List<CitationEntity> {
+        val webAndMap = cited.map { (index, source) ->
+            when (source) {
+                is SourceItem.Web -> CitationEntity(
+                    id = UUID.randomUUID().toString(),
+                    messageId = messageId,
+                    idx = index,
+                    title = source.title.ifBlank { source.url },
+                    url = source.url,
+                    domain = source.result.domain.ifBlank { null },
+                    snippet = source.excerpt.take(320).ifBlank { null },
+                    provider = source.providerId,
+                )
 
-            is SourceItem.Place -> CitationEntity(
-                id = UUID.randomUUID().toString(),
-                messageId = messageId,
-                idx = index,
-                title = source.place.name.ifBlank { source.url },
-                url = source.url,
-                domain = source.place.provider.label,
-                snippet = source.excerpt.take(320).ifBlank { null },
-                provider = source.providerId,
-                kind = CitationKind.PLACE,
-                latitude = source.place.latitude,
-                longitude = source.place.longitude,
-                address = source.place.address.ifBlank { null },
-                distanceMeters = source.place.distanceMeters,
-            )
+                is SourceItem.Place -> CitationEntity(
+                    id = UUID.randomUUID().toString(),
+                    messageId = messageId,
+                    idx = index,
+                    title = source.place.name.ifBlank { source.url },
+                    url = source.url,
+                    domain = source.place.provider.label,
+                    snippet = source.excerpt.take(320).ifBlank { null },
+                    provider = source.providerId,
+                    kind = CitationKind.PLACE,
+                    latitude = source.place.latitude,
+                    longitude = source.place.longitude,
+                    address = source.place.address.ifBlank { null },
+                    distanceMeters = source.place.distanceMeters,
+                )
 
-            is SourceItem.Route -> CitationEntity(
+                is SourceItem.Route -> CitationEntity(
+                    id = UUID.randomUUID().toString(),
+                    messageId = messageId,
+                    idx = index,
+                    title = source.title,
+                    url = source.url,
+                    domain = "高德地图",
+                    snippet = source.excerpt.take(320).ifBlank { null },
+                    provider = source.providerId,
+                    kind = CitationKind.ROUTE,
+                    routeJson = runCatching {
+                        json.encodeToString(source.route)
+                    }.getOrNull(),
+                )
+            }
+        }
+        // R-14：历史来源编号独立（idx 1..10），url 为空、无域名，凭 sourceConversationId /
+        // sourceMessageId 跳转；标题与会话 / 时间 / 角色都是写入时的快照。
+        val history = historyCited.map { (index, hit) ->
+            CitationEntity(
                 id = UUID.randomUUID().toString(),
                 messageId = messageId,
                 idx = index,
-                title = source.title,
-                url = source.url,
-                domain = "高德地图",
-                snippet = source.excerpt.take(320).ifBlank { null },
-                provider = source.providerId,
-                kind = CitationKind.ROUTE,
-                routeJson = runCatching {
-                    json.encodeToString(source.route)
-                }.getOrNull(),
+                title = hit.conversationTitle,
+                url = "",
+                domain = null,
+                snippet = HistoryCitationText.snippet(hit),
+                provider = HISTORY_PROVIDER,
+                kind = CitationKind.HISTORY,
+                sourceConversationId = hit.conversationId,
+                sourceMessageId = hit.messageId,
             )
         }
+        return webAndMap + history
     }
 
     fun stop() {
@@ -4423,6 +4578,10 @@ class ChatViewModel(
                     enabled = normalized.memoryEnabled,
                     text = normalized.memoryText,
                 )
+                settingsStore.saveHistorySearch(
+                    enabled = normalized.historySearchEnabled,
+                    acknowledged = normalized.historySearchAcknowledged,
+                )
             }
             _state.update { it.copy(settings = normalized, error = null) }
             refreshContextUsage()
@@ -4615,6 +4774,9 @@ class ChatViewModel(
         val searchActive = expertAllowsSearch(expert) && SearchMode.isOn(mode) && supportsTools
         val mapActive = expertAllowsMap(expert) && SearchMode.isOn(mode) && supportsTools
         val settings = _state.value.settings
+        // R-14：历史检索工具在对话请求里声明时，系统提示同步追加「结果只是数据」的说明。
+        // 澄清判定、压缩、连接测试等内部请求不经过这里，因此不会带上这句。
+        val historyActive = supportsTools && settings.historySearchEnabled
         val reference = settings.mapCity.takeIf { it.isNotBlank() }?.let {
             SystemPromptBuilder.mapReferencePrompt(it, settings.mapLatitude, settings.mapLongitude)
         }
@@ -4624,6 +4786,7 @@ class ChatViewModel(
             searchActive = searchActive,
             mapActive = mapActive,
             mapReference = reference,
+            historyActive = historyActive,
             // R-09：只有对话请求携带长期记忆；澄清判定、上下文压缩、连接测试、
             // 搜索工具声明等内部请求都不经过这里，因此不会注入用户画像。
             memory = MemoryText.active(
@@ -4872,6 +5035,11 @@ class ChatViewModel(
         private const val CLARIFY_CONTEXT_MESSAGES = 4
         private const val CLARIFY_CONTEXT_CLIP = 800
         private const val CLARIFY_ATTACHMENT_CLIP = 1_200
+
+        // R-14：历史来源的 provider 标记与行内提示文案。
+        private const val HISTORY_PROVIDER = "history"
+        private const val HISTORY_MESSAGE_MISSING = "原消息已删除"
+        private const val HISTORY_CONVERSATION_MISSING = "原会话已删除"
 
         fun factory(container: AppContainer): ViewModelProvider.Factory = viewModelFactory {
             initializer {

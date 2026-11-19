@@ -59,6 +59,9 @@ data class BackupSettings(
     /** R-09：长期记忆开关与原文。旧备份缺省 false / 空文本。 */
     val memoryEnabled: Boolean = false,
     val memoryText: String = "",
+    /** R-14：历史会话检索开关与首次确认标记。旧备份缺省 false / false。 */
+    val historySearchEnabled: Boolean = false,
+    val historySearchAcknowledged: Boolean = false,
     val generation: GenerationOverrides = GenerationOverrides(),
     val onboardingDone: Boolean = true,
     val expertDefaultId: String = "",

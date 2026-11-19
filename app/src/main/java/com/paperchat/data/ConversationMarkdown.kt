@@ -1,6 +1,7 @@
 package com.paperchat.data
 
 import com.paperchat.data.clarify.ClarifyStatus
+import com.paperchat.data.history.HistoryCitationText
 import com.paperchat.ui.markdown.mapFencesToReadableText
 import java.time.Instant
 import java.time.ZoneId
@@ -88,7 +89,7 @@ object ConversationMarkdown {
                 val messageCitations = citationsByMessage[message.id].orEmpty()
                 if (messageCitations.isNotEmpty()) {
                     append("**来源**\n\n")
-                    messageCitations.forEach { citation ->
+                    messageCitations.filterNot { it.isHistory }.forEach { citation ->
                         append(citation.idx).append(". ")
                         when {
                             citation.isRoute -> {
@@ -127,6 +128,12 @@ object ConversationMarkdown {
                             }
                         }
                     }
+                    // R-14：历史来源追加在来源列表末尾，只有标题、日期与角色，不含片段与内部 ID。
+                    messageCitations.filter { it.isHistory }
+                        .sortedBy { it.idx }
+                        .forEach { citation ->
+                            append(HistoryCitationText.exportLine(citation)).append("\n")
+                        }
                     append("\n")
                 }
             }

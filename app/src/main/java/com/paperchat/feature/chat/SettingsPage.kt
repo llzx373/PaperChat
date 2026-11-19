@@ -130,6 +130,8 @@ fun SettingsPage(
     var showMapPicker by remember { mutableStateOf(false) }
     var confirmDeleteAll by remember { mutableStateOf(false) }
     var confirmReplace by remember { mutableStateOf(false) }
+    // R-14：首次开启历史检索的隐私确认。
+    var confirmHistorySearch by remember { mutableStateOf(false) }
     val exportLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/octet-stream"),
     ) { uri -> uri?.let(onBackup) }
@@ -572,6 +574,29 @@ fun SettingsPage(
             )
             Spacer(Modifier.height(20.dp))
 
+            // R-14：历史会话检索。默认关闭；首次开启先弹隐私确认，确认后不再弹。
+            SwitchRow(
+                title = "检索历史会话",
+                subtitle = "允许模型读取过往会话片段；默认关闭",
+                checked = draft.historySearchEnabled,
+                onCheckedChange = { checked ->
+                    if (checked && !draft.historySearchAcknowledged) {
+                        confirmHistorySearch = true
+                    } else {
+                        draft = draft.copy(historySearchEnabled = checked)
+                    }
+                },
+            )
+            if (draft.historySearchAcknowledged && !draft.historySearchEnabled) {
+                Text(
+                    text = "已关闭。模型不会再读取历史会话；已有引用仍可回看。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.inkTertiary,
+                    modifier = Modifier.padding(top = 5.dp),
+                )
+            }
+            Spacer(Modifier.height(20.dp))
+
             SwitchRow(
                 title = "自动裁剪上下文",
                 subtitle = "超出模型窗口时省略较早消息，并在消息流顶部提示省略条数",
@@ -948,6 +973,21 @@ fun SettingsPage(
         onDismiss = onDismissBackupPreview,
     )
 
+    if (confirmHistorySearch) {
+        HistorySearchPrivacyDialog(
+            onConfirm = {
+                // 确认后同时写开关与确认标记；两者都随设置自动保存（350ms 防抖）。
+                draft = draft.copy(
+                    historySearchEnabled = true,
+                    historySearchAcknowledged = true,
+                )
+                confirmHistorySearch = false
+            },
+            onCancel = { confirmHistorySearch = false },
+            onDismiss = { confirmHistorySearch = false },
+        )
+    }
+
     // 选点结果只写回草稿，仍由顶部的 350ms 防抖自动保存落库。
     if (showMapPicker) {
         MapPickerDialog(
@@ -1004,6 +1044,7 @@ fun SettingsPage(
                 "API Key 使用 Android Keystore 加密存储，不写入日志，也不会包含在 Markdown 或 .paperchat 备份中。\n\n" +
                 "备份会包含会话、设置、附件与使用统计，导出后由你选择的存储位置负责保护；替换恢复会清除现有密钥。\n\n" +
                 "开启搜索时，你的问题会发送给所选的搜索服务商（DeepSeek / Bocha）；对话内容会发送给所选模型服务商。\n\n" +
+                "开启「检索历史会话」后，模型调用历史检索时，命中消息的会话标题、时间与片段会随本次请求发送给当前模型供应商；默认关闭，可随时关闭。\n\n" +
                 "调用高德地图 Web 服务时会发送查询词与地理参照坐标，并取回地点信息；交互地图由高德 SDK 渲染。应用不申请定位权限。\n\n" +
                 "AI 生成的内容可能不准确，请自行核实。",
             onDismiss = { dialog = null },
@@ -1083,6 +1124,53 @@ private fun CompactModelDialog(
             PaperTextButton(
                 text = "取消",
                 onClick = onDismiss,
+                color = colors.inkTertiary,
+            )
+        },
+    )
+}
+
+/**
+ * R-14：首次开启「检索历史会话」的隐私确认。
+ *
+ * 与搜索隐私提示同一套纸色样式：标题、正文、两个按钮；不使用红色警告块。
+ */
+@Composable
+private fun HistorySearchPrivacyDialog(
+    onConfirm: () -> Unit,
+    onCancel: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val colors = PaperTheme.colors
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = colors.paperElevated,
+        titleContentColor = colors.ink,
+        textContentColor = colors.inkSecondary,
+        title = {
+            Text(
+                text = "允许模型检索历史会话？",
+                style = MaterialTheme.typography.titleMedium,
+            )
+        },
+        text = {
+            Text(
+                text = "检索只在本机数据库执行；命中的会话标题与消息片段会随本次请求发送给当前模型供应商；" +
+                    "不会上传完整历史；随时可在设置中关闭。",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+        },
+        confirmButton = {
+            PaperTextButton(
+                text = "允许并开启",
+                onClick = onConfirm,
+                color = colors.accent,
+            )
+        },
+        dismissButton = {
+            PaperTextButton(
+                text = "取消",
+                onClick = onCancel,
                 color = colors.inkTertiary,
             )
         },

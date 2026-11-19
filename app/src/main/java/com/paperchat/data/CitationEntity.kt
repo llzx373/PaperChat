@@ -34,16 +34,28 @@ data class CitationEntity(
     val address: String? = null,
     val distanceMeters: Int? = null,
     val routeJson: String? = null,
+    /** R-14：历史来源指向的会话；会话删除后保留快照标题，这里可能已不存在。 */
+    val sourceConversationId: String? = null,
+    /** R-14：历史来源指向的消息；消息删除后仍保留该行，点击时提示「原消息已删除」。 */
+    val sourceMessageId: String? = null,
 ) {
     val isPlace: Boolean
         get() = kind == CitationKind.PLACE
 
     val isRoute: Boolean
         get() = kind == CitationKind.ROUTE
+
+    /** R-14：历史会话来源。不显示域名、外链，点击走会话跳转。 */
+    val isHistory: Boolean
+        get() = kind == CitationKind.HISTORY
 }
 
 object CitationKind {
     const val WEB = "web"
     const val PLACE = "place"
     const val ROUTE = "route"
+    const val HISTORY = "history"
+
+    /** 除历史来源外的来源共用 [CitationEntity.idx] 的 1..n 编号。 */
+    fun isWebFamily(kind: String): Boolean = kind != HISTORY
 }

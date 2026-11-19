@@ -23,8 +23,10 @@ internal object BackupCodec {
      * R-06：v4 增加资料架（`data.libraryDocuments` 与 `library/<id>/original.<ext>` 条目）。
      * R-08：v5 增加模型单价（`data.settings.modelPricesJson`），旧备份缺省空列表。
      * R-09：v6 增加长期记忆（`data.settings.memoryEnabled` / `memoryText`），旧备份缺省 false / 空。
+     * R-14：v7 增加历史会话检索设置与历史来源字段
+     * （`citations[].sourceConversationId` / `sourceMessageId` / `kind = "history"`），旧备份缺省 null。
      */
-    const val FORMAT_VERSION = 6
+    const val FORMAT_VERSION = 7
     private const val MANIFEST_ENTRY = "manifest.json"
     private const val DATA_ENTRY = "data.json"
     private const val MAX_METADATA_BYTES = 64L * 1024 * 1024
@@ -241,6 +243,13 @@ internal object BackupCodec {
         }
         if (data.citations.any { it.messageId !in messages }) {
             throw BackupException("备份包含无效的消息引用")
+        }
+        // R-14：历史来源允许空 url 与空的源会话 / 消息（源可能已删除，恢复时按映射丢弃）；
+        // 其余类型仍要求 URL，避免出现点不开的空来源。
+        data.citations.forEach { citation ->
+            if (!citation.isHistory && citation.url.isBlank()) {
+                throw BackupException("备份来源缺少链接")
+            }
         }
         if (data.attachments.any { it.messageId !in messages }) {
             throw BackupException("备份包含无效的消息附件")

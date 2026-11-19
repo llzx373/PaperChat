@@ -5,6 +5,7 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Update
+import com.paperchat.data.history.HistorySearchRow
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -129,6 +130,30 @@ interface ChatDao {
             ") ORDER BY conversationId ASC, createdAt ASC, sortRowid ASC",
     )
     suspend fun findBranchTargets(query: String): List<ConversationBranchTarget>
+
+    /**
+     * R-14：历史检索。排除归档会话、当前会话与空消息，只匹配消息正文；包含所有分支的消息
+     * （点击来源时再激活分支）。[escapedQuery] 必须由 `HistorySearch.escapeLike` 处理过，
+     * 否则用户输入里的 `%` / `_` / `\` 会被当成通配符。
+     */
+    @Query(
+        "SELECT m.id AS messageId, m.conversationId AS conversationId, m.role AS role, " +
+            "m.content AS content, m.createdAt AS createdAt, c.title AS conversationTitle " +
+            "FROM messages m " +
+            "JOIN conversations c ON c.id = m.conversationId " +
+            "WHERE c.archived = 0 " +
+            "AND m.conversationId != :currentConversationId " +
+            "AND m.content LIKE '%' || :escapedQuery || '%' ESCAPE '\\' " +
+            "AND m.content != '' " +
+            "AND m.status != 'streaming' " +
+            "ORDER BY m.createdAt DESC " +
+            "LIMIT :limit",
+    )
+    suspend fun searchHistoryMessages(
+        currentConversationId: String,
+        escapedQuery: String,
+        limit: Int,
+    ): List<HistorySearchRow>
 
     @Query("SELECT * FROM messages WHERE id = :id LIMIT 1")
     suspend fun getMessage(id: String): MessageEntity?
