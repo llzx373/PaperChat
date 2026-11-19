@@ -1,8 +1,11 @@
 package com.paperchat.ui.markdown
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -51,8 +54,11 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
@@ -720,8 +726,24 @@ fun MarkdownView(
     onCitationClick: (Int) -> Unit = {},
     selectionActions: List<MarkdownSelectionAction> = emptyList(),
     selectionState: SelectionState? = null,
+    /**
+     * 已经解析好的块列表（R-03）。
+     *
+     * 传入后不再自行解析，保证「渲染 + 目录」共用同一份 [MdBlock]，不会为目录二次解析；
+     * 缺省 null 时行为不变，仍由 [rememberParsedBlocks] 解析。
+     */
+    parsedBlocks: List<MdBlock>? = null,
+    /** 顶层标题块下标 → 锚点请求器；目录点击时由消息层通过 `bringIntoView()` 定位（FR-R03-06）。 */
+    headingAnchors: Map<Int, BringIntoViewRequester> = emptyMap(),
+    /**
+     * 顶层标题块下标 → 它在窗口里的位置；用于目录跳转后自检「到底有没有滚到位」，
+     * 没到位时上游会退回「滚动到消息顶部 + 未找到标题位置」，不静默失败。
+     */
+    headingPositions: MutableMap<Int, Rect>? = null,
+    /** 目录点击后 1.4 秒内高亮的标题块下标。 */
+    highlightedHeadingIndex: Int? = null,
 ) {
-    val blocks = rememberParsedBlocks(content, streaming)
+    val blocks = parsedBlocks ?: rememberParsedBlocks(content, streaming)
     var viewerImage by remember { mutableStateOf<MdBlock.Image?>(null) }
     val ownedSelection = remember { SelectionState() }
     val selection = selectionState ?: ownedSelection
@@ -756,6 +778,11 @@ fun MarkdownView(
                                     -1
                                 },
                                 streaming = isStreamingTail,
+                                anchorRequester = headingAnchors[index],
+                                highlighted = highlightedHeadingIndex == index,
+                                onPositioned = headingPositions?.let { positions ->
+                                    { rect -> positions[index] = rect }
+                                },
                             )
                         }
                     }
@@ -813,8 +840,14 @@ private fun Modifier.markdownSelectionMenu(
 private fun selectionText(state: SelectionState): String =
     state.selectedTexts.joinToString("\n") { it.text }
 
+/**
+ * 解析（或流式增量解析）一份 Markdown。
+ *
+ * R-03 起改为 `internal`：`MessageItem` 在渲染长回答前先拿到同一份块列表，
+ * 目录直接基于它计算，`MarkdownView` 通过 `parsedBlocks` 复用它，不二次解析。
+ */
 @Composable
-private fun rememberParsedBlocks(content: String, streaming: Boolean): List<MdBlock> {
+internal fun rememberParsedBlocks(content: String, streaming: Boolean): List<MdBlock> {
     if (!streaming && content.length <= SYNC_PARSE_MAX_CHARS) {
         return remember(content) { MarkdownParser.parse(content) }
     }
@@ -842,6 +875,9 @@ private fun MarkdownBlockView(
     modifier: Modifier = Modifier,
     emergeDelayMillis: Int = -1,
     streaming: Boolean = false,
+    anchorRequester: BringIntoViewRequester? = null,
+    highlighted: Boolean = false,
+    onPositioned: ((Rect) -> Unit)? = null,
 ) {
     val colors = PaperTheme.colors
     val decorated = modifier
@@ -852,6 +888,12 @@ private fun MarkdownBlockView(
                 Modifier
             },
         )
+    // R-03：目录跳转后给标题块铺一层淡墨，1.4 秒后由消息层撤掉；过渡沿用来源高亮的 240ms。
+    val headingHighlight by animateColorAsState(
+        targetValue = if (highlighted) colors.washHighlight else Color.Transparent,
+        animationSpec = tween(240),
+        label = "outlineHeadingHighlight",
+    )
     when (block) {
         is MdBlock.Paragraph -> MarkdownParagraphText(
             inlines = block.inlines,
@@ -871,20 +913,37 @@ private fun MarkdownBlockView(
                 5 -> MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold)
                 else -> MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold)
             }
+            val headingModifier = decorated
+                .fillMaxWidth()
+                .then(
+                    if (anchorRequester != null) {
+                        Modifier.bringIntoViewRequester(anchorRequester)
+                    } else {
+                        Modifier
+                    },
+                )
+                .then(
+                    if (onPositioned != null) {
+                        Modifier.onGloballyPositioned { onPositioned(it.boundsInRoot()) }
+                    } else {
+                        Modifier
+                    },
+                )
+                .background(headingHighlight, RoundedCornerShape(6.dp))
             if (hasMath(block.inlines)) {
                 MathParagraphView(
                     inlines = block.inlines,
                     onCitationClick = onCitationClick,
                     color = colors.ink,
                     style = style,
-                    modifier = decorated.fillMaxWidth(),
+                    modifier = headingModifier,
                 )
             } else {
                 Text(
                     text = inlinesToAnnotatedString(block.inlines, onCitationClick),
                     color = colors.ink,
                     style = style,
-                    modifier = decorated.fillMaxWidth(),
+                    modifier = headingModifier,
                 )
             }
         }

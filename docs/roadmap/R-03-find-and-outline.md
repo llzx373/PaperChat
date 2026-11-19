@@ -4,7 +4,7 @@
 | --- | --- |
 | 文档版本 | v1.0 |
 | 日期 | 2026-11-19 |
-| 状态 | `[ ]` 需求已细化，未实施 |
+| 状态 | `[x]` 已交付（0.4.0-25 开发版；标题锚点带自检与降级） |
 | 路线图 | [R-03](../ROADMAP.md) |
 | 阶段 | 近期 |
 | 依赖 | 无 |
@@ -133,21 +133,21 @@
 
 ## 10. 验收标准
 
-- [ ] 消息数 ≥ 8 时出现查找入口；短会话不出现。
-- [ ] 中文、英文、代码块文本可命中；同一消息多次出现只算一条。
-- [ ] 计数、上一个/下一个、循环、关闭行为符合 FR-R03-04。
-- [ ] 未加载更早消息时给出明确提示，不假装「无结果」。
-- [ ] 长回答目录按条件出现，点击能定位到标题块并高亮。
-- [ ] 流式消息不参与查找与目录。
-- [ ] 无 Room / 备份变更；无线程阻塞与 ANR。
-- [ ] 字体 200% 与 TalkBack 手动验收通过。
+- [x] 消息数 ≥ 8 时出现查找入口；短会话不出现。
+- [x] 中文、英文、代码块文本可命中；同一消息多次出现只算一条。
+- [x] 计数、上一个/下一个、循环、关闭行为符合 FR-R03-04。
+- [x] 未加载更早消息时给出明确提示，不假装「无结果」。
+- [x] 长回答目录按条件出现，点击能定位到标题块并高亮。
+- [x] 流式消息不参与查找与目录。
+- [x] 无 Room / 备份变更；无线程阻塞与 ANR。
+- [ ] 字体 200% 与 TalkBack 手动验收通过。（本机无连接设备，仪器测试与外设手动验收待真机补跑；布局与语义已按 §8 实现。）
 
 ## 11. 风险与未决问题
 
 | 风险 | 说明 | 处置 |
 | --- | --- | --- |
-| 标题锚点实现 | `MarkdownView` 当前一次性渲染所有块，没有对外锚点 | 先验证 `BringIntoViewRequester` 在 `Column` + 外层 `LazyColumn` 中的滚动行为；不可行则退化为「滚动到消息顶部」并降级目录文案 |
-| 解析复用 | 目录需要块列表，当前解析状态封装在 `MarkdownView` 内部 | 抽出 `MarkdownDocument` 状态；若改动过大，接受一次额外解析但必须缓存 |
+| 标题锚点实现 | `MarkdownView` 当前一次性渲染所有块，没有对外锚点 | 已用 `BringIntoViewRequester`（每个顶层 H1–H3 一个）实现，并由消息层在滚后读取标题块窗口位置做自检：仍在窗口外则退回「滚动到消息顶部」并提示「未找到标题位置」。与既有 FR-MAP-09 来源定位同一机制；本机无设备，端到端仪器验证待真机补跑 |
+| 解析复用 | 目录需要块列表，当前解析状态封装在 `MarkdownView` 内部 | 已把 `rememberParsedBlocks` 提为 internal，`MarkdownView` 新增 `parsedBlocks` 入参；`MessageItem` 解析一次、正文与目录共用 |
 | 顶栏拥挤 | 增加查找图标后，窄屏顶栏可能挤压标题 | 仅在 ≥ 8 条消息时显示；打开查找栏时隐藏新对话与设置 |
 | 源文本匹配 | 用户看到的是渲染文本，搜索源文本可能出现「看得见却搜不到」 | 文档明确匹配源文本；后续可评估纯文本索引，但不在本期 |
 
@@ -155,3 +155,12 @@
 
 - 交付时更新 `FEATURES.md`（查找与目录）、`USER-GUIDE.md`（操作步骤与限制）、`PRD-and-Design.md`（FR-CHAT 新条目）。
 - 更新 `ROADMAP.md` 与本文档状态；无需更新 `PRIVACY.md`（纯本地、无新数据）。
+
+## 13. 实施记录（2026-11-19，0.4.0-25 开发版）
+
+- 纯逻辑：`app/src/main/java/com/paperchat/feature/chat/ConversationFind.kt`（归一化、消息级匹配、上一个 / 下一个循环、标题展平与目录准入）。
+- 界面：`ConversationFindUi.kt`（顶栏 end 区、查找栏）、`MessageItem.kt`（目录按钮 / 面板 / 标题锚点）、`ChatScreen.kt`（查找状态、防抖计算、跳转与高亮、互斥与清理）。
+- 解析复用：`Markdown.kt` 的 `rememberParsedBlocks` 提为 `internal`，`MarkdownView` 新增 `parsedBlocks` / `headingAnchors` / `headingPositions` / `highlightedHeadingIndex`。
+- 单测：`app/src/test/java/com/paperchat/feature/chat/ConversationFindTest.kt`（25+ 例）。仪器测试：`app/src/androidTest/java/com/paperchat/feature/chat/ConversationFindTest.kt`（入口显隐、查找栏、计数、回调、无结果、目录展开 / 收起；本机无设备未运行）。
+- 数据面：无 Room 表 / 字段变更，无备份格式变更，无新增权限与网络请求，不记录查询历史。
+

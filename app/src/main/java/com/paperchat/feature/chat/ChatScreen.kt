@@ -37,12 +37,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Map
 import androidx.compose.material.icons.rounded.Menu
-import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -109,7 +106,9 @@ import com.paperchat.ui.paper.edgeDissolve
 import com.paperchat.ui.theme.PaperTheme
 import dev.chrisbanes.haze.hazeSource
 import dev.chrisbanes.haze.rememberHazeState
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.UUID
 
@@ -728,6 +727,102 @@ private fun ChatPage(
     var focusTarget by remember { mutableStateOf<Pair<String, Int>?>(null) }
     // R-02：从摘抄本跳回来时只高亮整条消息，1.4 秒后自动撤掉。
     var highlightedMessageId by remember { mutableStateOf<String?>(null) }
+
+    // R-03：会话内查找。状态全部留在本页，不写 ViewModel / Room；关闭时只清查找态，
+    // 不动 listState，滚动位置留在原处。
+    var findOpen by remember { mutableStateOf(false) }
+    var findQuery by remember { mutableStateOf("") }
+    var findHits by remember { mutableStateOf<List<FindHit>>(emptyList()) }
+    var findIndex by remember { mutableIntStateOf(0) }
+    var findSearching by remember { mutableStateOf(false) }
+    var findNotice by remember { mutableStateOf<String?>(null) }
+    var findEvaluatedQuery by remember { mutableStateOf("") }
+    var findSeq by remember { mutableIntStateOf(0) }
+    // 同一时刻只展开一条消息的目录（查找栏打开时强制收起，二者互斥）。
+    var expandedOutlineMessageId by remember { mutableStateOf<String?>(null) }
+    val findFocusRequester = remember { FocusRequester() }
+    val findQueryNormalized = normalizeFindQuery(findQuery)
+    val findableMessages = remember(messages, state.streamingMessageId) {
+        findTargets(messages, state.streamingMessageId)
+    }
+
+    fun closeFindBar() {
+        // 本来就没开着：不要顺手清掉摘抄跳转的高亮，也不要无故收键盘。
+        if (!findOpen && findQuery.isEmpty() && findHits.isEmpty()) return
+        // 递增序号让在算的结果作废，避免关闭后结果又写回来。
+        findSeq += 1
+        findOpen = false
+        findQuery = ""
+        findHits = emptyList()
+        findIndex = 0
+        findSearching = false
+        findNotice = null
+        findEvaluatedQuery = ""
+        highlightedMessageId = null
+        keyboard?.hide()
+    }
+
+    suspend fun scrollToFindHit(messageId: String) {
+        val target = messageListIndex(
+            messageIds = messages.map { it.id },
+            messageId = messageId,
+            headerCount = headerCount,
+        )
+        if (target == null) {
+            findNotice = "当前结果已更新"
+            return
+        }
+        // 目标已经在视口里就只高亮，不重复滚动。
+        val visible = listState.layoutInfo.visibleItemsInfo.any { it.index == target }
+        if (!visible) listState.animateScrollToItem(target)
+        highlightedMessageId = messageId
+    }
+
+    LaunchedEffect(findOpen) {
+        if (findOpen) {
+            androidx.compose.runtime.withFrameNanos { }
+            runCatching { findFocusRequester.requestFocus() }
+            keyboard?.show()
+        }
+    }
+
+    // 查询 / 已加载消息变化都会重新计算：向上加载更多后保持当前命中，找不到则回到第一条。
+    LaunchedEffect(findOpen, findQueryNormalized, findableMessages) {
+        if (!findOpen) return@LaunchedEffect
+        if (findQueryNormalized.isEmpty()) {
+            findHits = emptyList()
+            findIndex = 0
+            findSearching = false
+            findEvaluatedQuery = ""
+            return@LaunchedEffect
+        }
+        if (findQueryNormalized != findEvaluatedQuery) findNotice = null
+        val seq = findSeq + 1
+        findSeq = seq
+        kotlinx.coroutines.delay(FIND_DEBOUNCE_MILLIS)
+        findSearching = true
+        val results = withContext(Dispatchers.Default) {
+            findMessageHits(findableMessages, findQueryNormalized)
+        }
+        if (seq != findSeq) return@LaunchedEffect
+        findSearching = false
+        val queryChanged = findQueryNormalized != findEvaluatedQuery
+        findEvaluatedQuery = findQueryNormalized
+        val previousId = findHits.getOrNull(findIndex)?.messageId
+        findHits = results
+        val preserved = if (queryChanged) -1 else results.indexOfFirst { it.messageId == previousId }
+        findIndex = if (preserved >= 0) preserved else 0
+        if (!queryChanged && previousId != null && preserved < 0) findNotice = "当前结果已更新"
+        // 只有换了关键词才自动跳到第一条；向上加载更多只是重算、保持当前命中，不把用户从顶部拽走。
+        if (queryChanged) {
+            results.getOrNull(findIndex)?.let { hit -> scrollToFindHit(hit.messageId) }
+        }
+    }
+    LaunchedEffect(findNotice) {
+        if (findNotice == null) return@LaunchedEffect
+        kotlinx.coroutines.delay(3_000)
+        findNotice = null
+    }
     LaunchedEffect(focusCitation, focusExcerptMessage, messages) {
         val citationTarget = focusCitation
         val excerptTarget = focusExcerptMessage
@@ -763,6 +858,10 @@ private fun ChatPage(
         ?.takeIf { state.clarifyPhase == ClarifyPhase.AWAITING }
     BackHandler(enabled = clarifyBusy) {
         viewModel.cancelClarification()
+    }
+    // 查找栏是覆盖在正文上的一层：返回键先关它，再轮到澄清流程。
+    BackHandler(enabled = findOpen) {
+        closeFindBar()
     }
     val cardCount = if (pendingClarification != null) 1 else 0
     val latestIndex = headerCount + messages.size
@@ -846,6 +945,20 @@ private fun ChatPage(
     LaunchedEffect(state.conversationId) {
         lastMessageCount = messages.size
         unreadCount = 0
+        // R-03：会话切换（含新建会话）时关掉查找栏并清空结果，不带着上一场的查询进新会话。
+        closeFindBar()
+        expandedOutlineMessageId = null
+    }
+
+    // 分支切换会整体换掉当前分支的消息集合：这时也关查找栏；向上加载更多只是往前追加、
+    // 已有 id 全部保留，不会命中这里，走的是上面「保持当前命中」的重查路径。
+    var findMessageSnapshot by remember { mutableStateOf<List<String>>(emptyList()) }
+    LaunchedEffect(messageIds) {
+        val previous = findMessageSnapshot
+        if (findOpen && previous.isNotEmpty() && !messageIds.containsAll(previous)) {
+            closeFindBar()
+        }
+        findMessageSnapshot = messageIds.toList()
     }
 
     LaunchedEffect(messages.size, nearBottom) {
@@ -1071,6 +1184,10 @@ private fun ChatPage(
                         focusCitationIdx = focusTarget?.takeIf { it.first == message.id }?.second,
                         onFocusConsumed = { focusTarget = null },
                         focusHighlight = highlightedMessageId == message.id,
+                        outlineExpanded = expandedOutlineMessageId == message.id,
+                        onOutlineExpandedChange = { expanded ->
+                            expandedOutlineMessageId = if (expanded) message.id else null
+                        },
                         modifier = if (shouldEmerge) Modifier.paperEmerge() else Modifier,
                     )
                     if (message.role == MessageRole.USER) {
@@ -1319,54 +1436,66 @@ private fun ChatPage(
                 )
             },
             end = {
-                val insecure = state.activeProvider?.let { provider ->
-                    NetworkSecurity.isInsecureConnection(
-                        baseUrl = provider.baseUrl,
-                        allowCleartext = provider.allowCleartext,
-                        allowInsecureTls = provider.allowInsecureTls,
-                    )
-                } == true
-                if (insecure) {
-                    Text(
-                        text = "非安全连接",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = colors.inkTertiary,
-                        modifier = Modifier.padding(end = 4.dp),
-                    )
-                }
-                // FR-MAP-09：只有当前会话确实存在带坐标的地点来源时才给入口。
-                if (mapPlaceCount > 0) {
-                    PaperIcon(
-                        icon = Icons.Rounded.Map,
-                        contentDescription = "会话地图",
-                        onClick = onOpenMap,
-                        glass = true,
-                        opacity = state.settings.chatButtonOpacity,
-                        enabled = !clarifyBusy,
-                    )
-                }
-                PaperIcon(
-                    icon = Icons.Rounded.Add,
-                    contentDescription = "新对话",
-                    onClick = {
+                ChatTopBarEnd(
+                    findOpen = findOpen,
+                    messageCount = messages.size,
+                    insecure = state.activeProvider?.let { provider ->
+                        NetworkSecurity.isInsecureConnection(
+                            baseUrl = provider.baseUrl,
+                            allowCleartext = provider.allowCleartext,
+                            allowInsecureTls = provider.allowInsecureTls,
+                        )
+                    } == true,
+                    mapPlaceCount = mapPlaceCount,
+                    opacity = state.settings.chatButtonOpacity,
+                    enabled = !clarifyBusy,
+                    onOpenFind = {
+                        // 查找栏与目录互斥：打开查找先收起正在展开的目录。
+                        expandedOutlineMessageId = null
+                        findOpen = true
+                    },
+                    onCloseFind = { closeFindBar() },
+                    onOpenMap = onOpenMap,
+                    onNewChat = {
                         onNewChat()
                         focusRequester.requestFocus()
                         keyboard?.show()
                     },
-                    glass = true,
-                    opacity = state.settings.chatButtonOpacity,
-                    enabled = !clarifyBusy,
-                )
-                PaperIcon(
-                    icon = Icons.Rounded.Settings,
-                    contentDescription = "设置",
-                    onClick = onOpenSettings,
-                    glass = true,
-                    opacity = state.settings.chatButtonOpacity,
-                    enabled = !clarifyBusy,
+                    onOpenSettings = onOpenSettings,
                 )
             },
             hazeState = hazeState,
+        )
+
+        // FR-R03-02：查找栏固定在顶栏下方，进出走 inkDissolve，不参与页面转场。
+        ConversationFindBar(
+            visible = findOpen,
+            query = findQuery,
+            matchedCount = findHits.size,
+            currentIndex = findIndex,
+            searching = findSearching,
+            historyOmitted = hasHistoryOmitted,
+            notice = findNotice,
+            onQueryChange = { findQuery = it },
+            onPrevious = {
+                if (findHits.isNotEmpty()) {
+                    val target = previousFindIndex(findIndex, findHits.size)
+                    findIndex = target
+                    scope.launch { scrollToFindHit(findHits[target].messageId) }
+                }
+            },
+            onNext = {
+                if (findHits.isNotEmpty()) {
+                    val target = nextFindIndex(findIndex, findHits.size)
+                    findIndex = target
+                    scope.launch { scrollToFindHit(findHits[target].messageId) }
+                }
+            },
+            onClose = { closeFindBar() },
+            focusRequester = findFocusRequester,
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = topBarHeight),
         )
     }
 

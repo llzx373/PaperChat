@@ -22,12 +22,15 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
@@ -46,12 +49,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -59,6 +65,7 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -78,10 +85,15 @@ import com.paperchat.ui.component.ThinkingDots
 import com.paperchat.ui.component.TokenFormat
 import com.paperchat.ui.markdown.MarkdownSelectionAction
 import com.paperchat.ui.markdown.MarkdownView
+import com.paperchat.ui.markdown.MdBlock
+import com.paperchat.ui.markdown.rememberParsedBlocks
 import com.paperchat.ui.motion.LocalMotionScale
 import com.paperchat.ui.motion.PaperEase
+import com.paperchat.ui.motion.inkDissolve
 import com.paperchat.ui.theme.PaperTheme
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 @Composable
 fun MessageItem(
@@ -109,6 +121,9 @@ fun MessageItem(
     onFocusConsumed: () -> Unit = {},
     focusHighlight: Boolean = false,
     selectionActions: List<MarkdownSelectionAction> = emptyList(),
+    /** R-03：长回答目录是否展开；展开状态由 `ChatPage` 统一持有，保证与查找栏互斥。 */
+    outlineExpanded: Boolean = false,
+    onOutlineExpandedChange: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val content = streamingContent ?: message.content
@@ -152,6 +167,8 @@ fun MessageItem(
                 focusCitationIdx = focusCitationIdx,
                 onFocusConsumed = onFocusConsumed,
                 selectionActions = selectionActions,
+                outlineExpanded = outlineExpanded,
+                onOutlineExpandedChange = onOutlineExpandedChange,
                 modifier = Modifier,
             )
         } else {
@@ -309,6 +326,8 @@ private fun AssistantMessage(
     focusCitationIdx: Int? = null,
     onFocusConsumed: () -> Unit = {},
     selectionActions: List<MarkdownSelectionAction> = emptyList(),
+    outlineExpanded: Boolean = false,
+    onOutlineExpandedChange: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val colors = PaperTheme.colors
@@ -318,6 +337,76 @@ private fun AssistantMessage(
     val sourceRequester = remember { BringIntoViewRequester() }
     val statusHeight = with(LocalDensity.current) {
         MaterialTheme.typography.bodySmall.lineHeight.toDp()
+    }
+
+    // R-03：一次解析同时服务正文与目录 —— MarkdownView 通过 parsedBlocks 复用这份块列表。
+    val blocks = rememberParsedBlocks(content, isStreaming)
+    val outline by produceState<MessageOutline?>(
+        initialValue = null,
+        content.length,
+        blocks,
+        isStreaming,
+    ) {
+        value = if (isStreaming) {
+            null
+        } else {
+            withContext(Dispatchers.Default) { messageOutline(content.length, blocks) }
+        }
+    }
+    // 每个顶层 H1–H3 一个锚点请求器：目录点击后由 LazyColumn 把标题块滚进视口（FR-R03-06）。
+    val headingAnchors = remember(blocks) {
+        blocks.mapIndexedNotNull { index, block ->
+            if (block is MdBlock.Heading && block.level in 1..3) {
+                index to BringIntoViewRequester()
+            } else {
+                null
+            }
+        }.toMap()
+    }
+    val messageRequester = remember { BringIntoViewRequester() }
+    val headingPositions = remember(blocks) { mutableMapOf<Int, Rect>() }
+    val windowHeightPx = LocalWindowInfo.current.containerSize.height
+    var highlightedHeading by remember(message.id) { mutableStateOf<Int?>(null) }
+    var pendingHeading by remember(message.id) { mutableStateOf<Int?>(null) }
+    var outlineNotice by remember(message.id) { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(pendingHeading) {
+        val index = pendingHeading ?: return@LaunchedEffect
+        pendingHeading = null
+        val block = blocks.getOrNull(index)
+        val requester = headingAnchors[index]
+        if (block is MdBlock.Heading && block.level in 1..3 && requester != null) {
+            // 目录刚收起、条目高度还要重排：等一帧再请求定位，免得按旧布局算滚动量。
+            withFrameNanos { }
+            runCatching { requester.bringIntoView() }
+            withFrameNanos { }
+            // 自检：LazyColumn 的 BringIntoViewResponder 真把标题块挪进了窗口吗？
+            // 拿不到位置（还没布局）时不误判；拿到了却仍在窗口外，就走降级路径。
+            val bounds = headingPositions[index]
+            val offScreen = bounds != null &&
+                windowHeightPx > 0 &&
+                (bounds.bottom <= 0f || bounds.top >= windowHeightPx)
+            if (offScreen) {
+                runCatching { messageRequester.bringIntoView() }
+                outlineNotice = "未找到标题位置"
+            } else {
+                highlightedHeading = index
+            }
+        } else {
+            // 锚点丢了（内容被改写或块已不在）：退回消息顶部，并明确提示，不静默失败。
+            runCatching { messageRequester.bringIntoView() }
+            outlineNotice = "未找到标题位置"
+        }
+    }
+    LaunchedEffect(highlightedHeading) {
+        val current = highlightedHeading ?: return@LaunchedEffect
+        delay(1_400)
+        if (highlightedHeading == current) highlightedHeading = null
+    }
+    LaunchedEffect(outlineNotice) {
+        if (outlineNotice == null) return@LaunchedEffect
+        delay(3_000)
+        outlineNotice = null
     }
 
     // FR-MAP-09：从会话地图跳回来时，直接复用来源区的既有机制 —— 展开来源 + 标记高亮，
@@ -352,7 +441,9 @@ private fun AssistantMessage(
     }
 
     Row(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .bringIntoViewRequester(messageRequester),
         verticalAlignment = Alignment.Top,
     ) {
         Box(
@@ -372,6 +463,27 @@ private fun AssistantMessage(
                     onToggle = { reasoningExpanded = !reasoningExpanded },
                 )
                 if (content.isNotBlank()) Spacer(Modifier.height(10.dp))
+            }
+
+            outline?.let { currentOutline ->
+                OutlineSection(
+                    outline = currentOutline,
+                    expanded = outlineExpanded,
+                    onToggle = { onOutlineExpandedChange(!outlineExpanded) },
+                    onSelect = { entry ->
+                        onOutlineExpandedChange(false)
+                        pendingHeading = entry.blockIndex
+                    },
+                )
+                outlineNotice?.let { notice ->
+                    Text(
+                        text = notice,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = colors.inkTertiary,
+                        modifier = Modifier.padding(top = 2.dp),
+                    )
+                }
+                Spacer(Modifier.height(4.dp))
             }
 
             when {
@@ -396,6 +508,10 @@ private fun AssistantMessage(
                         animateEntrance = animateEntrance,
                         onCitationClick = onCitationClick,
                         selectionActions = selectionActions,
+                        parsedBlocks = blocks,
+                        headingAnchors = headingAnchors,
+                        headingPositions = headingPositions,
+                        highlightedHeadingIndex = highlightedHeading,
                     )
                 }
 
@@ -841,6 +957,91 @@ private fun FooterAction(
             text = label,
             style = MaterialTheme.typography.labelMedium.copy(fontSize = 11.sp),
             color = colors.inkTertiary.copy(alpha = if (enabled) 1f else 0.4f),
+        )
+    }
+}
+
+/**
+ * 长回答目录（FR-R03-05）：正文顶部的「目录 · N」文字按钮 + 内联展开的目录列表。
+ *
+ * 按钮不是图标按钮：次级墨色文字，展开态换成 accent。目录本体限高 240dp 可滚动、
+ * 进出用 [inkDissolve]，不新造悬浮面板或底部弹窗。
+ */
+@Composable
+private fun OutlineSection(
+    outline: MessageOutline,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    onSelect: (OutlineEntry) -> Unit,
+) {
+    val colors = PaperTheme.colors
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.End,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = "目录 · ${outline.totalCount}",
+            style = MaterialTheme.typography.labelLarge,
+            color = if (expanded) colors.accent else colors.inkSecondary,
+            modifier = Modifier
+                .minimumInteractiveComponentSize()
+                .clickable(role = Role.Button, onClick = onToggle)
+                .padding(horizontal = 4.dp, vertical = 4.dp)
+                .semantics { contentDescription = "目录，${outline.totalCount} 个标题" },
+        )
+    }
+
+    val panelProgress by animateFloatAsState(
+        targetValue = if (expanded) 1f else 0f,
+        animationSpec = tween(durationMillis = 200, easing = PaperEase),
+        label = "messageOutlinePanel",
+    )
+    if (panelProgress <= 0.001f) return
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(max = 240.dp)
+            .verticalScroll(rememberScrollState())
+            .inkDissolve(progress = panelProgress, seed = 0.41f)
+            .padding(vertical = 2.dp),
+    ) {
+        outline.entries.forEach { entry ->
+            OutlineRow(entry = entry, onSelect = onSelect)
+        }
+        if (outline.hiddenCount > 0) {
+            Text(
+                text = "其余 ${outline.hiddenCount} 个标题未显示",
+                style = MaterialTheme.typography.labelMedium,
+                color = colors.inkTertiary,
+                modifier = Modifier.padding(start = 4.dp, top = 6.dp, bottom = 4.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun OutlineRow(
+    entry: OutlineEntry,
+    onSelect: (OutlineEntry) -> Unit,
+) {
+    val colors = PaperTheme.colors
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 44.dp)
+            .clickable(role = Role.Button) { onSelect(entry) }
+            .padding(start = (4 + outlineIndentDp(entry.level)).dp, end = 8.dp)
+            .semantics { contentDescription = "H${entry.level}，${entry.fullTitle}" },
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Text(
+            text = entry.title,
+            style = MaterialTheme.typography.bodyMedium,
+            color = colors.inkSecondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }

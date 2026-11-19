@@ -116,6 +116,8 @@ v1.0 明确不做：
 | 对话 | 先澄清后回答（判定、卡片、作答、跳过、降级、恢复） | `[x]` |
 | 对话 | 思考过程展开与流式更新 | `[x]` |
 | 对话 | 自动标题、保持键盘、流式渲染开关 | `[x]` |
+| 对话 | 会话内查找（消息级命中、计数、上一个 / 下一个循环、整条消息高亮） | `[x]` |
+| 对话 | 长回答目录（H1–H3、20 项上限、点击滚到标题块并高亮） | `[x]` |
 | 输入 | 多行文字、粘贴、外接键盘 | `[x]` |
 | 输入 | 图片（相册 / 相机）与压缩 | `[x]` |
 | 输入 | PDF / DOCX / TXT / Markdown | `[x]` |
@@ -876,6 +878,57 @@ C-8（FR-MAP-16 会话包导出地图图片）已交付，见上文「FR-MAP-16 
 - `selectionActionsEnabled(streaming, clarifyActive, editing)`：该条消息流式中、`clarifyPhase != IDLE`、`editingMessageId != null` 三种情况全部隐藏自定义项；`ChatScreen` 在每条消息上计算后传入 `MessageItem.selectionActions`，为空列表即只剩系统菜单。
 - 无网络不参与门控：五个动作都是纯本地文本操作。
 - 截断提示「选段较长，已截取前 600 字」/「…前 12 行」与写入失败提示都走 `SearchNotice` 行内提示（`liveRegion = Polite`，TalkBack 播报），不弹窗。
+
+### 3.16 会话内查找与长回答大纲（R-03）
+
+详细需求、验收与实施记录见 [R-03 会话内查找与长回答大纲](./roadmap/R-03-find-and-outline.md)。本节记录当前实现口径。
+
+#### FR-FIND-01 查找入口与查找栏 `[x]`
+
+- 对话页顶栏 `end` 区抽成 `ChatTopBarEnd`：顺序为 **在会话中查找（`Icons.Rounded.FindInPage`）→ 会话地图 → 新对话 → 设置**；查找图标仅在 `state.messages.size >= 8`（`FIND_ENTRY_MIN_MESSAGES`）时出现，地图图标仍只在地点来源存在时出现。
+- 查找栏打开时 `end` 区只保留「关闭查找」，`非安全连接` 文案也一并隐藏，避免误触。
+- 查找栏固定在顶栏下方（`padding(top = topBarHeight)`），用 `Modifier.inkDissolve` 由 `animateFloatAsState` 驱动进出，不用页面转场；背景 `paperElevated`，底部 `HorizontalDivider(rule.copy(alpha = 0.7f))`，不用阴影卡片。
+- 组成：输入框（占位「在会话中查找」）、计数「第 N / 共 M 条」、上一个 / 下一个 / 关闭；图标按钮一律 48dp 触控区，计数带 `liveRegion = Polite`。字体 ≥ 190% 时改为两行布局。
+- 输入长度上限 128 字（`clampFindQuery`，不切断代理对）；`trim` 后为空时清空结果并只显示占位。
+- 防抖 200ms（`FIND_DEBOUNCE_MILLIS`）；计算在 `Dispatchers.Default`；每次查询递增 `findSeq`，过期结果直接丢弃。
+
+#### FR-FIND-02 匹配范围与提示 `[x]`
+
+- 纯函数层 `feature/chat/ConversationFind.kt`：`collapseWhitespace` / `normalizeFindQuery` / `clampFindQuery` / `findTargets` / `findMessageHits` / `nextFindIndex` / `previousFindIndex`，无 Compose 依赖。
+- 只搜当前活动分支已加载消息的 `content` 源文本，用户与助手都算；`reasoning`、`error`、引用来源、附件提取文本、澄清答案、摘要胶囊不在匹配范围；流式消息按 `state.streamingMessageId` 排除。
+- 大小写不敏感（无 locale `lowercase()`）、连续空白折叠为一个空格；同一消息多次命中只算一条（`FindHit.occurrences` 只做说明），结果保持消息在列表中的先后顺序。
+- 无结果且 `historyOmittedMessages > 0` 时显示「更早的消息尚未加载，向上滑动加载后再试」，不显示「无匹配」；有结果或更早消息已加载完才显示计数 / 「无匹配」。
+- 向上加载更多后 `findableMessages` 变化会触发重算，优先保持当前命中的 `messageId`；命中不存在时提示「当前结果已更新」并回到第一条。
+
+#### FR-FIND-03 跳转与关闭 `[x]`
+
+- 序号 1 基展示、0 基存储；输入变化回到第一条；`nextFindIndex` / `previousFindIndex` 实现首尾循环。
+- 跳转用 `messageListIndex(messageIds, messageId, headerCount)` 换算下标后 `animateScrollToItem`；目标已在 `visibleItemsInfo` 中时只高亮不滚动。
+- 高亮复用 R-02 的 `focusHighlight`：整条消息 `washHighlight` 背景，1.4 秒后由 `ChatScreen` 撤掉，不展开来源。
+- 关闭（按钮 / 返回键 / `BackHandler`）：清查询、结果、序号、计算序号与高亮，收键盘；不触碰 `listState`，阅读位置保持。查找栏打开时 `BackHandler` 优先于澄清流程。
+- 会话 / 分支切换与新建会话关闭查找栏：`state.conversationId` 变化直接关闭；消息 id 集合被整体替换（分支切换、重写）时也关闭；向上加载更多只是追加、不触发关闭。
+
+#### FR-OUTLINE-01 目录准入与入口 `[x]`
+
+- 条件：助手消息、非流式、`content.length >= 800`（`OUTLINE_MIN_CONTENT_LENGTH`）、顶层 H1–H3 ≥ 3 个（`OUTLINE_MIN_HEADINGS`）；`messageOutline(contentLength, blocks)` 不满足返回 null。
+- 入口是正文顶部右侧的文字按钮「目录 · N」（N 为标题总数），`inkSecondary`，展开态 `accent`，不用图标按钮；语义描述「目录，N 个标题」。
+- 目录计算在 `produceState` + `Dispatchers.Default` 中随解析结果缓存，不在每次重组时重算。
+
+#### FR-OUTLINE-02 目录面板 `[x]`
+
+- 展开位置在按钮下方、正文上方；`heightIn(max = 240.dp)` + `verticalScroll`，进出用 `inkDissolve`（进度由 `animateFloatAsState` 驱动，收起后从组合里摘掉）。
+- 目录项按层级缩进 0 / 12 / 24dp（`outlineIndentDp`），`heightIn(min = 44.dp)`、单行省略；标题纯文本最多 40 字（`truncateOutlineTitle`：39 字 + `…`），语义描述带层级与完整标题供 TalkBack 朗读。
+- 超过 20 个只显示前 20 个（`OUTLINE_MAX_ITEMS`），末尾一行「其余 N 个标题未显示」。
+- 顶层标题才有目录项：`outlineEntries` 只看 `blocks` 这一层，引用 / 列表里的嵌套标题天然不进入。
+- 同一时刻只展开一条消息的目录（`ChatPage.expandedOutlineMessageId`）；打开查找栏自动收起。
+
+#### FR-OUTLINE-03 锚点与降级 `[x]`
+
+- 解析复用：`Markdown.kt` 的 `rememberParsedBlocks` 提为 `internal`；`MessageItem` 解析一次，通过 `MarkdownView(parsedBlocks = ...)` 同时服务正文与目录，不为目录二次解析。
+- `MessageItem` 为每个顶层 H1–H3 建一个 `BringIntoViewRequester`，经 `MarkdownView(headingAnchors = ...)` 挂到标题块；点目录项先收起目录，等一帧后 `bringIntoView()`。
+- 滚后自检：`MarkdownView(headingPositions = ...)` 用 `onGloballyPositioned` 回传标题块窗口位置，`MessageItem` 比较窗口高度；仍在窗口外或锚点不存在时，退回 `messageRequester.bringIntoView()`（消息顶部）并提示「未找到标题位置」，不静默失败。
+- 标题高亮沿用 `washHighlight` 的 240ms 过渡，1.4 秒后清除。
+- 标题纯文本由 `flattenInlineText` 展平：`Text` / `Code` 原文、`Link` 取子节点、`Citation` 输出 `[n]`、`Math` 输出 LaTeX、`Break` 变空格、`Styled` 递归、`ImageRef` 取 alt。
 
 ---
 
@@ -1741,6 +1794,7 @@ class AmapWebClient(
 - 摘抄：`ExcerptRulesTest`（去重键、长度截断、LIKE 转义、命中区间、来源快照回退）、`ExcerptDatesTest`（今天 / 昨天 / 绝对日期与本地时刻）、`ExcerptMarkdownTest`（按天分节、引用块、批注与来源行、无 ID）、`ExcerptRestoreTest`（MERGE 去重与 ID 重写、REPLACE 保留原 ID、悬空来源置空）。
 - 渲染：`MarkdownParserTest`（含 `map` 围栏：合法数组 / 单对象、缺 name、坐标越界或只给一半、非数字坐标、非法 JSON、空数组、非对象条目、超过 5 个截断、未闭合围栏、逐字符流式不抛异常、`inlinePlaceUri` 与导出文本）、`MarkdownParserPerformanceTest`、`CodeHighlighterTest`、`TableColumnWidthTest`、`PaperColorContrastTest`、`PaperToneTest`、`PaperPageInsetTest`、`EmptyChatLayoutTest`。
 - 划词动作：`SelectionActionsTest`（引用块逐行前缀、600 字 / 12 行截断与 `…`、空行追加、已有内容不被覆盖、三句固定指令、连续动作顺序、流式 / 澄清 / 编辑门控、截断提示文案）。
+- 会话内查找与大纲：`ConversationFindTest`（查询归一化与空白折叠、128 字截断不切断代理对、流式与空白消息排除、大小写不敏感与代码块命中、消息级去重、结果顺序、上一个 / 下一个循环、标题展平、40 字截断、H1–H3 与嵌套标题过滤、800 字 / 3 标题准入、20 项上限与隐藏计数）。
 - 设置 / 动效：`MotionPolicyTest`、`PageTransitionStyleTest`、`UsageHeatmapTest`。
 
 #### 仪器测试（Room / Compose）
@@ -1752,6 +1806,7 @@ class AmapWebClient(
 - 摘抄：`ExcerptsPageTest`（空状态、搜索无结果、来源失效、展开 / 收起、更多菜单与删除确认、编辑批注）。
 - 渲染：`MarkdownViewTest`、`MermaidRenderTest`。
 - 划词动作：`SelectionActionMenuTest`（注入自定义项后正文照常渲染、长按选区手势可用、`SelectionState.selectedTexts` 携带选区原文）；系统 `ActionMode` 里的菜单项本身查不到，需真机人工验收。
+- 会话内查找与大纲：`ConversationFindTest`（顶栏入口显隐与位置、查找栏开关、计数 / 无匹配 / 未加载提示、上一个 / 下一个 / 关闭回调、128 字输入截断、目录展开与收起、短回答与流式回答无目录）；本机无设备，仅编译未运行。
 - 动效 / 布局：`InkPageTransitionTest`、`PageCoverPageTransitionTest`、`InkBlurPageTransitionTest`、`InkBlurShaderTest`、`PaperAdaptivePageTest`。
 - 统计 / 设置：`UsageStatsPageTest`、`SettingsStoreTest`（含搜索历史）。
 
@@ -1997,6 +2052,7 @@ docs/
 - 图片 / PDF / DOCX / TXT / MD 输入、压缩、附件持久化与孤儿清理。
 - 会话列表、搜索与最近搜索、置顶、归档、重命名、删除、清空、Markdown 导出与会话包导出。
 - 摘抄本（R-02，开发版）：`excerpts` 表与 `Migration(17→18)`、仓库写入 API（去重 / 截断 / 来源快照）、`PaperPage.Excerpts` 页面（按天列表、搜索高亮、批注、复制、引用、删除、清空、导出 Markdown）、来源跳转与失效提示、`.paperchat` v3（含摘抄，兼容 v1 / v2）；划词创建入口待 R-01。
+- 会话内查找与长回答目录（R-03，开发版）：顶栏 `FindInPage` 入口（消息数 ≥ 8）、固定查找栏（防抖 200ms、128 字上限、`Dispatchers.Default` 计算、过期结果丢弃）、消息级命中与首尾循环跳转 + 1.4 秒整条高亮、未加载历史的明确提示；长回答「目录 · N」内联目录（H1–H3、20 项上限、240dp 可滚动）、`BringIntoViewRequester` 标题锚点与滚动自检降级；无 Room / 备份 / 权限变更。
 - 本地使用统计与年度热力图、`.paperchat` v3 备份与恢复。
 - 首次启动说明、搜索隐私提示、AI 内容标识、Keystore 加密。
 - Android 17 真机（API 37）完成 Release RC 验收：启动、真实模型对话、澄清全流程、搜索与来源、200% 字号、移除动画、冷启动 / 滚动 / 流式 Macrobenchmark。
@@ -2032,6 +2088,7 @@ docs/
 - 先澄清后回答已完成 Android 17 真机 + 真实模型的触发、选项、提交与后续回答验收。
 - 划词动作（R-01）的自定义项合并进系统文本菜单，菜单浮层本身由系统 `ActionMode` 渲染：Compose 测试 API 查不到菜单项，菜单出现、顺序、点击与 OEM 折叠行为只有编译保证，需在小米 HyperOS 与原生 Android 真机人工验收；字体 200%、深色夜纸与 TalkBack 下的菜单可读性同样待人工确认。
 - 摘抄本（R-02）的划词创建入口已随 R-01 交付；字体 200%、TalkBack、10,000 条边界与真机迁移 17→18 属人工验收项，尚未在真机执行。
+- 会话内查找与长回答目录（R-03）只跑了 JVM 单测与 `assembleDebug` / 仪器测试编译：`ConversationFindTest`（Compose）未在设备上执行，标题锚点的 `BringIntoViewRequester` 端到端滚动手感、字体 200% 与 TalkBack 朗读待真机复核；实现里已加滚动后位置自检，滚不到标题块会退回消息顶部并提示「未找到标题位置」。
 
 ### 7.3 后续候选（未排期）
 
