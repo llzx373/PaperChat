@@ -58,7 +58,7 @@
 | R-10 | CSV / XLSX / PPTX 附件 | 中期 | 表格与演示文稿直接丢进来问 | 小–中 | [R-10](./roadmap/R-10-office-formats.md) | `[x]` |
 | R-11 | 平板与横屏双栏 | 中期 | 大屏阅读时列表与正文并存 | 中 | [R-11](./roadmap/R-11-adaptive-two-pane.md) | `[x]` |
 | R-12 | 显式换模型重答 | 中期 | 失败或不满意的回答可换模型重来 | 小 | [R-12](./roadmap/R-12-explicit-model-switch.md) | `[x]` |
-| R-13 | PDF 阅读页 | 远期 | 论文逐页阅读、选段提问 | 大 | [R-13](./roadmap/R-13-pdf-reader.md) | `[ ]` |
+| R-13 | PDF 阅读页 | 远期 | 论文逐页阅读、选段提问 | 大 | [R-13](./roadmap/R-13-pdf-reader.md) | `[x]` |
 | R-14 | 历史会话检索工具 | 远期 | 让模型在本地历史里找答案并给出处 | 大 | [R-14](./roadmap/R-14-history-search.md) | `[ ]` |
 
 阶段只表示建议顺序：近期是下一批可独立交付的小步；中期需要一次完整的设计；远期需要先做技术验证再决定是否立项。
@@ -174,7 +174,9 @@
 - **依赖**：消息分支、`ProviderRepository`、`ChatViewModel.rewrite` 路径。
 - **交付**：0.4.0-25 开发版。判定集中在 `feature/chat/ModelSwitch.kt`（`ModelSwitchRules` 纯逻辑：入口门控、错误可重试分类 `ModelSwitchErrorKind`、不兼容 / 上下文 / 工具提示的列表计划）；对话框 `ModelSwitchDialog`（独立 `Dialog`、纸色圆角 20dp、最高 70% 屏、内部 `LazyColumn`）；`ChatViewModel.openModelSwitch` / `confirmModelSwitch` / `dismissModelSwitch` 复用 `selectModel` 的校验写库与 `regenerate` 的同级分支重写。验证：JVM 单测 `ModelSwitchRulesTest`；仪器测试 `ChatViewModelTest`（R-12 四例）、`ModelSwitchDialogTest`、`MessageSwitchModelEntryTest`、`ErrorBannerSwitchModelTest`（已编译、无设备未运行）；`testDebugUnitTest` / `assembleDebug` / `compileDebugAndroidTestKotlin` 通过。详见 [`FEATURES §2.1`](./FEATURES.md)、[`PRD FR-CHAT-12`](./PRD-and-Design.md) 与 [R-12 文档](./roadmap/R-12-explicit-model-switch.md)。
 
-### R-13 PDF 阅读页 `[ ]`
+### R-13 PDF 阅读页 `[x]`
+
+- **交付**（开发版，0.4.0-25 代码线）：`data/pdf/` 纯规则 + `PdfRenderer` 单页渲染 + PDFBox 单页文本 + `pdf_reader` 页码偏好；`PaperPage.PdfReader` 全幅阅读页（翻页 / 跳页 / 1×–4× 缩放 / 本页文字弹层 / 问这一页）；扫描版 PDF 导入保留源文件并额外生成 `DOCUMENT` 附件；附件预览「阅读原文」与资料架「阅读」入口。无新增权限、Room 表、备份字段与第三方库。限制与回归口径见 [`FEATURES §3.5`](./FEATURES.md)、[`PRD FR-INPUT-06`](./PRD-and-Design.md) 与 [R-13 文档](./roadmap/R-13-pdf-reader.md)。
 
 - **痛点**：现在 PDF 只提取前 10 页、最多 40,000 字符，扫描件按页转图。用户看不到原文，也无法就某一页追问。
 - **方案**：新增 PDF 阅读页：`PdfRenderer` 逐页渲染、页码跳转、缩放；有文本层时支持选段提问 / 摘抄，扫描页支持「问这一页」（按现有图片上限发送）；记住上次阅读页。

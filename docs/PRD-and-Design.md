@@ -319,7 +319,7 @@ v1.0 明确不做：
 | 类型 | 处理方式 |
 | --- | --- |
 | `.txt` / `.md` | 读取 UTF-8 / UTF-16；非法 UTF-8 回退 GB18030 |
-| `.pdf` | 优先提取文本层（PdfBox），最多前 10 页；文本过少时用 PdfRenderer 渲染前 10 页为图片 |
+| `.pdf` | 优先提取文本层（PdfBox），最多前 10 页；文本过少时用 PdfRenderer 渲染前 10 页为图片，并额外保留原始 PDF 的文档附件（R-13） |
 | `.docx` | 解压读取 `word/document.xml` 段落文本 |
 | `.csv` | RFC 4180 状态机（引号 / 字段内换行 / `""` 转义 / CRLF-LF-CR）；前 10 行检测逗号 / 制表符 / 分号（平票按逗号）；首行表头、空行跳过、列按最大补齐，输出 Markdown 表格 |
 | `.xlsx` | `ZipFile` 读 `xl/workbook.xml` + `workbook.xml.rels` + `sharedStrings.xml` + `xl/worksheets/sheetN.xml`；按工作簿顺序输出每表 Markdown，隐藏表跳过（全隐藏回退第一张并提示） |
@@ -331,7 +331,7 @@ v1.0 明确不做：
 - 单文件 ≤ 20MB。
 - 提取文本 ≤ 40,000 字符，超出截断并提示。
 - 文档以 `<document name="...">` 包裹后作为文本 part 发送。
-- 扫描版 PDF 需要视觉模型；最多 10 页。
+- 扫描版 PDF 需要视觉模型；最多 10 页。导入时**不再删除源 PDF**：除页面图片外额外生成一个 `DOCUMENT` 附件（原文件名、`application/pdf`、`localPath` 为原 PDF、`extractedText = "扫描版 PDF，共 N 页。原始文件保留用于阅读。"`、`textTruncated = false`），计入文档数量、不占图片配额；旧版本已删除源文件的扫描件不提供阅读入口。
 - CSV 最多 200 数据行 × 30 列；XLSX 最多 5 张工作表、每表 200 行 × 30 列；PPTX 最多 100 页；超出追加截断说明并置 `textTruncated`。
 - XLSX 数值保留原始字符串（不格式化），布尔 `TRUE` / `FALSE`，公式取 `<v>` 缓存值、无缓存输出公式文本，错误值 `#ERROR`；合并单元格只保留左上角。
 - 已知限制：不读 `styles.xml`，日期序列值按原始数字输出，不猜测日期格式；不计算公式、图表、批注、宏与外部链接。
@@ -361,6 +361,18 @@ v1.0 明确不做：
 - 复制而非引用：删除资料不影响历史消息，删除会话 / 清空全部不影响资料；启动清理只删资料目录中不在 `library_documents.storedPath` 的文件。
 - 存储：`StorageManager` 的 `StorageUsage.libraryBytes` 统计 `filesDir/library/`；「清理缓存」只清 `cacheDir`。
 - 页面转场 `COVER_FROM_RIGHT` / `EXIT_TO_RIGHT`；返回后输入区草稿与附件保持不变。
+
+#### FR-INPUT-06 PDF 阅读页（R-13） `[x]`
+
+- 入口：`AttachmentViewerDialog` 对 `application/pdf` 且 `localPath` 可读（`PdfReaderRules.canReadPdf`）的附件在底部显示「阅读原文」（与「关闭」同层级）；资料架 PDF 行右侧显示「阅读」并提供菜单项。不满足条件不显示、不报错；旧扫描件没有原始 PDF 时自然没有入口。
+- 页面：`PaperPage.PdfReader(source)`，`source` 为 `PdfReaderSource.Attachment(id)` 或 `Library(id)`，sourceKey 分别为 `attachment:<id>` / `library:<id>`。与地图同为全幅特例（放在 `PaperAdaptivePage` 之外），宽度为屏幕减 32dp、最大 1,000dp 居中，不显示双栏左栏；顶栏为返回、文件名（单行省略）与「第 N / 共 M 页」，底部为上一页 / 页码 / 下一页 / 本页文字 / 问这一页。
+- 状态：`Opening` / `Ready(pageIndex, pageCount)` / `Error(reason)`；加载态「正在打开 PDF…」，翻页保留上一页直到新页就绪，错误态「无法打开这个 PDF」+ 具体原因 + 返回 / 在系统中打开（`FileProvider` 临时授权，仅文件存在时）。
+- 渲染：`data/pdf/PdfPageRenderer`（`PdfRenderer` + `ParcelFileDescriptor`，调用方单线程 + 内部锁）；目标宽度 = 可用宽度 × 密度，最长边 ≤ 2,048px，ARGB_8888 白底、`RENDER_MODE_FOR_DISPLAY`；`LruCache` 上限 64MB、只保留当前页 ±1（最多 3 张）；`onTrimMemory` 清除非当前页；离开页面关闭 `Page` / `PdfRenderer` 并清缓存；旋转保留当前页。
+- 缩放与翻页：1×–4×、双击 1×/2×、放大可拖动、翻页重置；只用按钮与跳页（1..M，非法提示「请输入 1–M」），不做横滑；页面淡入 ≤120ms（`inkDissolve`）。
+- 记住页码：`data/pdf/PdfPagePreferences` + 独立 `pdf_reader` SharedPreferences；打开时有效就定位、否则第 1 页；500ms 防抖 + 退出立即写；不进备份，残留键惰性忽略。
+- 本页文字：`PdfPageTextReader`（PDFBox `PDFTextStripper`，`startPage = endPage = 当前页`，IO 执行，可取消）；`PdfPageTextCache` 50 页 / 1MB；底部弹层可选、最多 20,000 字并提示截断，无文本层提示「本页没有可提取的文字，可用「问这一页」发送图片。」，失败「本页文字读取失败」+ 重试；复制 / 引用到输入框；不写数据库。
+- 问这一页：无活动会话时禁用并提示「请先打开一个会话」。文字优先（最多 4,000 字），经 `PdfReaderRules.buildPageAskPrompt` 生成 `> 《文件名》第 N 页：` + 逐行引用 + 「请基于以上内容回答：」，由 `ChatViewModel.insertPdfPageQuote` 追加到输入框（光标末尾、不自动发送）。扫描页且 `supportsVision` 时渲染 JPEG（长边 ≤ 1,568px、质量 85、≤ 3MB），经 `AttachmentProcessor.importPdfPage` 生成 `文件名 · 第 N 页` 的 IMAGE 草稿附件，遵守单条 4 张 / 总量 10 张，超限提示「图片数量已达上限，本页未加入」；非视觉模型提示「扫描页需要图片能力，请切换支持视觉的模型」并留在阅读页。
+- 与附件 / 资料架：读取 `AttachmentEntity.localPath` / `LibraryDocumentEntity.storedPath`；阅读不改变 `useCount` / `lastUsedAt`；删除附件 / 资料时已打开的阅读页继续显示到退出。无新增权限、Room 表、备份格式与第三方库；加密 PDF 提示「已加密，暂不支持」，页面文本不写日志。
 
 ### 3.4 输出渲染
 
@@ -2266,6 +2278,7 @@ docs/
 - 本地使用统计与年度热力图、`.paperchat` v3 / v4 / v5 / v6 备份与恢复。
 - 长期记忆（R-09，开发版）：`SettingsStore.memory_enabled` / `memory_text`（无新表）+ `MemoryText`（4,000 字码点截断、`active()` 门控、入口副标题）+ `MemoryRestore`（REPLACE / MERGE 语义）、`SystemPromptBuilder.build(memory)` 与 `memoryBlock()`（`<user_profile>` 块、闭合标签转义、空文本零字符）、`ChatViewModel.saveMemory` / `buildApiMessages` 注入、`PaperPage.Memory` 与 `MemoryPage`（开关、编辑器、字数与防抖 Token、清空二次确认、350ms 自动保存、退出立即保存）、`ContextUsage.memoryTokens` 与弹窗「其中长期记忆」行；`.paperchat` v6（`settings.memoryEnabled` / `memoryText`，旧备份缺省 `false` / 空）；无新权限、无网络请求、无第三方库、不进 Room / 日志 / 统计 / 搜索 / Markdown 导出。
 - 使用成本估算（R-08，开发版）：`ModelPrice` / `ModelPrices`（`SettingsStore` key `model_prices`，无新表）、`PriceCurrency` / `PriceInput`（6 位小数与数字键盘清洗）、纯函数 `CostCalculator`（`CostLine` / `CostSummary` / 公式 / 四档格式 / 混合币种分组）、`UsageDao` 成本聚合与 `usage_records` 模型键、`UsageRepository.withCosts`、`PaperPage.ModelPrices` 与 `ModelPricesViewModel`（350ms 防抖、历史模型行、搜索）、`UsageStatsPage` 估算成本行与模型行金额、`ContextUsageDialog` 本会话估算成本、`MessageItem.AssistantUsageLine` 单条金额；`.paperchat` v5（`settings.modelPricesJson`，REPLACE 替换 / MERGE 本地优先，非法 JSON 容错）；无新权限、无网络请求、无第三方库、不改 `UsageRecordEntity`。
+- PDF 阅读页（R-13，开发版）：`data/pdf/` 下的 `PdfReaderSource` / `PdfReaderRules`（sourceKey、页码边界、跳页校验、4,000 / 20,000 字截断、`文件名 · 第 N 页`、问这一页草稿拼接、图片配额）、`PdfPageMetrics`、`PdfPageRenderer`（`PdfRenderer` + `ParcelFileDescriptor`、最长边 2,048px、白底 ARGB_8888）、`PdfPageTextReader`（PDFBox 单页）、`PdfPageTextCache`（50 页 / 1MB）、`PdfPagePreferences`（`pdf_reader` 偏好）；`PdfReaderViewModel`（Opening / Ready / Error、序号丢弃过期渲染、±1 位图缓存 ≤ 64MB、500ms 页码防抖、`onTrimMemory`、旋转保留当前页）、`PdfReaderPage`（全幅页面、翻页 / 跳页、1×–4× 缩放、本页文字底部弹层、问这一页）、`ChatViewModel.resolvePdfSource` / `insertPdfPageQuote` / `attachPdfPageImage`、`AttachmentProcessor.importPdf` 保留源 PDF + 扫描版 `DOCUMENT` 附件、`importPdfPage`、`AttachmentViewerDialog`「阅读原文」与资料架「阅读」入口；无新权限、无 Room 表、无备份格式变更、无第三方库。
 - 首次启动说明、搜索隐私提示、AI 内容标识、Keystore 加密。
 - Android 17 真机（API 37）完成 Release RC 验收：启动、真实模型对话、澄清全流程、搜索与来源、200% 字号、移除动画、冷启动 / 滚动 / 流式 Macrobenchmark。
 - 单元 / 网络 / Room / Compose 测试、R8、Baseline Profile、Macrobenchmark、arm64 Release 构建、Debug 签名 RC 与 Gitea 手动发布流程。
@@ -2287,7 +2300,8 @@ docs/
 - 搜索使用 SQL LIKE；Android SQLite 无 FTS5，FTS4 中文分词不支持子串匹配，bigram 方案在当前数据量下收益不足，暂不建立 FTS 索引（见 [FTS 验证归档](./archive/Fts-Spike.md)）。
 - 2026 模型默认值表为静态规则，需要随服务商模型更新复核。
 - 单会话 Markdown 导出仍不内联附件；需要附件时使用「导出会话包」。
-- 扫描版 PDF 按页转图片，单条图片超过 10 张会丢弃多余部分。
+- 扫描版 PDF 按页转图片，单条图片超过 10 张会丢弃多余部分；R-13 起额外保留原始 PDF 的文档附件（多占一份文件体积，可换取阅读原文）。
+- PDF 阅读页（R-13）只做逐页阅读：不识别目录、不做 OCR、不支持连续滚动 / 横滑翻页 / 全文搜索 / 页面旋转 / 夜间反色 / 批注 / 加密解密；复杂版式还原取决于系统 `PdfRenderer`。位图缓存只保留当前页 ±1（`LruCache` 上限 64MB，内存紧张时按堆上限下调），快速连续翻页时上一页会停留到新页渲染完成。页码偏好记在 `pdf_reader` 且不进备份，资料被替换后页码越界回第 1 页，删除附件 / 资料后的残留键不主动清理。
 - 相机依赖系统相机应用（FileProvider 临时文件），未声明 CAMERA 权限。
 - 「清理缓存」删除图片磁盘缓存、临时文件与相机临时文件，不删除已发送附件。
 - 图片列表缩略图由 Coil 即时解码，未单独生成缩略图文件。
@@ -2303,6 +2317,7 @@ docs/
 - 会话内查找与长回答目录（R-03）只跑了 JVM 单测与 `assembleDebug` / 仪器测试编译：`ConversationFindTest`（Compose）未在设备上执行，标题锚点的 `BringIntoViewRequester` 端到端滚动手感、字体 200% 与 TalkBack 朗读待真机复核；实现里已加滚动后位置自检，滚不到标题块会退回消息顶部并提示「未找到标题位置」。
 - 草稿持久化（R-04）只跑了 JVM 单测（`DraftRulesTest` / `DraftSaverTest`）、`assembleDebug` 与仪器测试编译：`DraftDaoTest`、`DraftPersistenceTest` 与 `DatabaseMigrationTest` 的 18→19 未在设备上执行。每个会话只保留一份草稿，不提供草稿箱页面；草稿不进入 `.paperchat`、搜索与统计；进程被杀最多丢最后 500ms 的输入；超过 200,000 字符的部分只在内存里，落库会被截断并在输入区提示。
 - 资料架（R-06）只跑了 JVM 单测（`LibraryRulesTest` / `DocumentTextDensityTest` / `BackupCodecTest`）、`assembleDebug` 与仪器测试编译：`LibraryDaoTest`、`LibraryPageTest`、`BackupServiceTest` 的资料用例与 `DatabaseMigrationTest` 的 19→20 均未在设备上执行；20MB PDF、1GB 配额、字体 200%、TalkBack、杀进程恢复与大文件导入耗时属人工验收项。一期挂载采用复制而非引用，同一资料在多个会话会重复占用存储（可接受，换取删除语义简单）。
+- PDF 阅读页（R-13）只跑了 JVM 单测（`PdfReaderRulesTest`）、`assembleDebug` 与仪器测试编译：`PdfReaderInstrumentedTest`（打开 / 翻页 / 跳页 / 记住页码 / 本页文字 / 问这一页文字与图片 / 扫描件保留原文 / 加密 · 损坏 · 丢失错误态）与 `PdfReaderPageTest`（页面状态、跳页校验、文本弹层、入口按钮）未在设备上执行；20MB / 500 页性能、翻页耗时、字体 200%、TalkBack、深色夜纸、旋转、低内存与真实论文排版属人工验收项。扫描版 PDF 现在同时保留源文件与最多 10 张页面图，附件目录体积约翻倍（R-13 文档已注明）。
 
 ### 7.3 后续候选（未排期）
 
@@ -2427,6 +2442,7 @@ docs/
 | D-46 | 挂载采用「复制到会话附件目录」而非引用计数：删除语义简单（删资料不影响历史消息，删会话不影响资料），一期接受同一资料在多个会话重复占用存储 |
 | D-47 | 资料架不接收扫描版 PDF：资料架没有「先转图片再发送」的上下文，明确拒绝并提示直接在会话中发送（视觉模型路径）；文本层判定与聊天附件共用 `DocumentTextDensity` |
 | D-48 | 资料随 `.paperchat` 升到 v4：`BackupLibraryDocument.entry = library/<id>/original.<ext>` 替代绝对路径，MERGE 按 `contentHash` 去重、REPLACE 按原 ID 写回新路径；v1–v3 缺省 `libraryDocuments` 为空 |
+| D-49 | PDF 阅读页只缓存当前页 ±1 且不回收正在显示的位图：翻页保留上一页避免闪白，位图交给 GC，`LruCache` 只控制引用数与 64MB 上限；扫描版 PDF 保留源文件并额外生成 `DOCUMENT` 附件（`sendPath = null`、`textTruncated = false`），计入文档、不占图片配额；问这一页的图片直接以 JPEG 字节走 `importPdfPage`，不落临时文件 |
 
 ### 10.2 仍需确认
 

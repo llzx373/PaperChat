@@ -72,6 +72,15 @@ class AppContainer(context: Context) {
         mapApiKey = BuildConfig.AMAP_WEB_KEY,
     )
     val settingsStore: SettingsStore = SettingsStore(appContext, secretStore)
+
+    /**
+     * R-13：PDF 阅读页的「上次读到第几页」。独立 `pdf_reader` 偏好文件，
+     * 不新增 Room 表，也不进入 `.paperchat` 备份。
+     */
+    val pdfPagePreferences: com.paperchat.data.pdf.PdfPagePreferences =
+        com.paperchat.data.pdf.PdfPagePreferences(
+            com.paperchat.data.pdf.SharedPreferencesPdfPageStore(appContext),
+        )
     val excerptRepository: ExcerptRepository = ExcerptRepository(
         dao = database.excerptDao(),
         chatDao = database.chatDao(),

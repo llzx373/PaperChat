@@ -80,6 +80,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
+import com.paperchat.data.pdf.PdfReaderSource
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -140,6 +141,18 @@ private sealed interface PaperPage {
     data class Library(val fromChat: Boolean = false) : PaperPage
 
     /**
+     * R-13：PDF 阅读页。
+     *
+     * [source] 只带附件 / 资料 ID，进入后由 `ChatViewModel.resolvePdfSource` 解析本地文件；
+     * [returnTo] 记录从哪进来，返回时回到聊天或资料架。
+     */
+    data class PdfReader(
+        val source: PdfReaderSource,
+        val returnTo: PdfReaderReturn = PdfReaderReturn.Chat,
+        val libraryFromChat: Boolean = false,
+    ) : PaperPage
+
+    /**
      * R-07：来源阅读页。
      *
      * [messageId] / [citationIdx] 记录「从哪条来源进来的」，摘抄时用它们作为来源消息；
@@ -154,6 +167,9 @@ private sealed interface PaperPage {
     ) : PaperPage
 }
 
+/** R-13：PDF 阅读页的返回目标。 */
+private enum class PdfReaderReturn { Chat, Library }
+
 @Composable
 fun ChatScreen(
     viewModel: ChatViewModel,
@@ -164,6 +180,7 @@ fun ChatScreen(
     excerptsViewModel: ExcerptsViewModel,
     libraryViewModel: com.paperchat.feature.library.LibraryViewModel,
     readerViewModel: ReaderViewModel,
+    pdfReaderViewModel: PdfReaderViewModel,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val excerptsState by excerptsViewModel.state.collectAsStateWithLifecycle()
@@ -189,13 +206,47 @@ fun ChatScreen(
     }
     // R-07：来源区展开状态由页面持有，进阅读页再返回时不会回到「只显示 2 条」。
     val expandedSourceMessageIds = remember { mutableStateMapOf<String, Unit>() }
+    // R-13：从 PDF 阅读页「问这一页 / 引用到输入框」返回时，把焦点送回输入框（光标在末尾）。
+    var composerFocusSignal by remember { mutableIntStateOf(0) }
+    // R-13：阅读页的页面参数存 saveable，旋转 / 进程回收后仍回到同一个 PDF（页码由偏好恢复）。
+    var savedPdfSourceKey by rememberSaveable { mutableStateOf<String?>(null) }
+    var savedPdfReturn by rememberSaveable { mutableStateOf(PdfReaderReturn.Chat.name) }
+    var savedPdfLibraryFromChat by rememberSaveable { mutableStateOf(false) }
+    // 只有「从阅读页离开」才关闭解析器；旋转导致 page 重建时不关闭。
+    var pdfReaderOpen by remember { mutableStateOf(false) }
 
     fun navigateTo(target: PaperPage, transition: PageTransitionMotion) {
+        if (target is PaperPage.PdfReader) {
+            savedPdfSourceKey = target.source.sourceKey
+            savedPdfReturn = target.returnTo.name
+            savedPdfLibraryFromChat = target.libraryFromChat
+        } else {
+            savedPdfSourceKey = null
+        }
         pageTransition = transition
         page = target
     }
 
     LaunchedEffect(Unit) { revealed = true }
+
+    // R-13：旋转 / 进程回收后恢复阅读页（page 本身不是 saveable）。
+    LaunchedEffect(Unit) {
+        val key = savedPdfSourceKey ?: return@LaunchedEffect
+        if (page != null) return@LaunchedEffect
+        val source = when {
+            key.startsWith("${PdfReaderSource.PREFIX_ATTACHMENT}:") ->
+                PdfReaderSource.Attachment(key.removePrefix("${PdfReaderSource.PREFIX_ATTACHMENT}:"))
+
+            key.startsWith("${PdfReaderSource.PREFIX_LIBRARY}:") ->
+                PdfReaderSource.Library(key.removePrefix("${PdfReaderSource.PREFIX_LIBRARY}:"))
+
+            else -> null
+        } ?: return@LaunchedEffect
+        val returnTo = runCatching { PdfReaderReturn.valueOf(savedPdfReturn) }
+            .getOrDefault(PdfReaderReturn.Chat)
+        pageTransition = PageTransitionMotion.FADE
+        page = PaperPage.PdfReader(source, returnTo, savedPdfLibraryFromChat)
+    }
 
     // R-04：应用进入后台（ON_STOP）时立即落库，进程被系统回收后仍能恢复草稿。
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -220,6 +271,17 @@ fun ChatScreen(
         if (state.ready && page != null) {
             androidx.compose.runtime.withFrameNanos { }
             activity?.reportFullyDrawn()
+        }
+    }
+
+    // R-13：只有真正离开阅读页（page 从 PdfReader 切走）才关闭 PdfRenderer / PDFBox 文档；
+    // 旋转或进程重建时先恢复同一个阅读页，不会误关。
+    LaunchedEffect(page) {
+        if (page is PaperPage.PdfReader) {
+            pdfReaderOpen = true
+        } else if (pdfReaderOpen) {
+            pdfReaderOpen = false
+            pdfReaderViewModel.close()
         }
     }
 
@@ -311,6 +373,13 @@ fun ChatScreen(
                 PaperPage.Conversations -> navigateTo(PaperPage.Chat, PageTransitionMotion.EXIT_TO_LEFT)
                 PaperPage.Map -> navigateTo(PaperPage.Chat, PageTransitionMotion.EXIT_TO_RIGHT)
                 is PaperPage.Reader -> navigateTo(PaperPage.Chat, PageTransitionMotion.EXIT_TO_RIGHT)
+                is PaperPage.PdfReader -> navigateTo(
+                    when (current.returnTo) {
+                        PdfReaderReturn.Chat -> PaperPage.Chat
+                        PdfReaderReturn.Library -> PaperPage.Library(current.libraryFromChat)
+                    },
+                    PageTransitionMotion.EXIT_TO_RIGHT,
+                )
                 PaperPage.Onboarding, null -> Unit
                 else -> navigateTo(PaperPage.Chat, PageTransitionMotion.EXIT_TO_RIGHT)
             }
@@ -344,6 +413,47 @@ fun ChatScreen(
                         onOpenPlace = { messageId, citationIdx ->
                             focusCitation = messageId to citationIdx
                             navigateTo(PaperPage.Chat, PageTransitionMotion.EXIT_TO_RIGHT)
+                        },
+                    )
+                } else if (current is PaperPage.PdfReader) {
+                    // R-13：PDF 阅读页是第二个全幅特例 —— 不套 760dp 阅读列，页面自身按
+                    // 「屏幕宽度减 32dp、最大 1,000dp」居中，宽度与阅读列解耦。
+                    val pdfSource = current.source
+                    PdfReaderRoute(
+                        viewModel = pdfReaderViewModel,
+                        source = pdfSource,
+                        hasConversation = state.conversationId != null,
+                        supportsVision = state.activeModel?.supportsVision == true,
+                        resolve = { source -> viewModel.resolvePdfSource(source) },
+                        onBack = {
+                            navigateTo(
+                                when (current.returnTo) {
+                                    PdfReaderReturn.Chat -> PaperPage.Chat
+                                    PdfReaderReturn.Library ->
+                                        PaperPage.Library(current.libraryFromChat)
+                                },
+                                PageTransitionMotion.EXIT_TO_RIGHT,
+                            )
+                        },
+                        onReturnToChat = {
+                            composerFocusSignal++
+                            navigateTo(PaperPage.Chat, PageTransitionMotion.EXIT_TO_RIGHT)
+                        },
+                        onQuotePage = { fileName, pageNumber, text, withInstruction ->
+                            viewModel.insertPdfPageQuote(
+                                fileName = fileName,
+                                pageNumber = pageNumber,
+                                text = text,
+                                withInstruction = withInstruction,
+                            )
+                        },
+                        onAttachPageImage = { fileName, pageNumber, jpeg, onResult ->
+                            viewModel.attachPdfPageImage(
+                                fileName = fileName,
+                                pageNumber = pageNumber,
+                                jpeg = jpeg,
+                                onResult = onResult,
+                            )
                         },
                     )
                 } else if (current == PaperPage.Chat) {
@@ -464,6 +574,15 @@ fun ChatScreen(
                                         domain = citation.domain.orEmpty(),
                                         messageId = citation.messageId,
                                         citationIdx = citation.idx,
+                                    ),
+                                    PageTransitionMotion.COVER_FROM_RIGHT,
+                                )
+                            },
+                            focusComposerSignal = composerFocusSignal,
+                            onOpenPdfAttachment = { attachment ->
+                                navigateTo(
+                                    PaperPage.PdfReader(
+                                        PdfReaderSource.Attachment(attachment.id),
                                     ),
                                     PageTransitionMotion.COVER_FROM_RIGHT,
                                 )
@@ -931,6 +1050,16 @@ fun ChatScreen(
                             viewModel.attachLibraryDocument(id)
                             navigateTo(PaperPage.Chat, PageTransitionMotion.EXIT_TO_RIGHT)
                         },
+                        onReadPdf = { id ->
+                            navigateTo(
+                                PaperPage.PdfReader(
+                                    source = PdfReaderSource.Library(id),
+                                    returnTo = PdfReaderReturn.Library,
+                                    libraryFromChat = current.fromChat,
+                                ),
+                                PageTransitionMotion.COVER_FROM_RIGHT,
+                            )
+                        },
                     )
                 }
                 }
@@ -966,6 +1095,10 @@ private fun ChatPage(
     expandedSourceMessageIds: Set<String> = emptySet(),
     onSourceExpandedChange: (String, Boolean) -> Unit = { _, _ -> },
     onOpenWebSource: (CitationEntity) -> Unit = {},
+    /** R-13：附件预览弹窗里的「阅读原文」；由 `ChatScreen` 负责跳页。 */
+    onOpenPdfAttachment: (AttachmentEntity) -> Unit = {},
+    /** R-13：从 PDF 阅读页返回聊天时递增，用来把焦点送回输入框。 */
+    focusComposerSignal: Int = 0,
 ) {
     val focusRequester = remember { FocusRequester() }
     val hazeState = rememberHazeState()
@@ -1003,6 +1136,13 @@ private fun ChatPage(
     val requestComposerFocus: () -> Unit = {
         focusRequester.requestFocus()
         if (state.settings.keepKeyboardEnabled) keyboard?.show()
+    }
+    // R-13：PDF 阅读页写入引用后回到聊天，焦点与光标落在输入框末尾（不自动发送）。
+    LaunchedEffect(focusComposerSignal) {
+        if (focusComposerSignal > 0) {
+            androidx.compose.runtime.withFrameNanos { }
+            requestComposerFocus()
+        }
     }
     val showEmptyHeader = messages.isEmpty() && !clarifyBusy
     val headerCount = (if (showEmptyHeader) 1 else 0) +
@@ -1967,6 +2107,11 @@ private fun ChatPage(
         AttachmentViewerDialog(
             attachment = attachment,
             onDismiss = { viewerAttachment = null },
+            // R-13：PDF 附件才显示「阅读原文」；旧扫描件没有原始 PDF，这里自然不显示。
+            onReadPdf = {
+                viewerAttachment = null
+                onOpenPdfAttachment(attachment)
+            },
         )
     }
 

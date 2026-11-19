@@ -56,6 +56,13 @@ class MainActivity : ComponentActivity() {
     private val readerViewModel: com.paperchat.feature.chat.ReaderViewModel by viewModels {
         com.paperchat.feature.chat.ReaderViewModel.factory((application as PaperChatApp).container)
     }
+    // R-13：PDF 阅读页。整页生命周期用 Activity 级 ViewModel，旋转时保留当前页与位图。
+    private val pdfReaderViewModel: com.paperchat.feature.chat.PdfReaderViewModel by viewModels {
+        com.paperchat.feature.chat.PdfReaderViewModel.factory(
+            context = applicationContext,
+            container = (application as PaperChatApp).container,
+        )
+    }
 
     private val animatorsEnabled = mutableStateOf(true)
     private val lowRamDevice = mutableStateOf(false)
@@ -144,6 +151,7 @@ class MainActivity : ComponentActivity() {
                     excerptsViewModel,
                     libraryViewModel,
                     readerViewModel,
+                    pdfReaderViewModel,
                 )
             }
         }

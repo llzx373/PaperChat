@@ -54,6 +54,11 @@ import com.paperchat.data.context.ContextOverflow
 import com.paperchat.data.context.ContextUsage
 import com.paperchat.data.context.ContextUsageEstimator
 import com.paperchat.data.noticeText
+import com.paperchat.data.pdf.PdfDocumentSource
+import com.paperchat.data.pdf.PdfPageAttachResult
+import com.paperchat.data.pdf.PdfPageImageLimit
+import com.paperchat.data.pdf.PdfReaderRules
+import com.paperchat.data.pdf.PdfReaderSource
 import com.paperchat.data.prompt.SystemPromptBuilder
 import com.paperchat.data.settings.DarkMode
 import com.paperchat.data.settings.FontScale
@@ -1667,6 +1672,150 @@ class ChatViewModel(
         viewModelScope.launch {
             val attachment = withContext(Dispatchers.IO) { repository.getAttachment(id) }
             if (attachment != null) onLoaded(attachment)
+        }
+    }
+
+    /**
+     * R-13：把阅读页的页面参数（附件 ID / 资料 ID）解析成本地 PDF。
+     *
+     * 附件读 `localPath`，资料读 `storedPath`；记录不存在或文件已丢失都返回 null，
+     * 阅读页据此进入错误态，不修改附件 / 资料的 `useCount`、`lastUsedAt`。
+     */
+    suspend fun resolvePdfSource(source: PdfReaderSource): PdfDocumentSource? =
+        withContext(Dispatchers.IO) {
+            when (source) {
+                is PdfReaderSource.Attachment -> repository.getAttachment(source.id)?.let { attachment ->
+                    PdfDocumentSource(
+                        sourceKey = source.sourceKey,
+                        file = File(attachment.localPath),
+                        displayName = attachment.fileName,
+                    )
+                }
+
+                is PdfReaderSource.Library -> libraryRepository?.get(source.id)?.let { document ->
+                    PdfDocumentSource(
+                        sourceKey = source.sourceKey,
+                        file = File(document.storedPath),
+                        displayName = document.displayName,
+                    )
+                }
+            }
+        }
+
+    /**
+     * R-13：把「问这一页 / 引用到输入框」的引用块追加到当前会话输入框，不自动发送。
+     *
+     * [withInstruction] 为 true 时补「请基于以上内容回答：」，用于「问这一页」；
+     * 「本页文字」弹层的「引用到输入框」只写引用块。文字最多 4,000 字，超长给出行内提示。
+     */
+    fun insertPdfPageQuote(
+        fileName: String,
+        pageNumber: Int,
+        text: String,
+        withInstruction: Boolean,
+    ) {
+        if (_state.value.clarifyPhase != ClarifyPhase.IDLE) {
+            _state.update { it.copy(excerptNotice = "正在等待确认，暂时无法写入输入框") }
+            return
+        }
+        if (_state.value.editingMessageId != null) {
+            _state.update { it.copy(excerptNotice = "正在编辑历史消息，暂时无法写入输入框") }
+            return
+        }
+        val slice = if (withInstruction) {
+            PdfReaderRules.buildPageAskPrompt(fileName, pageNumber, text)
+        } else {
+            PdfReaderRules.buildPageQuote(fileName, pageNumber, text)
+        }
+        if (slice.text.isBlank()) return
+        _state.update {
+            it.copy(
+                input = appendWithSpacing(it.input, slice.text),
+                error = null,
+                excerptNotice = if (slice.truncated) {
+                    "本页文字较长，已截取前 ${PdfReaderRules.ASK_MAX_CHARS} 字"
+                } else {
+                    it.excerptNotice
+                },
+            )
+        }
+        // R-04：写入的是普通草稿，与划词引用共用同一保存节奏。
+        scheduleDraftSave()
+    }
+
+    /**
+     * R-13：「问这一页」的扫描页分支 —— 把当前页 JPEG 加入草稿。
+     *
+     * 校验顺序与现有附件一致：无会话 / 编辑中 / 专家关闭附件 / 生成中 / 正在导入 /
+     * 模型不支持视觉都不加入；单条最多 4 张、草稿总量 10 张，超限提示
+     * 「图片数量已达上限，本页未加入」。成功与否通过 [onResult] 回到阅读页。
+     */
+    fun attachPdfPageImage(
+        fileName: String,
+        pageNumber: Int,
+        jpeg: ByteArray,
+        onResult: (PdfPageAttachResult) -> Unit = {},
+    ) {
+        val snapshot = _state.value
+        val conversationId = snapshot.conversationId
+
+        fun unavailable(message: String) {
+            _state.update { it.copy(attachmentNotice = message) }
+            onResult(PdfPageAttachResult.UNAVAILABLE)
+        }
+
+        if (conversationId == null) return unavailable("请先打开一个会话")
+        if (snapshot.editingMessageId != null) return unavailable("编辑消息时不能添加附件")
+        if (!snapshot.allowsAttachments) return unavailable("当前专家未启用附件")
+        if (snapshot.isStreaming) return unavailable("正在生成回复，暂时无法添加附件")
+        if (snapshot.attachmentsBusy) return unavailable("正在处理附件，请稍候")
+        if (snapshot.activeModel?.supportsVision != true) {
+            return unavailable("扫描页需要图片能力，请切换支持视觉的模型")
+        }
+
+        val imageCount = snapshot.draftAttachments.count { AttachmentKind.isImage(it.kind) }
+        val limit = PdfReaderRules.imageLimit(
+            imageCount = imageCount,
+            maxPerMessage = AttachmentProcessor.MAX_IMAGES,
+            maxTotal = AttachmentProcessor.MAX_TOTAL_IMAGES,
+        )
+        if (limit != PdfPageImageLimit.OK) {
+            _state.update { it.copy(attachmentNotice = "图片数量已达上限，本页未加入") }
+            onResult(PdfPageAttachResult.LIMIT_REACHED)
+            return
+        }
+
+        _state.update { it.copy(attachmentsBusy = true, error = null, attachmentNotice = null) }
+        viewModelScope.launch {
+            val draft = try {
+                attachmentProcessor.importPdfPage(
+                    conversationId = conversationId,
+                    pageBytes = jpeg,
+                    fileName = PdfReaderRules.pageFileName(fileName, pageNumber),
+                )
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (error: Exception) {
+                _state.update {
+                    it.copy(
+                        attachmentsBusy = false,
+                        attachmentNotice = error.message ?: "本页图片加入失败",
+                    )
+                }
+                onResult(PdfPageAttachResult.FAILED)
+                return@launch
+            }
+            if (currentConversationId != conversationId) {
+                deleteDrafts(listOf(draft))
+                _state.update { it.copy(attachmentsBusy = false) }
+                onResult(PdfPageAttachResult.UNAVAILABLE)
+                return@launch
+            }
+            applyImported(ImportOutcome(drafts = listOf(draft)), enforceImageLimit = true)
+            val added = _state.value.draftAttachments.any { it.id == draft.id }
+            onResult(
+                if (added) PdfPageAttachResult.ADDED else PdfPageAttachResult.LIMIT_REACHED,
+            )
         }
     }
 

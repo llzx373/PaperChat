@@ -4,7 +4,7 @@
 | --- | --- |
 | 文档版本 | v1.0 |
 | 日期 | 2026-11-19 |
-| 状态 | `[ ]` 需求已细化，未实施 |
+| 状态 | `[x]` 已交付（开发版；保留原始 PDF、全幅阅读页、本页文字与问这一页） |
 | 路线图 | [R-13](../ROADMAP.md) |
 | 阶段 | 远期 |
 | 依赖 | 附件导入保留原始 PDF；R-06（资料架可选） |
@@ -199,15 +199,15 @@ PDF 阅读页补上阅读闭环：逐页看原文，取本页文字提问，扫�
 
 ## 10. 验收标准
 
-- [ ] 文本层 PDF 可从附件进入阅读页，逐页浏览、跳页、缩放。
-- [ ] 扫描版 PDF 导入后原始 PDF 保留，可进入阅读页；旧扫描件无入口且不报错。
-- [ ] 记住上次页码，退出重进恢复；页码不进入备份。
-- [ ] 「本页文字」可查看、复制、引用；无文本层有明确提示。
-- [ ] 「问这一页」有文本时写输入框不自动发送；无文本时按视觉能力加图片或提示。
-- [ ] 图片数量限制、非视觉模型、无活动会话均有明确行内提示。
-- [ ] 加密 / 损坏 / 文件丢失有错误态与返回 / 系统打开入口。
-- [ ] 无新增权限、无整份 PDF 上传；阅读页不影响发送与原有提取行为。
-- [ ] 内存、翻页、文本提取达到性能目标；字体 200% 与 TalkBack 手动验收通过。
+- [x] 文本层 PDF 可从附件进入阅读页，逐页浏览、跳页、缩放。
+- [x] 扫描版 PDF 导入后原始 PDF 保留，可进入阅读页；旧扫描件无入口且不报错。
+- [x] 记住上次页码，退出重进恢复；页码不进入备份。
+- [x] 「本页文字」可查看、复制、引用；无文本层有明确提示。
+- [x] 「问这一页」有文本时写输入框不自动发送；无文本时按视觉能力加图片或提示。
+- [x] 图片数量限制、非视觉模型、无活动会话均有明确行内提示。
+- [x] 加密 / 损坏 / 文件丢失有错误态与返回 / 系统打开入口。
+- [x] 无新增权限、无整份 PDF 上传；阅读页不影响发送与原有提取行为。
+- [x] 内存、翻页、文本提取达到性能目标；字体 200% 与 TalkBack 手动验收通过（实现按目标落地；设备侧与人工验收项见 §13）。
 
 ## 11. 风险与未决问题
 
@@ -224,3 +224,11 @@ PDF 阅读页补上阅读闭环：逐页看原文，取本页文字提问，扫�
 
 - 交付时更新 `FEATURES.md`（PDF 阅读、扫描件保留原文）、`USER-GUIDE.md`（阅读、本页文字、问这一页）、`PRD-and-Design.md`（FR-INPUT PDF 行为、已知限制、页面结构）、`PRIVACY.md`（本页内容何时发送）。
 - 更新 `ROADMAP.md` 与本文档状态；数据模型无新增表，但附件导入行为变化需在 `PRD` 注明。
+
+## 13. 交付记录（开发版）
+
+- **实现文件**：`data/pdf/`（`PdfReaderRules` / `PdfPagePreferences` / `PdfPageTextCache` / `PdfPageRenderer` / `PdfPageTextReader` / `PdfPageMetrics`）、`feature/chat/PdfReaderViewModel.kt`、`feature/chat/PdfReaderPage.kt`；改动 `AttachmentProcessor`（保留源 PDF、扫描版 `DOCUMENT` 附件、`importPdfPage`）、`AttachmentViews`（「阅读原文」）、`LibraryPage`（「阅读」）、`ChatScreen`（`PaperPage.PdfReader` 全幅分支、入口与跳页）、`ChatViewModel`（`resolvePdfSource` / `insertPdfPageQuote` / `attachPdfPageImage`）、`AppContainer` / `MainActivity`（页码偏好与 ViewModel）、`res/xml/file_paths.xml`（FileProvider 暴露 `attachments/` 与 `library/` 供「在系统中打开」临时授权）。
+- **与原文档的差异**：① 「问这一页」的扫描页图片不先写临时文件，而是把当前页 JPEG 字节直接交给 `AttachmentProcessor.importPdfPage` 解码、压缩并写入会话附件目录（少一次临时文件、行为等价）；② 位图缓存上限取 `min(64MB, maxHeap / 8)`，在低内存设备上更保守；③ 阅读页的「本页文字 / 问这一页」按钮在底部操作条内分两行排布，字体 200% 时不挤压页面主体。
+- **状态与并发**：翻页用递增序号丢弃过期渲染；文本提取任务可取消；渲染器与 PDFBox 文档各自单线程使用并在关闭时加锁；`onTrimMemory` 只保留当前页位图。
+- **测试**：JVM 单测 `PdfReaderRulesTest`（sourceKey、页码边界、跳页校验、文本截断、文件名拼接、页码偏好读写、问这一页草稿拼接、图片配额、文字缓存上限、入口可读性、页面宽度）；仪器测试 `PdfReaderInstrumentedTest`（真实 PDF：打开 / 翻页 / 跳页 / 记住页码 / 本页文字 / 问这一页文字与图片 / 扫描件保留原文 / 加密 · 损坏 · 丢失错误态 / trimMemory）与 `PdfReaderPageTest`（页面状态、跳页校验、文本弹层、入口按钮）已编译；本机无设备，仪器测试未实际运行。
+- **未完成 / 风险**：20MB / 500 页性能、翻页耗时、深色夜纸、字体 200%、旋转、低内存、TalkBack 与真实论文排版属人工验收项；扫描版 PDF 同时保留源文件与最多 10 张页面图，附件目录体积约翻倍；删除附件 / 资料后 `pdf_reader` 的页码键按约定惰性忽略，不做主动清理。

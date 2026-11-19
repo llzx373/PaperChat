@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <paths>
     <cache-path name="camera" path="camera/" />
+    <!-- R-13：阅读页错误态「在系统中打开」通过 FileProvider 临时授权读取原始 PDF。 -->
+    <files-path name="attachments" path="attachments/" />
+    <files-path name="library" path="library/" />
 </paths>

@@ -52,6 +52,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.paperchat.data.library.LibraryDocumentEntity
 import com.paperchat.data.library.LibraryRules
+import com.paperchat.data.pdf.PdfReaderRules
 import com.paperchat.feature.chat.DocumentAttachmentDialog
 import com.paperchat.feature.chat.PaperIcon
 import com.paperchat.feature.chat.PaperTextButton
@@ -82,6 +83,8 @@ fun LibraryPage(
     onRename: (String, String) -> Unit,
     onDelete: (String) -> Unit,
     onMount: (String) -> Unit,
+    /** R-13：PDF 资料的「阅读」入口；页面参数只用资料 ID。 */
+    onReadPdf: (String) -> Unit = {},
     fromChat: Boolean = false,
     mountEnabled: Boolean = true,
 ) {
@@ -192,6 +195,7 @@ fun LibraryPage(
                         mountEnabled = mountEnabled,
                         onPreview = { previewing = document },
                         onMount = { onMount(document.id) },
+                        onReadPdf = { onReadPdf(document.id) },
                         onRename = { renaming = document },
                         onDelete = { deleting = document },
                     )
@@ -364,11 +368,14 @@ private fun LibraryRow(
     mountEnabled: Boolean,
     onPreview: () -> Unit,
     onMount: () -> Unit,
+    onReadPdf: () -> Unit,
     onRename: () -> Unit,
     onDelete: () -> Unit,
 ) {
     val colors = PaperTheme.colors
     val missing = !File(document.storedPath).isFile
+    // R-13：只有 PDF 且本地文件可读才显示「阅读」；扫描件在导入阶段已被拒绝，不会出现在这里。
+    val canRead = PdfReaderRules.canReadPdf(document.mimeType, document.storedPath)
     var menuOpen by remember(document.id) { mutableStateOf(false) }
     val subtitle = buildString {
         append(formatSize(document.sizeBytes))
@@ -412,6 +419,14 @@ private fun LibraryRow(
                 )
             }
         }
+        if (canRead) {
+            PaperTextButton(
+                text = "阅读",
+                onClick = onReadPdf,
+                color = colors.accent,
+                style = MaterialTheme.typography.labelMedium,
+            )
+        }
         Box {
             PaperIcon(
                 icon = Icons.Rounded.MoreVert,
@@ -434,6 +449,16 @@ private fun LibraryRow(
                         onPreview()
                     },
                 )
+                if (canRead) {
+                    DropdownMenuItem(
+                        text = { Text("阅读", style = MaterialTheme.typography.bodyMedium) },
+                        leadingIcon = { MenuIcon(Icons.Rounded.Description, colors.inkSecondary) },
+                        onClick = {
+                            menuOpen = false
+                            onReadPdf()
+                        },
+                    )
+                }
                 DropdownMenuItem(
                     text = { Text("重命名", style = MaterialTheme.typography.bodyMedium) },
                     leadingIcon = { MenuIcon(Icons.Rounded.Edit, colors.inkSecondary) },

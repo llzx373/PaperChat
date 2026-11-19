@@ -13,6 +13,7 @@
 - **输入与附件**：图片（相册 / 相机，单条最多 4 张）、PDF 文本层与扫描页、DOCX、CSV（自动识别分隔符，转 Markdown 表格）、XLSX（多工作表按序输出）、PPTX（按页输出文字）、TXT / Markdown；附件随消息持久化并计入上下文预算。
 - **草稿持久化**：输入文字与草稿附件按会话保存在本机，切走会话、按 Home 键、进程被系统回收或冷启动后都还在；切回来自动恢复，光标落在末尾、不弹键盘。草稿不进入 `.paperchat`、搜索与统计。
 - **资料架**：设置 → 数据 → 资料架，或输入区附件菜单「从资料架选择」。把 PDF（文本层）、DOCX、TXT / Markdown、CSV、XLSX、PPTX 导入本机资料库，按内容哈希去重，之后在任意会话一键挂载：复用已提取文本，不重复解析。可预览、重命名（1–120 字）、删除；扫描版 PDF 与无文字文档拒绝入库（提示直接在会话中发送）。最多 500 份 / 1GB，单文件 ≤ 20MB；导入进度可取消并回滚本次新增。资料随 `.paperchat` 导出恢复，删除资料不影响历史消息附件，删除会话也不影响资料。
+- **PDF 阅读页**：附件预览底部「阅读原文」、资料架 PDF 行内「阅读」进入全幅阅读页（不套 760dp 阅读列，宽度为屏幕减 32dp、最大 1,000dp）。逐页翻页、页码跳转、双指 1×–4× 缩放与双击 2×，记住上次读到第几页（单独 `pdf_reader` 偏好，不进备份）。「本页文字」按页提取文本、可复制或引用到输入框；「问这一页」有文本层时把本页引用块写进输入框（最多 4,000 字，**不自动发送**），扫描页在支持视觉的模型下把当前页作为图片草稿附件加入（遵守单条 4 张 / 总量 10 张）。扫描版 PDF 导入后不再删除原始 PDF，额外保留一个文档附件用于阅读；加密 / 损坏 / 文件丢失有明确错误态与「在系统中打开」。不上传整份 PDF，无新增权限、Room 表、备份字段与第三方库。
 - **网页搜索**：DeepSeek Search（默认）与 Bocha；搜索开 / 关两态，首次开启有隐私提示，回答带来源列表与可点击引用。
 - **来源阅读页**：点网页来源行即在应用内读纯文本正文（不加载图片、不执行脚本），标题、域名与抓取时间都在顶栏；抓取按「本地缓存 → DeepSeek 正文抓取 → 设备直连」回退，失败给出具体原因与「重试 / 在浏览器打开」。缓存 7 天、200 条 / 20 MB，断网可回看并标「缓存」/「缓存已过期」；正文可选中，复用划词动作（引用写回输入框但不关页、摘抄来源用文章标题）。只读 http / https，拒绝带用户名密码与本机 / 内网地址。
 - **地图与地点**：`map_search` 工具按关键词或周边检索真实地点，与网页结果共用同一套 `[n]` 引用；设置「地理参照」城市后，「附近」才有确定含义。不申请定位权限。
@@ -86,6 +87,7 @@ $env:JAVA_HOME='F:\SDK\jdk-21'
 - 长期记忆（`memory_enabled` / `memory_text`）是设置数据：上限 4,000 字、不建 Room 表、不进日志 / 统计 / 搜索 / Markdown 导出；注入统一走 `SystemPromptBuilder.build(memory = ...)`，只有对话请求传值，澄清判定、压缩、连接测试等内部请求一律不传。用户原文必须经 `SystemPromptBuilder.memoryBlock` 包 `<user_profile>` 并转义 `</user_profile>`，开关关闭或空文本不产生任何字符与空行；备份字段随 `FORMAT_VERSION` 演进（当前 v6）。
 - 换模型重答（R-12）的判定只有一个来源：`feature/chat/ModelSwitch.kt` 的 `ModelSwitchRules`（入口门控、错误可重试分类、不兼容 / 上下文 / 工具提示）。不要在 `MessageItem`、`ErrorBanner` 或 `ChatScreen` 里另写 `if`。模型是**会话级**设置：切换后顶栏立即更新、不同步全局默认模型、不回填历史统计；`ChatViewModel.confirmModelSwitch` 先复用 `applyModelSelection`（`selectModel` 的校验写库）再走 `regenerate` 的同级分支，失败不回滚。不做静默故障转移。
 - 来源阅读页（R-07）的抓取与缓存只走 `data/reader/`：URL 安全与规范化在 `ReaderUrls`、HTML → 文本在纯 JVM 的 `HtmlReader`、缓存在 `ReaderCache`（`cacheDir/reader/`）、顺序与回退在 `ReaderRepository`、直连传输规则在 `DirectPageFetcher`。不要在页面里另写一套 URL 判断或正文提取；阅读页不引入 WebView、不加载图片 / 脚本，缓存不进入 `.paperchat`、备份、统计与模型上下文。来源行点击只走 `MessageItem(onOpenWebSource)`，`[n]` 上标仍只展开来源。
+- PDF 阅读页（R-13）的纯规则只在 `data/pdf/PdfReaderRules.kt`（sourceKey、页码边界、跳页校验、4,000 / 20,000 字截断、`文件名 · 第 N 页`、问这一页草稿拼接、图片配额判定），渲染在 `PdfPageRenderer`（`PdfRenderer` + `ParcelFileDescriptor`，单线程 + 锁，最长边 2,048px、白底 ARGB_8888、`RENDER_MODE_FOR_DISPLAY`），本页文字在 `PdfPageTextReader`（PDFBox `PDFTextStripper` 单页），页码偏好在 `PdfPagePreferences`（`pdf_reader` SharedPreferences，仅按 `attachment:<id>` / `library:<id>` 记录页码，不进备份）。`PaperPage.PdfReader` 与地图一样是全幅特例，放在 `PaperAdaptivePage` 之外；`AttachmentViewerDialog` 与资料架只在「PDF 且本地文件可读」（`PdfReaderRules.canReadPdf`）时显示阅读入口，旧扫描件没有原始 PDF 时自然不显示。扫描版导入保留源 PDF 与额外 `DOCUMENT` 附件的行为在 `AttachmentProcessor.importPdf`，不要改回删除源文件。
 
 ## 测试与发布
 

@@ -58,6 +58,7 @@ import androidx.compose.ui.window.DialogProperties
 import coil3.compose.AsyncImage
 import com.paperchat.data.AttachmentEntity
 import com.paperchat.data.AttachmentKind
+import com.paperchat.data.pdf.PdfReaderRules
 import com.paperchat.data.attachments.DraftAttachment
 import com.paperchat.ui.component.saveStreamToGallery
 import com.paperchat.ui.theme.PaperTheme
@@ -273,11 +274,25 @@ private fun DocumentAttachmentRow(
 fun AttachmentViewerDialog(
     attachment: AttachmentEntity,
     onDismiss: () -> Unit,
+    /**
+     * R-13：「阅读原文」入口。只对 PDF 且本地文件可读的附件生效；
+     * 其余附件（包括旧版本扫描件）不显示按钮，也不报错。
+     */
+    onReadPdf: (() -> Unit)? = null,
 ) {
     if (AttachmentKind.isImage(attachment.kind)) {
         ImageAttachmentDialog(attachment = attachment, onDismiss = onDismiss)
     } else {
-        DocumentAttachmentDialog(attachment = attachment, onDismiss = onDismiss)
+        val readable = onReadPdf?.takeIf {
+            PdfReaderRules.canReadPdf(attachment.mimeType, attachment.localPath)
+        }
+        DocumentAttachmentDialog(
+            title = attachment.fileName,
+            text = attachment.extractedText.orEmpty(),
+            truncated = attachment.textTruncated,
+            onDismiss = onDismiss,
+            onReadPdf = readable,
+        )
     }
 }
 
@@ -433,24 +448,13 @@ private fun ZoomableImage(
     }
 }
 
-@Composable
-private fun DocumentAttachmentDialog(
-    attachment: AttachmentEntity,
-    onDismiss: () -> Unit,
-) {
-    DocumentAttachmentDialog(
-        title = attachment.fileName,
-        text = attachment.extractedText.orEmpty(),
-        truncated = attachment.textTruncated,
-        onDismiss = onDismiss,
-    )
-}
-
 /**
  * 纯文本预览对话框（R-06 起资料架复用）。
  *
  * 标题显示文件名或资料显示名；截断时附「内容已截断」说明。宽度与纸色沿用现有
  * `Dialog`，不新增全屏 WebView，也不做 Markdown 渲染。
+ *
+ * R-13：PDF 附件在底部多一个「阅读原文」，与「关闭」同层级；[onReadPdf] 为空时不显示。
  */
 @Composable
 internal fun DocumentAttachmentDialog(
@@ -458,6 +462,7 @@ internal fun DocumentAttachmentDialog(
     text: String,
     truncated: Boolean,
     onDismiss: () -> Unit,
+    onReadPdf: (() -> Unit)? = null,
 ) {
     val colors = PaperTheme.colors
 
@@ -514,6 +519,24 @@ internal fun DocumentAttachmentDialog(
                         modifier = Modifier
                             .heightIn(max = 420.dp)
                             .verticalScroll(rememberScrollState()),
+                    )
+                }
+            }
+            if (onReadPdf != null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    PaperTextButton(
+                        text = "关闭",
+                        onClick = onDismiss,
+                        color = colors.inkTertiary,
+                    )
+                    PaperTextButton(
+                        text = "阅读原文",
+                        onClick = onReadPdf,
+                        color = colors.accent,
                     )
                 }
             }

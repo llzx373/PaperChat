@@ -1,0 +1,601 @@
+package com.paperchat.feature.chat
+
+import android.content.ComponentCallbacks2
+import android.content.Context
+import android.graphics.Bitmap
+import android.util.LruCache
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import com.paperchat.AppContainer
+import com.paperchat.data.pdf.PdfAskPayload
+import com.paperchat.data.pdf.PdfDocumentException
+import com.paperchat.data.pdf.PdfDocumentSource
+import com.paperchat.data.pdf.PdfPageMetrics
+import com.paperchat.data.pdf.PdfPageRenderer
+import com.paperchat.data.pdf.PdfPageTextCache
+import com.paperchat.data.pdf.PdfPageTextReader
+import com.paperchat.data.pdf.PdfPagePreferences
+import com.paperchat.data.pdf.PdfReaderRules
+import com.paperchat.data.pdf.PdfReaderSource
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
+import java.io.File
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.roundToInt
+
+/** 阅读页三态：正在打开、已就绪（当前页 + 总页数）、失败（具体原因）。 */
+sealed interface PdfReaderStatus {
+    data object Opening : PdfReaderStatus
+
+    data class Ready(val pageIndex: Int, val pageCount: Int) : PdfReaderStatus
+
+    data class Error(val reason: String, val fileMissing: Boolean) : PdfReaderStatus
+}
+
+/** 本页文字弹层的四态。 */
+sealed interface PdfPageTextState {
+    data object Loading : PdfPageTextState
+
+    data class Content(val text: String, val truncated: Boolean) : PdfPageTextState
+
+    data object Empty : PdfPageTextState
+
+    data class Failed(val reason: String) : PdfPageTextState
+}
+
+data class PdfPageTextSheet(
+    val pageIndex: Int,
+    val state: PdfPageTextState,
+)
+
+data class PdfReaderUiState(
+    val sourceKey: String = "",
+    val title: String = "",
+    val status: PdfReaderStatus = PdfReaderStatus.Opening,
+    /** 当前显示的页面位图；翻页时保留上一页直到新页渲染完成，避免闪白。 */
+    val image: Bitmap? = null,
+    val imagePageIndex: Int = -1,
+    val sheet: PdfPageTextSheet? = null,
+    val notice: String? = null,
+    val filePath: String? = null,
+) {
+    val ready: PdfReaderStatus.Ready? get() = status as? PdfReaderStatus.Ready
+
+    val pageIndex: Int get() = ready?.pageIndex ?: imagePageIndex.coerceAtLeast(0)
+
+    val pageCount: Int get() = ready?.pageCount ?: 0
+
+    val pageNumber: Int get() = pageIndex + 1
+}
+
+/**
+ * R-13：PDF 阅读页的状态持有者。
+ *
+ * 渲染与文本提取各自跑在单线程 IO 上下文中；`PdfRenderer` 与 `PDFBox` 的实例只在
+ * 对应线程使用，关闭时再各自加锁。翻页用递增序号丢弃过期渲染，文本提取可取消；
+ * 离开页面时关闭原生资源、清空位图缓存，并把最后页码立即写入 SharedPreferences。
+ */
+class PdfReaderViewModel(
+    context: Context,
+    private val preferences: PdfPagePreferences,
+) : ViewModel() {
+
+    private val appContext = context.applicationContext
+    private val rendererDispatcher = Dispatchers.IO.limitedParallelism(1)
+    private val textDispatcher = Dispatchers.IO.limitedParallelism(1)
+
+    private val _state = MutableStateFlow(PdfReaderUiState())
+    val state = _state.asStateFlow()
+
+    private val bitmapCache = object : LruCache<Int, Bitmap>(PdfPageMetrics.cacheBudgetBytes()) {
+        override fun sizeOf(key: Int, value: Bitmap): Int = value.byteCount
+    }
+    private val textCache = PdfPageTextCache()
+
+    private var renderer: PdfPageRenderer? = null
+    private var textReader: PdfPageTextReader? = null
+    private var document: PdfDocumentSource? = null
+    private var openedSourceKey: String? = null
+
+    private var openJob: Job? = null
+    private var renderJob: Job? = null
+    private var textJob: Job? = null
+    private var pageSaveJob: Job? = null
+    private var renderSeq = 0
+    private var viewportWidthDp = 0f
+    private var lastRenderedWidthPx = 0
+
+    /**
+     * 打开一个来源。同一来源且渲染器仍在时直接复用（旋转 / 重进不重新打开文件）；
+     * 否则清掉上一份资源，按 [resolve] 找到本地文件后打开渲染器。
+     *
+     * [resolve] 由调用方注入（附件走 `AttachmentEntity.localPath`，资料走
+     * `LibraryDocumentEntity.storedPath`），找不到文件时进入错误态。
+     */
+    fun open(
+        source: PdfReaderSource,
+        resolve: suspend (PdfReaderSource) -> PdfDocumentSource?,
+    ) {
+        if (source.sourceKey == openedSourceKey && renderer != null) {
+            val status = _state.value.status
+            if (status is PdfReaderStatus.Ready || status is PdfReaderStatus.Opening) return
+        }
+        cancelJobs()
+        closeResources()
+        openedSourceKey = source.sourceKey
+        document = null
+        viewportWidthDp = 0f
+        lastRenderedWidthPx = 0
+        bitmapCache.evictAll()
+        textCache.clear()
+        _state.value = PdfReaderUiState(
+            sourceKey = source.sourceKey,
+            status = PdfReaderStatus.Opening,
+        )
+
+        openJob = viewModelScope.launch {
+            val resolved = try {
+                resolve(source)
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (error: Exception) {
+                null
+            }
+            if (resolved == null) {
+                fail(PdfPageRenderer.ERROR_MISSING, fileMissing = true)
+                return@launch
+            }
+            document = resolved
+            _state.update {
+                it.copy(
+                    title = resolved.displayName.trim().ifBlank { it.title },
+                    filePath = resolved.file.absolutePath,
+                )
+            }
+            openRenderer(resolved)
+        }
+    }
+
+    private suspend fun openRenderer(resolved: PdfDocumentSource) {
+        val opened = withContext(rendererDispatcher) {
+            runCatching { PdfPageRenderer.open(resolved.file) }
+        }
+        val renderer = opened.getOrElse { error ->
+            fail(
+                reason = (error as? PdfDocumentException)?.reason
+                    ?: error.message
+                    ?: PdfPageRenderer.ERROR_CORRUPT,
+                fileMissing = !resolved.file.isFile,
+            )
+            return
+        }
+        this.renderer = renderer
+        val pageCount = withContext(rendererDispatcher) { renderer.pageCount }
+        if (pageCount <= 0) {
+            fail("PDF 没有页面", fileMissing = false)
+            return
+        }
+        val pageNumber = preferences.resolvedPageNumber(resolved.sourceKey, pageCount)
+        val pageIndex = PdfReaderRules.pageIndexOf(pageNumber, pageCount)
+        _state.update {
+            it.copy(status = PdfReaderStatus.Ready(pageIndex = pageIndex, pageCount = pageCount))
+        }
+        renderPage(pageIndex)
+    }
+
+    private fun fail(reason: String, fileMissing: Boolean) {
+        closeResources()
+        _state.update {
+            it.copy(status = PdfReaderStatus.Error(reason = reason, fileMissing = fileMissing))
+        }
+    }
+
+    /** 翻到指定 0 基页；越界夹取，同一页不重复渲染。 */
+    fun goToPage(pageIndex: Int) {
+        val ready = _state.value.ready ?: return
+        val target = pageIndex.coerceIn(0, ready.pageCount - 1)
+        if (target == ready.pageIndex && _state.value.imagePageIndex == target) return
+        _state.update {
+            it.copy(
+                status = ready.copy(pageIndex = target),
+                notice = null,
+            )
+        }
+        schedulePageSave(target)
+        renderPage(target)
+    }
+
+    fun nextPage() {
+        val ready = _state.value.ready ?: return
+        goToPage(PdfReaderRules.nextPageIndex(ready.pageIndex, ready.pageCount))
+    }
+
+    fun previousPage() {
+        val ready = _state.value.ready ?: return
+        goToPage(PdfReaderRules.previousPageIndex(ready.pageIndex, ready.pageCount))
+    }
+
+    /** 跳页输入：非法时返回 false，界面据此显示「请输入 1–M」。 */
+    fun jumpTo(input: String): Boolean {
+        val ready = _state.value.ready ?: return false
+        return when (val result = PdfReaderRules.parseJump(input, ready.pageCount)) {
+            is com.paperchat.data.pdf.PdfJumpResult.Jump -> {
+                goToPage(result.pageNumber - 1)
+                true
+            }
+
+            is com.paperchat.data.pdf.PdfJumpResult.Invalid -> {
+                _state.update { it.copy(notice = result.message) }
+                false
+            }
+        }
+    }
+
+    /** 跳页提示（非法输入等）由界面负责显示，这里只记录 / 清除。 */
+    fun showNotice(text: String?) {
+        _state.update { it.copy(notice = text) }
+    }
+
+    fun consumeNotice() {
+        _state.update { it.copy(notice = null) }
+    }
+
+    /** Compose 测量到的可用宽度（dp）；宽度明显变化时按新宽度重渲染当前页。 */
+    fun setViewportWidth(widthDp: Float) {
+        if (widthDp <= 0f) return
+        viewportWidthDp = widthDp
+        val ready = _state.value.ready ?: return
+        val px = targetWidthPx()
+        if (lastRenderedWidthPx <= 0 || abs(px - lastRenderedWidthPx) <= lastRenderedWidthPx * 0.05f) {
+            return
+        }
+        bitmapCache.evictAll()
+        renderPage(ready.pageIndex)
+    }
+
+    private fun renderPage(index: Int) {
+        val renderer = renderer ?: return
+        val seq = ++renderSeq
+        renderJob?.cancel()
+
+        val cached = bitmapCache.get(index)
+        if (cached != null) {
+            applyImage(index, cached, seq)
+            renderJob = viewModelScope.launch { prefetchNeighbours(index, seq) }
+            return
+        }
+
+        renderJob = viewModelScope.launch {
+            val widthPx = targetWidthPx()
+            val rendered = withContext(rendererDispatcher) {
+                runCatching { renderer.renderPage(index, widthPx) }.getOrNull()
+            }
+            if (seq != renderSeq) return@launch
+            if (rendered == null) {
+                _state.update { it.copy(notice = "第 ${index + 1} 页渲染失败") }
+                return@launch
+            }
+            lastRenderedWidthPx = widthPx
+            bitmapCache.put(index, rendered)
+            trimBitmapCache(index)
+            applyImage(index, rendered, seq)
+            prefetchNeighbours(index, seq)
+        }
+    }
+
+    private fun applyImage(index: Int, bitmap: Bitmap, seq: Int) {
+        if (seq != renderSeq) return
+        _state.update { current ->
+            if (current.imagePageIndex == index && current.image === bitmap) {
+                current
+            } else {
+                current.copy(image = bitmap, imagePageIndex = index)
+            }
+        }
+    }
+
+    /** 当前页前后各一页的预渲染；最多 3 张，失败静默忽略。 */
+    private suspend fun prefetchNeighbours(index: Int, seq: Int) {
+        val renderer = renderer ?: return
+        val pageCount = _state.value.ready?.pageCount ?: return
+        val widthPx = targetWidthPx()
+        for (neighbour in listOf(index - 1, index + 1)) {
+            if (seq != renderSeq) return
+            if (neighbour < 0 || neighbour >= pageCount) continue
+            if (bitmapCache.get(neighbour) != null) continue
+            val bitmap = withContext(rendererDispatcher) {
+                runCatching { renderer.renderPage(neighbour, widthPx) }.getOrNull()
+            } ?: continue
+            bitmapCache.put(neighbour, bitmap)
+            trimBitmapCache(_state.value.ready?.pageIndex ?: index)
+        }
+    }
+
+    /** 位图缓存只保留当前页 ±1；更远的页移除引用，交给 GC 释放。 */
+    private fun trimBitmapCache(currentIndex: Int) {
+        val min = currentIndex - PdfReaderRules.CACHE_NEIGHBOUR_PAGES
+        val max = currentIndex + PdfReaderRules.CACHE_NEIGHBOUR_PAGES
+        bitmapCache.snapshot().keys.toList().forEach { key ->
+            if (key !in min..max) bitmapCache.remove(key)
+        }
+    }
+
+    private fun targetWidthPx(): Int = PdfPageMetrics.targetWidthPx(
+        availableWidthDp = viewportWidthDp,
+        density = appContext.resources.displayMetrics.density,
+        screenWidthPx = appContext.resources.displayMetrics.widthPixels,
+    )
+
+    /** 打开本页文字弹层（Loading → 内容 / 空 / 失败）。 */
+    fun openPageText(pageIndex: Int) {
+        _state.update {
+            it.copy(
+                sheet = PdfPageTextSheet(pageIndex, PdfPageTextState.Loading),
+                notice = null,
+            )
+        }
+        extractPageText(pageIndex)
+    }
+
+    fun retryPageText() {
+        val sheet = _state.value.sheet ?: return
+        _state.update { it.copy(sheet = sheet.copy(state = PdfPageTextState.Loading)) }
+        extractPageText(sheet.pageIndex)
+    }
+
+    fun closePageText() {
+        textJob?.cancel()
+        textJob = null
+        _state.update { it.copy(sheet = null) }
+    }
+
+    private fun extractPageText(pageIndex: Int) {
+        textJob?.cancel()
+        val cached = textCache.get(pageIndex)
+        if (cached != null) {
+            showSheetText(pageIndex, cached)
+            return
+        }
+        val resolved = document ?: return
+        textJob = viewModelScope.launch {
+            val extracted = withContext(textDispatcher) {
+                try {
+                    textReaderFor(resolved).pageText(pageIndex)
+                } catch (cancel: CancellationException) {
+                    throw cancel
+                } catch (error: Exception) {
+                    null
+                }
+            }
+            if (extracted == null) {
+                _state.update { current ->
+                    if (current.sheet?.pageIndex != pageIndex) {
+                        current
+                    } else {
+                        current.copy(
+                            sheet = current.sheet.copy(
+                                state = PdfPageTextState.Failed("本页文字读取失败"),
+                            ),
+                        )
+                    }
+                }
+                return@launch
+            }
+            textCache.put(pageIndex, extracted)
+            showSheetText(pageIndex, extracted)
+        }
+    }
+
+    private fun showSheetText(pageIndex: Int, text: String) {
+        val slice = PdfReaderRules.limitText(text, PdfReaderRules.SHEET_MAX_CHARS)
+        val state = if (slice.text.isBlank()) {
+            PdfPageTextState.Empty
+        } else {
+            PdfPageTextState.Content(text = slice.text, truncated = slice.truncated)
+        }
+        _state.update { current ->
+            if (current.sheet?.pageIndex != pageIndex) {
+                current
+            } else {
+                current.copy(sheet = current.sheet.copy(state = state))
+            }
+        }
+    }
+
+    /**
+     * 「问这一页」：取本页文字（最多 4,000 字）；没有文本层时按视觉能力渲染当前页 JPEG。
+     * 阅读页不直接发消息，只把结果交给界面去写输入框或加入草稿。
+     */
+    fun requestAsk(pageIndex: Int, supportsVision: Boolean, onResult: (PdfAskPayload) -> Unit) {
+        val resolved = document
+        if (resolved == null) {
+            onResult(PdfAskPayload.Failed(PdfPageRenderer.ERROR_MISSING))
+            return
+        }
+        viewModelScope.launch {
+            val text = pageTextForAsk(pageIndex, resolved)
+            if (!text.isNullOrBlank()) {
+                onResult(PdfAskPayload.Text(text))
+                return@launch
+            }
+            if (!supportsVision) {
+                onResult(PdfAskPayload.Failed("扫描页需要图片能力，请切换支持视觉的模型"))
+                return@launch
+            }
+            val jpeg = renderPageJpeg(pageIndex)
+            if (jpeg == null) {
+                onResult(PdfAskPayload.Failed("本页图片生成失败"))
+            } else {
+                onResult(PdfAskPayload.Image(jpeg))
+            }
+        }
+    }
+
+    private suspend fun pageTextForAsk(pageIndex: Int, resolved: PdfDocumentSource): String? {
+        val text = textCache.get(pageIndex) ?: run {
+            val extracted = withContext(textDispatcher) {
+                try {
+                    textReaderFor(resolved).pageText(pageIndex)
+                } catch (cancel: CancellationException) {
+                    throw cancel
+                } catch (error: Exception) {
+                    null
+                }
+            } ?: return null
+            textCache.put(pageIndex, extracted)
+            extracted
+        }
+        val slice = PdfReaderRules.limitText(text, PdfReaderRules.ASK_MAX_CHARS)
+        return slice.text.takeIf { it.isNotBlank() }
+    }
+
+    /** 当前页 JPEG：长边 ≤ 1,568px、质量 85、单张 ≤ 3MB。 */
+    private suspend fun renderPageJpeg(pageIndex: Int): ByteArray? {
+        val renderer = renderer ?: return null
+        val cached = bitmapCache.get(pageIndex)
+        val source = cached ?: withContext(rendererDispatcher) {
+            runCatching {
+                renderer.renderPage(
+                    pageIndex,
+                    targetWidthPx(),
+                    PdfReaderRules.ASK_IMAGE_MAX_LONG_EDGE,
+                )
+            }.getOrNull()
+        } ?: return null
+        return withContext(Dispatchers.Default) {
+            compressJpeg(source, PdfReaderRules.ASK_IMAGE_MAX_LONG_EDGE)
+        }
+    }
+
+    private fun compressJpeg(source: Bitmap, maxLongEdge: Int): ByteArray? {
+        val longest = max(source.width, source.height)
+        val scaled = if (longest > maxLongEdge) {
+            val scale = maxLongEdge.toFloat() / longest
+            Bitmap.createScaledBitmap(
+                source,
+                (source.width * scale).roundToInt().coerceAtLeast(1),
+                (source.height * scale).roundToInt().coerceAtLeast(1),
+                true,
+            )
+        } else {
+            source
+        }
+        return try {
+            var quality = PdfReaderRules.ASK_IMAGE_QUALITY
+            var bytes: ByteArray
+            while (true) {
+                val output = ByteArrayOutputStream()
+                scaled.compress(Bitmap.CompressFormat.JPEG, quality, output)
+                bytes = output.toByteArray()
+                if (bytes.size <= PdfReaderRules.ASK_IMAGE_MAX_BYTES || quality <= 40) break
+                quality -= 15
+            }
+            bytes.takeIf { it.isNotEmpty() }
+        } finally {
+            if (scaled !== source) scaled.recycle()
+        }
+    }
+
+    private fun schedulePageSave(pageIndex: Int) {
+        val sourceKey = _state.value.sourceKey
+        if (sourceKey.isBlank()) return
+        pageSaveJob?.cancel()
+        pageSaveJob = viewModelScope.launch {
+            delay(PdfReaderRules.PAGE_SAVE_DEBOUNCE_MS)
+            preferences.savePageNumber(sourceKey, pageIndex + 1)
+        }
+    }
+
+    /** 退出页面 / 进程回收前立即写入最后页码。 */
+    fun flushPage() {
+        pageSaveJob?.cancel()
+        pageSaveJob = null
+        val current = _state.value
+        if (current.sourceKey.isBlank()) return
+        val ready = current.ready ?: return
+        preferences.savePageNumber(current.sourceKey, ready.pageIndex + 1)
+    }
+
+    /** 内存压力：清空非当前页的位图缓存，当前页保留。 */
+    fun onTrimMemory(level: Int) {
+        if (level < ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) return
+        val current = _state.value.ready?.pageIndex ?: return
+        bitmapCache.snapshot().keys.toList().forEach { key ->
+            if (key != current) bitmapCache.remove(key)
+        }
+    }
+
+    /** 返回 / 切页时调用：写入页码、取消未完成任务、关闭 PdfRenderer 与 PDFBox 文档。 */
+    fun close() {
+        flushPage()
+        cancelJobs()
+        closeResources()
+        openedSourceKey = null
+        document = null
+        bitmapCache.evictAll()
+        textCache.clear()
+        _state.update { it.copy(sheet = null, notice = null) }
+    }
+
+    private fun cancelJobs() {
+        openJob?.cancel()
+        renderJob?.cancel()
+        textJob?.cancel()
+        openJob = null
+        renderJob = null
+        textJob = null
+        renderSeq++
+    }
+
+    private fun closeResources() {
+        val currentRenderer = renderer
+        renderer = null
+        runCatching { currentRenderer?.close() }
+        val currentReader = textReader
+        textReader = null
+        runCatching { currentReader?.close() }
+    }
+
+    @Synchronized
+    private fun textReaderFor(resolved: PdfDocumentSource): PdfPageTextReader =
+        textReader ?: PdfPageTextReader(appContext, resolved.file).also { textReader = it }
+
+    override fun onCleared() {
+        flushPage()
+        cancelJobs()
+        closeResources()
+        bitmapCache.evictAll()
+        textCache.clear()
+        super.onCleared()
+    }
+
+    companion object {
+        const val ERROR_TITLE = "无法打开这个 PDF"
+
+        fun factory(context: Context, container: AppContainer): ViewModelProvider.Factory =
+            viewModelFactory {
+                initializer {
+                    PdfReaderViewModel(
+                        context = context,
+                        preferences = container.pdfPagePreferences,
+                    )
+                }
+            }
+    }
+}
+
+/** 阅读页错误态「在系统中打开」需要的文件对象；文件已丢失时返回 null。 */
+fun PdfReaderUiState.readableFile(): File? =
+    filePath?.let { File(it) }?.takeIf { it.isFile }

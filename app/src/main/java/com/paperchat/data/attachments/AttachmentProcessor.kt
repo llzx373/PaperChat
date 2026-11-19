@@ -123,6 +123,52 @@ class AttachmentProcessor(
         )
     }
 
+    /**
+     * R-13：把阅读页渲染出的当前页保存为草稿图片附件。
+     *
+     * 输入是阅读页压好的 JPEG 字节（长边 ≤ 1,568px、质量 85）；这里再按附件管道统一
+     * 校验体积、必要时降质 / 降采样，最终单张 ≤ 3MB。文件名由调用方给出
+     * （`文件名 · 第 N 页`），不占文档配额。
+     */
+    suspend fun importPdfPage(
+        conversationId: String,
+        pageBytes: ByteArray,
+        fileName: String,
+    ): DraftAttachment = withContext(Dispatchers.IO) {
+        val decoded = pageBytes
+            .takeIf { it.isNotEmpty() }
+            ?.let { data -> BitmapFactory.decodeByteArray(data, 0, data.size) }
+            ?: error("页面图片解析失败")
+
+        val longest = max(decoded.width, decoded.height)
+        val bitmap = if (longest > TARGET_LONG_EDGE) {
+            val scale = TARGET_LONG_EDGE.toFloat() / longest
+            val scaled = Bitmap.createScaledBitmap(
+                decoded,
+                (decoded.width * scale).roundToInt().coerceAtLeast(1),
+                (decoded.height * scale).roundToInt().coerceAtLeast(1),
+                true,
+            )
+            if (scaled !== decoded) decoded.recycle()
+            scaled
+        } else {
+            decoded
+        }
+
+        val saved = writeJpeg(conversationId, bitmap)
+        DraftAttachment(
+            id = UUID.randomUUID().toString(),
+            kind = AttachmentKind.IMAGE,
+            fileName = fileName.trim().ifBlank { "PDF 页面" },
+            mimeType = SEND_IMAGE_MIME,
+            sizeBytes = saved.file.length(),
+            localPath = saved.file.absolutePath,
+            sendPath = saved.file.absolutePath,
+            width = saved.width,
+            height = saved.height,
+        )
+    }
+
     private fun mapSnapshotFileName(base: String): String {
         val name = base.trim().ifBlank { "地图快照" }
         val lower = name.lowercase()
@@ -344,8 +390,21 @@ class AttachmentProcessor(
         val pages = renderPdfPages(conversationId, file, displayName)
         if (pages.isEmpty()) error("PDF 页面渲染失败")
         notices += "扫描版 PDF 已转为 ${pages.size} 页图片发送"
-        file.delete()
-        return pages
+        // R-13：不再删除源 PDF。额外保留一个文档附件用于阅读原文；它计入文档数量、
+        // 不占图片配额，发送时只随消息进入「扫描版 PDF，共 N 页」这一行上下文。
+        val document = DraftAttachment(
+            id = UUID.randomUUID().toString(),
+            kind = AttachmentKind.DOCUMENT,
+            fileName = displayName,
+            mimeType = PDF_MIME,
+            sizeBytes = file.length(),
+            localPath = file.absolutePath,
+            sendPath = null,
+            extractedText = "扫描版 PDF，共 ${pdf.pageCount} 页。原始文件保留用于阅读。",
+            textTruncated = false,
+            sortOrder = pages.size,
+        )
+        return pages + document
     }
 
     private fun renderPdfPages(
