@@ -125,6 +125,9 @@ class BackupService(
                     if (mode == BackupRestoreMode.REPLACE) {
                         dao.deleteAllUsageRecords()
                         dao.deleteAllExcerpts()
+                        // R-04：草稿不进入 .paperchat；REPLACE 恢复后清空本地草稿记录，
+                        // 旧草稿文件交给随后的 cleanupOrphans 处理。MERGE 不动本地草稿。
+                        database.draftDao().clearAll()
                         dao.deleteAllConversations()
                         dao.deleteAllProviders()
                         dao.deleteAllExperts()

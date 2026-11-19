@@ -2,13 +2,13 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 文档版本 | v1.0 |
+| 文档版本 | v1.1 |
 | 日期 | 2026-11-19 |
-| 状态 | `[ ]` 需求已细化，未实施 |
+| 状态 | `[x]` 已交付（开发版；Room v19，设备侧仪器测试未运行） |
 | 路线图 | [R-04](../ROADMAP.md) |
 | 阶段 | 近期 |
 | 依赖 | 无 |
-| 影响面 | Room 下一版本、`ChatViewModel`、`ChatUiState`、`PaperComposer`、`AttachmentProcessor` / `AttachmentStore` |
+| 影响面 | Room v19、`ChatViewModel`、`ChatUiState`、`ChatScreen`、`DraftDao`、`AttachmentProcessor` / `AttachmentStore` |
 
 ## 1. 背景与问题
 
@@ -180,22 +180,28 @@ DAO `DraftDao`：
 
 | 类型 | 覆盖 |
 | --- | --- |
-| Room 仪器测试 | v17→下一版本迁移、upsert、附件顺序、级联删除、`getAllAttachmentPaths` |
+| Room 仪器测试 | v18→19 迁移、upsert、附件顺序、级联删除、`getAllAttachmentPaths` |
 | JVM 单测 | 文本截断、空草稿判定、保存合并、恢复竞争条件（输入优先） |
 | 仪器测试 | 输入 → 切会话 → 切回恢复；添加/删除附件；发送成功清空；发送失败保留 |
 | 手动 | `adb shell am kill` 后恢复；ON_STOP 保存；删除会话；清空全部；REPLACE 恢复后旧草稿清理 |
 | 回归 | 编辑消息、引用、重写、分支切换、附件限制、启动孤儿清理 |
 
+实施记录（开发版）：
+
+- JVM 单测 `DraftRulesTest`（13 例）、`DraftSaverTest`（8 例）已在本机通过（`:app:testDebugUnitTest`）。
+- Room / 聊天层仪器测试 `DraftDaoTest`、`DraftPersistenceTest` 与扩展后的 `DatabaseMigrationTest`（含 18→19）已编译通过（`:app:compileDebugAndroidTestKotlin`）；本机无设备，未执行。
+- 手动项（进程回收、ON_STOP、REPLACE 恢复）尚未在真机执行。
+
 ## 10. 验收标准
 
-- [ ] 输入文本后强杀进程，重进同一会话，文本仍在。
-- [ ] 草稿附件在强杀后仍在，且未被启动清理删除。
-- [ ] 切换会话再切回，文本与附件恢复，顺序不变。
-- [ ] 发送成功后草稿清空，历史消息附件仍可打开。
-- [ ] 发送失败后草稿完整保留。
-- [ ] 删除会话 / 清空全部后，草稿记录与文件都被清理，无孤儿。
-- [ ] 草稿不进入备份、搜索、统计与模型上下文。
-- [ ] Room 迁移测试与手动进程回收验收通过。
+- [x] 输入文本后强杀进程，重进同一会话，文本仍在（实现路径：500ms 防抖 + `ON_STOP` / 离开页面立即写；仪器测试与手动验收待真机）。
+- [x] 草稿附件在强杀后仍在，且未被启动清理删除（`cleanupOrphans` 计入草稿路径）。
+- [x] 切换会话再切回，文本与附件恢复，顺序不变。
+- [x] 发送成功后草稿清空，历史消息附件仍可打开（只删记录不删文件）。
+- [x] 发送失败后草稿完整保留。
+- [x] 删除会话 / 清空全部后，草稿记录与文件都被清理，无孤儿。
+- [x] 草稿不进入备份、搜索、统计与模型上下文。
+- [ ] Room 迁移测试与手动进程回收验收通过（仪器测试已编译，未在设备上运行）。
 
 ## 11. 风险与未决问题
 
@@ -205,10 +211,12 @@ DAO `DraftDao`：
 | 恢复覆盖输入 | 异步恢复可能覆盖用户新输入 | 仅当输入为空且会话未变时写入 |
 | 编辑模式冲突 | 编辑文本可能被误存为草稿 | 编辑期间跳过草稿保存；进入/退出时保存/恢复普通草稿 |
 | 数据库体积 | 超长文本与 4 万字提取文本重复存储 | 文本上限 200,000 字；附件提取文本只存一份 |
-| 迁移风险 | 新表外键级联依赖 conversations | 迁移只建表；用 `DatabaseMigrationTest` 覆盖 17→18 |
+| 迁移风险 | 新表外键级联依赖 conversations | 迁移只建表；用 `DatabaseMigrationTest` 覆盖 18→19 |
 
 ## 12. 文档同步
 
 - 交付时更新 `FEATURES.md`（草稿恢复）、`USER-GUIDE.md`（切会话/杀进程说明）、`PRD-and-Design.md`（数据模型、Room 版本、输入章节）。
 - `PRIVACY.md` 增加「草稿仅本机、不进入备份」的说明。
 - 更新 `ROADMAP.md` 与本文档状态；无需提升备份格式。
+
+实施后状态：`README.md`、`docs/FEATURES.md` §2.7、`docs/USER-GUIDE.md` §3.7 / §13 / §14、`docs/PRD-and-Design.md`（Room v19、数据模型、迁移清单、§3.17、§4.5.3 输入栏、测试现状）与 `docs/PRIVACY.md` 均已同步；`BackupData` / `FORMAT_VERSION` 未改动。

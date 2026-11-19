@@ -18,7 +18,10 @@ import com.paperchat.data.ClarificationEntity
 import com.paperchat.data.ContextCapsuleEntity
 import com.paperchat.data.ConversationBundle
 import com.paperchat.data.ConversationRepository
+import com.paperchat.data.DraftDao
 import com.paperchat.data.EnabledModel
+import com.paperchat.data.toDraftAttachment
+import com.paperchat.data.toEntity
 import com.paperchat.data.ExpertDraft
 import com.paperchat.data.ExpertEntity
 import com.paperchat.data.ExpertRepository
@@ -112,6 +115,8 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
@@ -138,6 +143,7 @@ class ChatViewModel(
     private val usageRecorder: UsageRecorder? = null,
     private val usageRepository: UsageRepository? = null,
     private val excerptRepository: ExcerptRepository? = null,
+    private val draftDao: DraftDao? = null,
     private val recoverLocalData: () -> Unit = {},
 ) : ViewModel() {
 
@@ -163,6 +169,18 @@ class ChatViewModel(
     private var clarificationsJob: Job? = null
     private var analyzingSourceText: String? = null
     private var clearingConversations = false
+
+    // R-04：草稿文本的防抖 / 串行写入器。会话尚未创建时 schedule/flush 直接跳过，
+    // 由会话创建后的补写负责。
+    private val draftSaver = DraftSaver(
+        scope = viewModelScope,
+        writer = { snapshot -> persistDraft(snapshot) },
+    )
+    private var draftRestoreJob: Job? = null
+    private var draftNoticeJob: Job? = null
+
+    // 草稿附件记录与文件的写入串行化：保证「先删记录再删文件」的顺序不被并发打乱。
+    private val draftMutex = Mutex()
 
     private val json = Json {
         ignoreUnknownKeys = true
@@ -506,7 +524,11 @@ class ChatViewModel(
         streamJob?.cancel()
         compactJob?.cancel()
         clarifyJob?.cancel()
-        discardDraftFiles()
+        // R-04：先把当前会话草稿落库（文件与记录都保留），再切走并清空内存草稿；
+        // 目标会话的草稿在下面异步读取，加载期间用户输入优先。
+        saveCurrentDraftNow()
+        draftRestoreJob?.cancel()
+        draftSaver.cancel()
         currentConversationId = conversationId
         messageLimit = INITIAL_MESSAGE_LIMIT
 
@@ -548,6 +570,9 @@ class ChatViewModel(
                 activeExpert = it.experts.firstOrNull { expert ->
                     expert.id == conversation?.expertId
                 },
+                input = "",
+                draftAttachments = emptyList(),
+                attachmentNotice = null,
                 messages = emptyList(),
                 generationOverrides = generationOverrides,
                 contextCapsules = emptyList(),
@@ -629,6 +654,8 @@ class ChatViewModel(
 
         viewModelScope.launch { resolveActiveForCurrentConversation() }
         viewModelScope.launch { restorePendingClarification(conversationId) }
+        // R-04：冷启动进入初始会话与普通切换都走这里恢复草稿。
+        restoreDraftFor(conversationId)
     }
 
     private suspend fun restorePendingClarification(conversationId: String) {
@@ -727,18 +754,29 @@ class ChatViewModel(
 
     fun newConversation() {
         if (_state.value.clarifyPhase != ClarifyPhase.IDLE) return
-        discardDraftFiles()
+        // R-04：当前会话没有消息时复用空会话并清空草稿；有消息时先落库再新建会话。
+        draftRestoreJob?.cancel()
         if (_state.value.messages.isEmpty()) {
+            // 当前会话没有消息：复用空会话，清空当前草稿（记录与文件一起删）。
+            val reuseConversationId = currentConversationId
+            val discarded = _state.value.draftAttachments
+            draftSaver.cancel()
             _state.update {
                 it.copy(
                     input = "",
+                    draftAttachments = emptyList(),
+                    attachmentNotice = null,
                     error = null,
                     searchNotice = null,
                     editingMessageId = null,
                 )
             }
+            if (reuseConversationId != null) {
+                viewModelScope.launch { deleteDraftWithFiles(reuseConversationId, discarded) }
+            }
             return
         }
+        saveCurrentDraftNow()
         viewModelScope.launch {
             val state = _state.value
             val defaultActive = withContext(Dispatchers.IO) { providerRepository.defaultActive() }
@@ -752,6 +790,8 @@ class ChatViewModel(
             _state.update {
                 it.copy(
                     input = "",
+                    draftAttachments = emptyList(),
+                    attachmentNotice = null,
                     error = null,
                     searchNotice = null,
                     editingMessageId = null,
@@ -834,7 +874,11 @@ class ChatViewModel(
 
     fun clearAllConversations() {
         if (_state.value.clarifyPhase != ClarifyPhase.IDLE) return
-        discardDraftFiles()
+        // R-04：清空全部会删掉所有会话与附件目录，草稿记录随之级联清除；
+        // 先停掉待写入任务，避免清空后又写回一条悬空草稿。
+        draftSaver.cancel()
+        draftRestoreJob?.cancel()
+        _state.update { it.copy(input = "", draftAttachments = emptyList(), attachmentNotice = null) }
         clearingConversations = true
         viewModelScope.launch {
             try {
@@ -929,7 +973,13 @@ class ChatViewModel(
         ) {
             return
         }
-        if (currentConversationId == conversationId) discardDraftFiles()
+        if (currentConversationId == conversationId) {
+            // R-04：删除当前会话进入新的空会话，草稿记录随会话级联删除、文件随目录删除，
+            // 不恢复旧草稿。
+            draftSaver.cancel()
+            draftRestoreJob?.cancel()
+            _state.update { it.copy(input = "", draftAttachments = emptyList(), attachmentNotice = null) }
+        }
         viewModelScope.launch {
             if (currentConversationId == conversationId) {
                 streamJob?.cancelAndJoin()
@@ -966,7 +1016,277 @@ class ChatViewModel(
     }
 
     fun updateInput(value: String) {
-        _state.update { it.copy(input = value, error = null) }
+        val previous = _state.value.input
+        _state.update {
+            it.copy(
+                input = value,
+                error = null,
+                // 超长只在跨过上限的那一刻提示一次，之后不再每敲一个字都弹。
+                attachmentNotice = if (
+                    !DraftRules.isOversize(previous) &&
+                    DraftRules.isOversize(value) &&
+                    it.attachmentNotice != DraftRules.OVERSIZE_NOTICE
+                ) {
+                    DraftRules.OVERSIZE_NOTICE
+                } else {
+                    it.attachmentNotice
+                },
+            )
+        }
+        scheduleDraftSave()
+    }
+
+    /** R-04：应用进入后台（ON_STOP）或离开对话页时立即落库，不等 500ms 防抖。 */
+    fun flushDraft() {
+        saveCurrentDraftNow()
+    }
+
+    // ---- R-04 草稿持久化 ----------------------------------------------------
+
+    /**
+     * 输入防抖保存。编辑历史消息时编辑文本只存在内存，不写草稿；会话尚未创建
+     * （`currentConversationId == null`）时跳过，由创建后的补写负责。
+     */
+    private fun scheduleDraftSave() {
+        if (_state.value.editingMessageId != null) return
+        val conversationId = currentConversationId ?: return
+        val state = _state.value
+        draftSaver.schedule(conversationId, state.input, state.draftAttachments.size)
+    }
+
+    /** 立即保存当前会话的普通草稿（切换 / 新建会话、发送、ON_STOP、离开页面）。 */
+    private fun saveCurrentDraftNow() {
+        if (_state.value.editingMessageId != null) return
+        val conversationId = currentConversationId ?: return
+        val state = _state.value
+        draftSaver.flush(conversationId, state.input, state.draftAttachments.size)
+    }
+
+    /**
+     * 把一份草稿快照写进 `drafts`。
+     *
+     * 文本与附件都空时删除 `drafts` 行，避免留空记录；写入失败只记录错误，不改内存，
+     * 下一次防抖或关键时刻的立即保存会重试。日志不记录正文。
+     */
+    private suspend fun persistDraft(snapshot: DraftSaver.DraftSnapshot) {
+        val dao = draftDao ?: return
+        try {
+            withContext(Dispatchers.IO) {
+                if (DraftRules.isEmptyDraft(snapshot.text, snapshot.attachmentCount)) {
+                    dao.deleteDraftText(snapshot.conversationId)
+                } else {
+                    dao.upsertText(
+                        conversationId = snapshot.conversationId,
+                        text = DraftRules.persistedText(snapshot.text),
+                        updatedAt = snapshot.updatedAt,
+                    )
+                }
+            }
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (error: Exception) {
+            logDraftError("save", snapshot.conversationId, error)
+        }
+    }
+
+    private fun logDraftError(action: String, conversationId: String?, error: Throwable) {
+        // 只记录会话 ID 与错误类型，不记录草稿正文。
+        android.util.Log.w(
+            "PaperChatDraft",
+            "draft $action failed conversation=$conversationId type=${error.javaClass.simpleName}",
+        )
+    }
+
+    private fun showDraftNotice(message: String) {
+        _state.update { it.copy(attachmentNotice = message) }
+        draftNoticeJob?.cancel()
+        draftNoticeJob = viewModelScope.launch {
+            delay(DraftRules.NOTICE_DURATION_MS)
+            if (_state.value.attachmentNotice == message) {
+                _state.update { it.copy(attachmentNotice = null) }
+            }
+        }
+    }
+
+    private data class RestoredDraft(
+        val text: String,
+        val attachments: List<DraftAttachment>,
+        val notice: String? = null,
+    )
+
+    /**
+     * 读取目标会话的草稿；逐条校验附件 `localPath` 可读，缺失的记录直接删除并汇总提示。
+     * 不重新提取附件文本，沿用库里的 `extractedText`。
+     */
+    private suspend fun loadDraft(conversationId: String): RestoredDraft? {
+        val dao = draftDao ?: return null
+        return try {
+            withContext(Dispatchers.IO) {
+                val draft = dao.getDraft(conversationId)
+                val rows = dao.getAttachments(conversationId)
+                val available = mutableListOf<DraftAttachment>()
+                var missing = 0
+                rows.forEach { row ->
+                    val file = File(row.localPath)
+                    if (row.localPath.isNotBlank() && file.isFile && file.canRead()) {
+                        available += row.toDraftAttachment()
+                    } else {
+                        dao.deleteAttachment(row.id)
+                        missing++
+                    }
+                }
+                val text = draft?.text.orEmpty()
+                if (text.isEmpty() && available.isEmpty()) {
+                    null
+                } else {
+                    RestoredDraft(
+                        text = text,
+                        attachments = available.mapIndexed { index, draftAttachment ->
+                            draftAttachment.copy(sortOrder = index)
+                        },
+                        notice = DraftRules.missingAttachmentNotice(missing),
+                    )
+                }
+            }
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (error: Exception) {
+            logDraftError("restore", conversationId, error)
+            null
+        }
+    }
+
+    /**
+     * 异步恢复目标会话草稿。
+     *
+     * 只在仍然停留在目标会话、且用户还没有输入 / 添加附件时写 UI：加载期间用户开始
+     * 输入时保留用户输入，旧草稿仍留在库里，下次进入再恢复。
+     */
+    private fun restoreDraftFor(conversationId: String) {
+        draftRestoreJob?.cancel()
+        if (draftDao == null) return
+        draftRestoreJob = viewModelScope.launch {
+            val restored = loadDraft(conversationId) ?: return@launch
+            val state = _state.value
+            if (
+                !DraftRules.shouldApplyRestoredDraft(
+                    currentConversationId = currentConversationId,
+                    targetConversationId = conversationId,
+                    currentInput = state.input,
+                    currentAttachmentCount = state.draftAttachments.size,
+                )
+            ) {
+                return@launch
+            }
+            if (state.editingMessageId != null) return@launch
+            _state.update {
+                it.copy(
+                    input = restored.text,
+                    draftAttachments = restored.attachments,
+                    attachmentNotice = restored.notice ?: it.attachmentNotice,
+                )
+            }
+            if (restored.notice != null) showDraftNotice(restored.notice)
+        }
+    }
+
+    /** 附件记录整体重写：既保持 `sortOrder`，也顺带清掉已删除的记录。 */
+    private suspend fun writeDraftAttachments(
+        conversationId: String,
+        attachments: List<DraftAttachment>,
+    ): Boolean {
+        val dao = draftDao ?: return true
+        return try {
+            draftMutex.withLock {
+                withContext(Dispatchers.IO) {
+                    val now = System.currentTimeMillis()
+                    dao.deleteAllAttachments(conversationId)
+                    if (attachments.isNotEmpty()) {
+                        dao.insertAttachments(
+                            attachments.mapIndexed { index, draft ->
+                                draft.copy(sortOrder = index).toEntity(conversationId, now)
+                            },
+                        )
+                    }
+                }
+            }
+            true
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (error: Exception) {
+            logDraftError("attachments", conversationId, error)
+            false
+        }
+    }
+
+    /** 发送成功：删记录，**不删文件**（消息附件已接管同一路径）。 */
+    private suspend fun clearDraftRecords(conversationId: String) {
+        draftSaver.cancel()
+        val dao = draftDao ?: return
+        try {
+            draftMutex.withLock {
+                withContext(Dispatchers.IO) { dao.deleteDraft(conversationId) }
+            }
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (error: Exception) {
+            logDraftError("clear", conversationId, error)
+        }
+    }
+
+    /** 删除草稿记录与文件（新建复用空会话、删除会话、清空全部、手动清空时使用）。 */
+    private suspend fun deleteDraftWithFiles(conversationId: String, attachments: List<DraftAttachment>) {
+        val dao = draftDao
+        try {
+            draftMutex.withLock {
+                withContext(Dispatchers.IO) {
+                    dao?.deleteDraft(conversationId)
+                    attachments.forEach { attachmentProcessor.deleteDraft(it) }
+                }
+            }
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (error: Exception) {
+            logDraftError("delete", conversationId, error)
+        }
+    }
+
+    /** 文本与附件都空时删掉 `drafts` 行，避免留下空记录（手动清空输入 / 清空附件）。 */
+    private suspend fun pruneEmptyDraftText(conversationId: String) {
+        val dao = draftDao ?: return
+        if (_state.value.input.isNotBlank()) return
+        if (_state.value.draftAttachments.isNotEmpty()) return
+        try {
+            withContext(Dispatchers.IO) { dao.deleteDraftText(conversationId) }
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (error: Exception) {
+            logDraftError("prune", conversationId, error)
+        }
+    }
+
+    /** 发送失败时草稿记录可能已被清理，按当前内存状态重写一次。 */
+    private fun rewriteDraftAfterFailedSend(conversationId: String?, text: String, drafts: List<DraftAttachment>) {
+        if (conversationId == null) return
+        if (_state.value.editingMessageId != null) return
+        val dao = draftDao ?: return
+        draftSaver.cancel()
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                try {
+                    dao.upsertText(
+                        conversationId = conversationId,
+                        text = DraftRules.persistedText(text),
+                        updatedAt = System.currentTimeMillis(),
+                    )
+                } catch (cancel: CancellationException) {
+                    throw cancel
+                } catch (error: Exception) {
+                    logDraftError("rewrite-text", conversationId, error)
+                }
+            }
+            writeDraftAttachments(conversationId, drafts)
+        }
     }
 
     fun attachImages(uris: List<Uri>) {
@@ -1165,6 +1485,8 @@ class ChatViewModel(
                                 ),
                             )
                         }
+                        // R-04：快照附件同样立即落库。
+                        persistAcceptedDrafts(listOf(draft), _state.value.draftAttachments)
                     }
                 }
             } catch (cancel: CancellationException) {
@@ -1181,21 +1503,64 @@ class ChatViewModel(
 
     fun removeDraftAttachment(id: String) {
         val draft = _state.value.draftAttachments.firstOrNull { it.id == id } ?: return
-        _state.update { state ->
-            state.copy(
-                draftAttachments = state.draftAttachments
-                    .filterNot { it.id == id }
-                    .mapIndexed { index, item -> item.copy(sortOrder = index) },
-            )
+        val remaining = _state.value.draftAttachments
+            .filterNot { it.id == id }
+            .mapIndexed { index, item -> item.copy(sortOrder = index) }
+        _state.update { state -> state.copy(draftAttachments = remaining) }
+        val conversationId = currentConversationId
+        viewModelScope.launch {
+            // R-04：先删记录，再删文件，保证不会出现「记录指向已删文件」。
+            draftMutex.withLock {
+                val dao = draftDao
+                if (dao != null) {
+                    try {
+                        withContext(Dispatchers.IO) { dao.deleteAttachment(id) }
+                    } catch (cancel: CancellationException) {
+                        throw cancel
+                    } catch (error: Exception) {
+                        logDraftError("delete-attachment", conversationId, error)
+                    }
+                }
+                if (conversationId != null && dao != null) {
+                    withContext(Dispatchers.IO) {
+                        dao.deleteAllAttachments(conversationId)
+                        if (remaining.isNotEmpty()) {
+                            val now = System.currentTimeMillis()
+                            dao.insertAttachments(
+                                remaining.mapIndexed { index, attachment ->
+                                    attachment.copy(sortOrder = index).toEntity(conversationId, now)
+                                },
+                            )
+                        }
+                    }
+                }
+                withContext(Dispatchers.IO) { attachmentProcessor.deleteDraft(draft) }
+                if (conversationId != null) pruneEmptyDraftText(conversationId)
+            }
         }
-        deleteDrafts(listOf(draft))
     }
 
     fun clearDraftAttachments() {
         val drafts = _state.value.draftAttachments
         if (drafts.isEmpty()) return
         _state.update { it.copy(draftAttachments = emptyList(), attachmentNotice = null) }
-        deleteDrafts(drafts)
+        val conversationId = currentConversationId
+        viewModelScope.launch {
+            draftMutex.withLock {
+                val dao = draftDao
+                if (dao != null && conversationId != null) {
+                    try {
+                        withContext(Dispatchers.IO) { dao.deleteAllAttachments(conversationId) }
+                    } catch (cancel: CancellationException) {
+                        throw cancel
+                    } catch (error: Exception) {
+                        logDraftError("clear-attachments", conversationId, error)
+                    }
+                }
+                withContext(Dispatchers.IO) { drafts.forEach { attachmentProcessor.deleteDraft(it) } }
+                if (conversationId != null) pruneEmptyDraftText(conversationId)
+            }
+        }
     }
 
     fun clearAttachmentNotice() {
@@ -1207,13 +1572,6 @@ class ChatViewModel(
             val attachment = withContext(Dispatchers.IO) { repository.getAttachment(id) }
             if (attachment != null) onLoaded(attachment)
         }
-    }
-
-    private fun discardDraftFiles() {
-        val drafts = _state.value.draftAttachments
-        if (drafts.isEmpty()) return
-        _state.update { it.copy(draftAttachments = emptyList(), attachmentNotice = null) }
-        deleteDrafts(drafts)
     }
 
     private suspend fun runImport(block: suspend () -> ImportOutcome): ImportOutcome? = try {
@@ -1277,6 +1635,53 @@ class ChatViewModel(
             )
         }
         if (dropped.isNotEmpty()) deleteDrafts(dropped)
+        persistAcceptedDrafts(outcome.drafts, merged)
+    }
+
+    /**
+     * R-04：附件添加成功后立即写 `draft_attachments`（不防抖）。
+     *
+     * 写失败时回滚：把这些附件从内存与磁盘移除并提示，避免出现「输入区有附件、
+     * 进程被杀后消失」的不一致。
+     */
+    private fun persistAcceptedDrafts(added: List<DraftAttachment>, merged: List<DraftAttachment>) {
+        if (added.isEmpty()) return
+        val conversationId = currentConversationId ?: return
+        val dao = draftDao ?: return
+        val accepted = merged.mapIndexed { index, draft -> draft.copy(sortOrder = index) }
+        viewModelScope.launch {
+            draftMutex.withLock {
+                val ok = try {
+                    withContext(Dispatchers.IO) {
+                        dao.deleteAllAttachments(conversationId)
+                        val now = System.currentTimeMillis()
+                        dao.insertAttachments(
+                            accepted.map { it.toEntity(conversationId, now) },
+                        )
+                    }
+                    true
+                } catch (cancel: CancellationException) {
+                    throw cancel
+                } catch (error: Exception) {
+                    logDraftError("add-attachments", conversationId, error)
+                    false
+                }
+                if (!ok) {
+                    val addedIds = added.map { it.id }.toSet()
+                    _state.update { state ->
+                        state.copy(
+                            draftAttachments = state.draftAttachments
+                                .filterNot { it.id in addedIds }
+                                .mapIndexed { index, draft -> draft.copy(sortOrder = index) },
+                            error = "草稿附件保存失败，已撤回",
+                        )
+                    }
+                    withContext(Dispatchers.IO) {
+                        added.forEach { attachmentProcessor.deleteDraft(it) }
+                    }
+                }
+            }
+        }
     }
 
     private fun previewOfDrafts(drafts: List<DraftAttachment>): String {
@@ -1325,6 +1730,8 @@ class ChatViewModel(
         }
 
         val editingId = snapshot.editingMessageId
+        // R-04：发送开始前取消还没到期的防抖写入，避免「刚清空输入就被旧任务写空草稿」。
+        draftSaver.cancel()
         if (
             ClarifyProtocol.shouldClarify(
                 expertRules = snapshot.activeExpert?.rules,
@@ -1481,6 +1888,10 @@ class ChatViewModel(
         clarification: PendingClarification?,
     ) {
         var messageWritten = false
+        // R-04：发送前立即落库（编辑历史消息时不写草稿）；发送成功后只删记录、不删文件。
+        if (editingId == null) {
+            draftSaver.writeNow(conversationId, text, drafts.size)
+        }
         _state.update {
             it.copy(
                 isStreaming = true,
@@ -1540,6 +1951,7 @@ class ChatViewModel(
                         },
                     )
                 }
+                rewriteDraftAfterFailedSend(conversationId, text, drafts)
                 return
             }
 
@@ -1573,6 +1985,8 @@ class ChatViewModel(
                     clarificationId = clarification?.id,
                 )
                 messageWritten = true
+                // R-04：消息附件已接管同一路径的文件，这里只删草稿记录、不删文件。
+                clearDraftRecords(conversationId)
                 if (clarification != null) {
                     _state.update {
                         it.copy(
@@ -1659,6 +2073,10 @@ class ChatViewModel(
                 clarifyPhase = if (clarification != null) ClarifyPhase.AWAITING else it.clarifyPhase,
                 pendingClarification = clarification ?: it.pendingClarification,
             )
+        }
+        // R-04：发送失败要保住草稿——记录可能已被清理，按恢复出来的内容重写一次。
+        if (clarification == null && editingId == null) {
+            rewriteDraftAfterFailedSend(currentConversationId, text, drafts)
         }
     }
 
@@ -1813,6 +2231,8 @@ class ChatViewModel(
 
             else -> Unit
         }
+        // R-04：取消澄清把问题文本退回输入框，按普通草稿保存。
+        scheduleDraftSave()
     }
 
     fun clearClarifyNotice() {
@@ -1899,6 +2319,8 @@ class ChatViewModel(
         val current = _state.value.input
         val next = if (current.isBlank()) "$quote\n\n" else "$quote\n\n$current"
         _state.update { it.copy(input = next, editingMessageId = null, error = null) }
+        // R-04：引用写入普通草稿。
+        scheduleDraftSave()
     }
 
     /** 摘抄本的「引用到输入框」：与消息级引用同一套追加规则，超出上限时行内提示。 */
@@ -1925,6 +2347,7 @@ class ChatViewModel(
                 },
             )
         }
+        scheduleDraftSave()
     }
 
     fun showExcerptNotice(message: String) {
@@ -1991,16 +2414,24 @@ class ChatViewModel(
                 excerptNotice = notice ?: it.excerptNotice,
             )
         }
+        // R-04：划词动作写入的是普通草稿。
+        scheduleDraftSave()
     }
 
     fun startEdit(messageId: String) {
         if (_state.value.clarifyPhase != ClarifyPhase.IDLE) return
         val message = _state.value.messages.firstOrNull { it.id == messageId } ?: return
         if (message.role != MessageRole.USER) return
-        discardDraftFiles()
+        // R-04：进入编辑前保存普通草稿（记录与文件都保留），编辑文本只存在内存；
+        // 取消编辑后按库里仍存在的普通草稿恢复。
+        saveCurrentDraftNow()
+        draftSaver.cancel()
+        draftRestoreJob?.cancel()
         _state.update {
             it.copy(
                 input = message.content,
+                draftAttachments = emptyList(),
+                attachmentNotice = null,
                 editingMessageId = messageId,
                 error = null,
             )
@@ -2008,7 +2439,8 @@ class ChatViewModel(
     }
 
     fun cancelEdit() {
-        _state.update { it.copy(editingMessageId = null, input = "") }
+        _state.update { it.copy(editingMessageId = null, input = "", draftAttachments = emptyList()) }
+        currentConversationId?.let { restoreDraftFor(it) }
     }
 
     fun completeOnboarding() {
@@ -4061,6 +4493,7 @@ class ChatViewModel(
                     usageRecorder = container.usageRecorder,
                     usageRepository = container.usageRepository,
                     excerptRepository = container.excerptRepository,
+                    draftDao = container.draftDao,
                     recoverLocalData = container::recoverLocalData,
                 )
             }

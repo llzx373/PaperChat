@@ -47,6 +47,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -77,6 +78,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.paperchat.data.AttachmentEntity
 import com.paperchat.data.AttachmentKind
@@ -162,6 +166,16 @@ fun ChatScreen(
     }
 
     LaunchedEffect(Unit) { revealed = true }
+
+    // R-04：应用进入后台（ON_STOP）时立即落库，进程被系统回收后仍能恢复草稿。
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, viewModel) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) viewModel.flushDraft()
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     LaunchedEffect(state.ready) {
         if (state.ready && page == null) {
@@ -711,6 +725,10 @@ private fun ChatPage(
     val keyboard = LocalSoftwareKeyboardController.current
     val scope = rememberCoroutineScope()
     val colors = PaperTheme.colors
+    // R-04：离开对话页（返回键或切到设置 / 会话列表）时立即落库。
+    DisposableEffect(viewModel) {
+        onDispose { viewModel.flushDraft() }
+    }
     val messages = state.messages
     val hasOmitted = state.omittedMessages > 0 && messages.isNotEmpty()
     val hasHistoryOmitted = state.historyOmittedMessages > 0 && messages.isNotEmpty()

@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.Room
 import com.paperchat.data.ConversationRepository
 import com.paperchat.data.DatabaseMigrations
+import com.paperchat.data.DraftDao
 import com.paperchat.data.ExcerptRepository
 import com.paperchat.data.ExpertRepository
 import com.paperchat.data.PaperChatDatabase
@@ -35,6 +36,7 @@ class AppContainer(context: Context) {
     private val secretStore: SecretStore = SecretStore(appContext)
 
     val attachmentStore: AttachmentStore = AttachmentStore(appContext)
+    val draftDao: DraftDao = database.draftDao()
     val attachmentProcessor: AttachmentProcessor = AttachmentProcessor(
         appContext,
         attachmentStore,

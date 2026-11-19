@@ -11,7 +11,7 @@
 | 当前版本 | `0.4.0-25`（仅 Debug） |
 | 目标版本 | `1.0.0` |
 | SDK | minSdk 35 / targetSdk 36 / compileSdk 37 |
-| 数据库 | Room v18 |
+| 数据库 | Room v19 |
 | 备份格式 | `.paperchat` v3 |
 
 状态标记：`[x]` 当前已实现；`[~]` 已实现但仍有后续收尾；`[ ]` 当前版本未包含。
@@ -930,6 +930,35 @@ C-8（FR-MAP-16 会话包导出地图图片）已交付，见上文「FR-MAP-16 
 - 标题高亮沿用 `washHighlight` 的 240ms 过渡，1.4 秒后清除。
 - 标题纯文本由 `flattenInlineText` 展平：`Text` / `Code` 原文、`Link` 取子节点、`Citation` 输出 `[n]`、`Math` 输出 LaTeX、`Break` 变空格、`Styled` 递归、`ImageRef` 取 alt。
 
+### 3.17 草稿持久化（R-04）
+
+详细行为、边界与验收见 [R-04 草稿持久化](./roadmap/R-04-draft-persistence.md)。本节记录当前实现口径。
+
+#### FR-DRAFT-01 数据与写入 `[x]`
+
+- 表 `drafts`（`conversationId` 主键 + 外键级联、`text` 默认 `''`、`updatedAt`）与 `draft_attachments`（`id` 主键、`conversationId` 外键级联 + 索引、附件字段同 `attachments`、`sortOrder` / `createdAt`），迁移 `18→19` 只建表与索引，不回填旧数据。
+- 纯规则集中在 `feature/chat/DraftRules.kt`：200,000 字符上限（`persistedText` 不切断代理对）、空草稿判定（文本空白且无附件）、恢复竞争判定与提示文案；调度在 `feature/chat/DraftSaver.kt`：500ms 防抖、`Mutex` 串行、`flush` 立即写、`cancel` 丢弃未到期任务。
+- 输入后 500ms 防抖写入；切换会话、新建会话、发送前、`ON_STOP`、离开对话页立即写入；写失败只记录会话 ID 与错误类型，不改内存，下一次保存重试。会话还没创建（`conversationId == null`）时跳过。
+- 文本超过 200,000 字符时内存保留全文、落库截断，并在输入区提示一次「草稿过长，超出部分不会保存」；文本空白且没有草稿附件时删除 `drafts` 行。
+
+#### FR-DRAFT-02 草稿附件 `[x]`
+
+- 添加成功后立即写 `draft_attachments`（不防抖），写失败回滚文件并从输入区移除，提示「草稿附件保存失败，已撤回」；删除时先删记录再删文件，顺序由 `draftMutex` 串行保证。
+- 文件仍在 `filesDir/attachments/<conversationId>/`；草稿附件的 `localPath` / `sendPath` 计入 `cleanupOrphans` 的已知路径，冷启动不会误删。
+- 恢复时逐条校验 `localPath` 可读：缺失的删记录并汇总提示「N 个草稿附件已丢失」；不重新提取文本，沿用库里的 `extractedText`。
+
+#### FR-DRAFT-03 会话切换与恢复 `[x]`
+
+- `selectConversation`：先保存当前草稿（记录与文件都保留）→ 清空输入 / 草稿附件 / 错误 / 编辑态 → 异步读目标草稿 → 仅当仍在该会话、`input` 为空且没有新附件时写入 UI；加载期间用户开始输入则保留用户输入，旧草稿留在库里。冷启动进入初始会话走同一条路径。
+- 恢复后光标位于文本末尾、不自动弹键盘；不新增草稿箱入口，也不显示「草稿」标签。
+- `newConversation`：当前会话没有消息时清空当前草稿（记录 + 文件）；有消息时新会话草稿为空。删除当前会话 / 清空全部：草稿记录随会话级联删除、文件随目录删除，进入新的空会话，不恢复旧草稿。
+
+#### FR-DRAFT-04 编辑、发送与清理 `[x]`
+
+- 编辑历史消息：进入前保存普通草稿，编辑文本不写草稿，取消编辑后按库里的普通草稿恢复。
+- 发送成功：删 `drafts` / `draft_attachments` 记录，**不删文件**（消息附件接管同一路径），清空内存草稿；发送失败（`restoreFailedSend`）：保留文件与记录并按 UI 内容重写一次。
+- 备份：草稿不进入 `.paperchat`，`BackupData` 与 `FORMAT_VERSION` 不变；REPLACE 恢复后 `DraftDao.clearAll()`，MERGE 不动本地草稿。
+
 ---
 
 ## 4. 视觉与动效设计
@@ -1138,6 +1167,7 @@ InkPageTransition(
 - 模型品牌图标按钮与专家 chip 位于顶栏；标题点击打开对话设置。
 - 编辑中显示「正在编辑这条消息，发送后创建新分支，原对话保留」。
 - 澄清期间输入栏替换为「正在确认问题… / 等待你确认 · 取消」。
+- 草稿自动保存（R-04）：切换会话 / 冷启动后恢复文本与草稿附件，无「已恢复草稿」提示、不显示「草稿」标签；光标置于末尾且不自动弹键盘。草稿附件丢失与草稿过长走输入区 `attachmentNotice` 行内提示，3 秒自动消失。
 
 #### 4.5.4 会话列表
 
@@ -1448,11 +1478,36 @@ excerpts(
   updatedAt INTEGER NOT NULL,
   UNIQUE(dedupeKey)
 )
+
+drafts(                              -- R-04，每个会话最多一行
+  conversationId TEXT PRIMARY KEY REFERENCES conversations(id) ON DELETE CASCADE,
+  text TEXT NOT NULL DEFAULT '',     -- 落库前截断到 200,000 字符
+  updatedAt INTEGER NOT NULL
+)
+
+draft_attachments(                   -- R-04，草稿附件，无 messageId
+  id TEXT PRIMARY KEY,
+  conversationId TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+  kind TEXT NOT NULL,
+  fileName TEXT NOT NULL,
+  mimeType TEXT NOT NULL,
+  sizeBytes INTEGER NOT NULL,
+  localPath TEXT NOT NULL,
+  sendPath TEXT,
+  width INTEGER,
+  height INTEGER,
+  extractedText TEXT,
+  textTruncated INTEGER NOT NULL,
+  sortOrder INTEGER NOT NULL,
+  createdAt INTEGER NOT NULL
+)
 ```
 
 `usage_records` 不设置级联外键；供应商 / 模型名称使用请求时快照，删除业务数据后仍保留统计。
 
 `excerpts` 同样不设外键：删除会话只让来源失效（读取时用 `EXISTS` 判断会话与消息是否还在），摘抄与 `sourceTitle` 快照继续保留。
+
+`drafts` / `draft_attachments` 都带 `conversations` 级联外键：删除会话、清空全部时草稿记录随会话一起消失，文件由 `AttachmentStore.deleteConversation` / `clearAll` 删除目录。`draft_attachments` 建 `conversationId` 索引。草稿**不进入** `.paperchat`、模型上下文、搜索与统计；`cleanupOrphans` 的已知路径集合包含草稿的 `localPath` / `sendPath`，避免冷启动误删草稿文件，REPLACE 恢复备份后调用 `DraftDao.clearAll()` 清空本地草稿。
 
 #### 迁移清单
 
@@ -1475,6 +1530,7 @@ excerpts(
 | `15→16` | citations 增加 `kind` / `latitude` / `longitude` / `address` / `distanceMeters` |
 | `16→17` | citations 增加 `routeJson` |
 | `17→18` | 新建 excerpts 及 `createdAt` / `conversationId` / `messageId` / 唯一 `dedupeKey` 索引 |
+| `18→19` | 新建 drafts / draft_attachments 及 `draft_attachments.conversationId` 索引；只建表，不回填旧草稿 |
 
 迁移原则：
 
@@ -1781,7 +1837,7 @@ class AmapWebClient(
 
 ### 5.11 测试现状
 
-当前共有 56 个单元测试文件（380 个用例）与 30 个仪器测试文件，覆盖：
+当前共有 60 个单元测试文件（446 个用例）与 34 个仪器测试文件，覆盖：
 
 #### 单元测试（JVM）
 
@@ -1795,13 +1851,14 @@ class AmapWebClient(
 - 渲染：`MarkdownParserTest`（含 `map` 围栏：合法数组 / 单对象、缺 name、坐标越界或只给一半、非数字坐标、非法 JSON、空数组、非对象条目、超过 5 个截断、未闭合围栏、逐字符流式不抛异常、`inlinePlaceUri` 与导出文本）、`MarkdownParserPerformanceTest`、`CodeHighlighterTest`、`TableColumnWidthTest`、`PaperColorContrastTest`、`PaperToneTest`、`PaperPageInsetTest`、`EmptyChatLayoutTest`。
 - 划词动作：`SelectionActionsTest`（引用块逐行前缀、600 字 / 12 行截断与 `…`、空行追加、已有内容不被覆盖、三句固定指令、连续动作顺序、流式 / 澄清 / 编辑门控、截断提示文案）。
 - 会话内查找与大纲：`ConversationFindTest`（查询归一化与空白折叠、128 字截断不切断代理对、流式与空白消息排除、大小写不敏感与代码块命中、消息级去重、结果顺序、上一个 / 下一个循环、标题展平、40 字截断、H1–H3 与嵌套标题过滤、800 字 / 3 标题准入、20 项上限与隐藏计数）。
+- 草稿：`DraftRulesTest`（200,000 字符截断、代理对不被切断、空草稿判定、附件丢失文案、恢复竞争以输入优先）、`DraftSaverTest`（防抖合并、串行且顺序稳定、立即写、取消、会话未创建时跳过）。
 - 设置 / 动效：`MotionPolicyTest`、`PageTransitionStyleTest`、`UsageHeatmapTest`。
 
 #### 仪器测试（Room / Compose）
 
-- 数据库：`DatabaseMigrationTest`（1→18，含 `16→17`、`17→18` 与迁移后的摘抄读写）、`ChatDaoTest`（含归档过滤）、`ExcerptDaoTest`（唯一去重键、搜索转义、来源有效性投影、Flow 计数）、`ConversationBranchTest`、`ProviderRepositoryTest`、`ExpertRepositoryTest`、`UsageRepositoryTest`。
+- 数据库：`DatabaseMigrationTest`（1→19，含 `16→17`、`17→18`、`18→19` 与迁移后的摘抄、草稿读写及级联删除）、`ChatDaoTest`（含归档过滤）、`DraftDaoTest`（upsert、附件顺序、`deleteDraft`、级联删除、`getAllAttachmentPaths`、`clearAll`）、`ExcerptDaoTest`（唯一去重键、搜索转义、来源有效性投影、Flow 计数）、`ConversationBranchTest`、`ProviderRepositoryTest`、`ExpertRepositoryTest`、`UsageRepositoryTest`。
 - 备份：`BackupServiceTest`（含摘抄 MERGE 映射与去重、REPLACE、v2 备份导入）、`BackupRestoreDialogTest`。
-- 对话：`ChatViewModelTest`、`PaperComposerTest`、`MessageItemTest`、`ChatHeaderTest`、`ClarificationCardTest`、`ContextCapsuleViewTest`、`GenerationParamsEditorTest`、`SettingsPageTest`、`SearchProvidersPageTest`。
+- 对话：`ChatViewModelTest`、`DraftPersistenceTest`（切会话恢复、附件增删、丢失提示、发送成功清空记录但保留文件、发送失败保留、删除会话不恢复草稿）、`PaperComposerTest`、`MessageItemTest`、`ChatHeaderTest`、`ClarificationCardTest`、`ContextCapsuleViewTest`、`GenerationParamsEditorTest`、`SettingsPageTest`、`SearchProvidersPageTest`。
 - 供应商 / 专家：`AddProviderPageTest`、`ExpertDetailPageTest`。
 - 摘抄：`ExcerptsPageTest`（空状态、搜索无结果、来源失效、展开 / 收起、更多菜单与删除确认、编辑批注）。
 - 渲染：`MarkdownViewTest`、`MermaidRenderTest`。
@@ -1818,7 +1875,7 @@ class AmapWebClient(
 | UI | Compose UI Test | TalkBack 完整朗读顺序（`0.4.0-21` 不验证）；Android 17 + HyperOS 上 Compose 测试类仍可能卡住 |
 | 性能 | Macrobenchmark + Baseline Profile | 定期复跑；Android 17 真机基线已建立（冷启动 / 滚动 / 流式），Baseline Profile 含启动规则 |
 | 真机 | 手动验收 | Android 15 / 16 真机、弱网与证书场景；Android 17 主要路径已验收 |
-| 地图 | Compose / 仪器测试 | 需求文档 §16.4 的 D-1…D-5：`DatabaseMigrationTest` 的 1→18、16→17、17→18 已写但在真机未跑；`PlaceCard` / `RouteCard` 无 Compose 测试（长地名、空地址、无坐标、夜纸）；网页 + 地点 + 路线混排只有 `SearchContextTest` 的编号覆盖，缺 UI 验证；`MapView` 生命周期与 `InkPageTransition` 重入未测（会话地图页只有 `ConversationMapLogicTest` 的纯逻辑覆盖，D-2 延迟挂载与 marker 点击跳回没有自动化测试）；ABI 降级路径未测 |
+| 地图 | Compose / 仪器测试 | 需求文档 §16.4 的 D-1…D-5：`DatabaseMigrationTest` 的 1→19、16→17、17→18、18→19 已写但在真机未跑；`PlaceCard` / `RouteCard` 无 Compose 测试（长地名、空地址、无坐标、夜纸）；网页 + 地点 + 路线混排只有 `SearchContextTest` 的编号覆盖，缺 UI 验证；`MapView` 生命周期与 `InkPageTransition` 重入未测（会话地图页只有 `ConversationMapLogicTest` 的纯逻辑覆盖，D-2 延迟挂载与 marker 点击跳回没有自动化测试）；ABI 降级路径未测 |
 
 #### 地图验证记录
 
@@ -1834,7 +1891,7 @@ class AmapWebClient(
 | 地图选点（C-4） | `MapPickerLogicTest` 纯函数单测 + `:app:testDebugUnitTest` / `:app:compileDebugKotlin` / `:app:lintDebug` | `resolvePickerCity` 的 `city` → `district` → 兜底三条路径、trim 与空串、坐标格式化、设置页副标题均通过；`TextureMapView` 长按取点、真实反查地址与 ABI 降级只有编译保证，真机未验证 |
 | 正文内联地点卡（C-3） | `MarkdownParserTest` / `ConversationMarkdownTest` + `:app:testDebugUnitTest` / `:app:compileDebugKotlin` / `:app:lintDebug` | 合法数组与单对象解析、缺 name / name 全空白、坐标越界 / 只给一半 / 非数字、非法 JSON、空数组、非对象条目、超过 5 个截断、未闭合围栏、逐字符流式解析不抛异常、`inlinePlaceUri` 仅 https 且需要成对坐标、导出为「名称 · 地址」均通过；`InlinePlaceCard` 的实际排版、缩略图出图与弱网占位未做仪器测试与真机验证 |
 | 会话包地图图片（FR-MAP-16 / C-8） | `ConversationMapImagesTest` + `ConversationMarkdownTest` / `ConversationBundleTest` + `:app:testDebugUnitTest` / `:app:compileDebugKotlin` / `:app:lintDebug` | MockWebServer 断言空 Key 不发请求、缺坐标地点 / 网页来源 / 坏 `routeJson` 跳过、entry 命名 `maps/001-<标题>.jpg` 与清洗、标题截断 40 字、单张失败不占编号、最多 20 张且按 `idx` 排序、路线的 markers / paths / 中点 / 跨度 zoom；zip 内 `maps/…jpg` 条目与 Markdown 题注引用均通过；真机导出与真实 Key 出图未验证 |
-| 未验证 | — | x86_64 降级路径、`MapView` 与转场重入、地点 / 路线卡 Compose 测试、真机迁移 1→18 与 16→17 / 17→18 均未执行；摘抄本的字体 200%、TalkBack 与 10,000 条边界为人工验收项 |
+| 未验证 | — | x86_64 降级路径、`MapView` 与转场重入、地点 / 路线卡 Compose 测试、真机迁移 1→19 与 18→19 均未执行；摘抄本的字体 200%、TalkBack 与 10,000 条边界为人工验收项；草稿的进程回收（`adb shell am kill`）与 REPLACE 恢复后的旧草稿清理属人工验收项 |
 
 ---
 
@@ -2053,6 +2110,7 @@ docs/
 - 会话列表、搜索与最近搜索、置顶、归档、重命名、删除、清空、Markdown 导出与会话包导出。
 - 摘抄本（R-02，开发版）：`excerpts` 表与 `Migration(17→18)`、仓库写入 API（去重 / 截断 / 来源快照）、`PaperPage.Excerpts` 页面（按天列表、搜索高亮、批注、复制、引用、删除、清空、导出 Markdown）、来源跳转与失效提示、`.paperchat` v3（含摘抄，兼容 v1 / v2）；划词创建入口待 R-01。
 - 会话内查找与长回答目录（R-03，开发版）：顶栏 `FindInPage` 入口（消息数 ≥ 8）、固定查找栏（防抖 200ms、128 字上限、`Dispatchers.Default` 计算、过期结果丢弃）、消息级命中与首尾循环跳转 + 1.4 秒整条高亮、未加载历史的明确提示；长回答「目录 · N」内联目录（H1–H3、20 项上限、240dp 可滚动）、`BringIntoViewRequester` 标题锚点与滚动自检降级；无 Room / 备份 / 权限变更。
+- 草稿持久化（R-04，开发版）：`drafts` / `draft_attachments` 表与 `Migration(18→19)`、`DraftDao`、`DraftRules` / `DraftSaver`（500ms 防抖 + `Mutex` 串行 + 关键时刻立即写）、切会话 / 冷启动恢复（输入优先）、草稿附件即时写入与丢失校验、`ON_STOP` 与离开页面落库、发送成功只删记录不删文件、REPLACE 恢复后 `clearAll()`；无备份格式、权限与网络变更。
 - 本地使用统计与年度热力图、`.paperchat` v3 备份与恢复。
 - 首次启动说明、搜索隐私提示、AI 内容标识、Keystore 加密。
 - Android 17 真机（API 37）完成 Release RC 验收：启动、真实模型对话、澄清全流程、搜索与来源、200% 字号、移除动画、冷启动 / 滚动 / 流式 Macrobenchmark。
@@ -2089,6 +2147,7 @@ docs/
 - 划词动作（R-01）的自定义项合并进系统文本菜单，菜单浮层本身由系统 `ActionMode` 渲染：Compose 测试 API 查不到菜单项，菜单出现、顺序、点击与 OEM 折叠行为只有编译保证，需在小米 HyperOS 与原生 Android 真机人工验收；字体 200%、深色夜纸与 TalkBack 下的菜单可读性同样待人工确认。
 - 摘抄本（R-02）的划词创建入口已随 R-01 交付；字体 200%、TalkBack、10,000 条边界与真机迁移 17→18 属人工验收项，尚未在真机执行。
 - 会话内查找与长回答目录（R-03）只跑了 JVM 单测与 `assembleDebug` / 仪器测试编译：`ConversationFindTest`（Compose）未在设备上执行，标题锚点的 `BringIntoViewRequester` 端到端滚动手感、字体 200% 与 TalkBack 朗读待真机复核；实现里已加滚动后位置自检，滚不到标题块会退回消息顶部并提示「未找到标题位置」。
+- 草稿持久化（R-04）只跑了 JVM 单测（`DraftRulesTest` / `DraftSaverTest`）、`assembleDebug` 与仪器测试编译：`DraftDaoTest`、`DraftPersistenceTest` 与 `DatabaseMigrationTest` 的 18→19 未在设备上执行。每个会话只保留一份草稿，不提供草稿箱页面；草稿不进入 `.paperchat`、搜索与统计；进程被杀最多丢最后 500ms 的输入；超过 200,000 字符的部分只在内存里，落库会被截断并在输入区提示。
 
 ### 7.3 后续候选（未排期）
 

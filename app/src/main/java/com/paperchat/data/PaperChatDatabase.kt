@@ -12,7 +12,7 @@ import com.paperchat.data.usage.UsageRecordEntity
  * `@Database(version = ...)` 要求编译期常量，因此此处必须是 `const val`；
  * 备份元数据等需要版本号的地方都应引用它，避免迁移后出现两份不同步的数字。
  */
-internal const val DATABASE_VERSION = 18
+internal const val DATABASE_VERSION = 19
 
 @Database(
     entities = [
@@ -27,6 +27,8 @@ internal const val DATABASE_VERSION = 18
         UsageRecordEntity::class,
         ClarificationEntity::class,
         ExcerptEntity::class,
+        DraftEntity::class,
+        DraftAttachmentEntity::class,
     ],
     version = DATABASE_VERSION,
     exportSchema = true,
@@ -40,4 +42,5 @@ abstract class PaperChatDatabase : RoomDatabase() {
     abstract fun usageDao(): UsageDao
     abstract fun clarificationDao(): ClarificationDao
     abstract fun excerptDao(): ExcerptDao
+    abstract fun draftDao(): DraftDao
 }

@@ -17,49 +17,52 @@ class DatabaseMigrationTest {
     private val context = ApplicationProvider.getApplicationContext<Context>()
 
     @Test
-    fun migratesFromVersion14To18() = verifyMigration(startVersion = 14)
+    fun migratesFromVersion14To19() = verifyMigration(startVersion = 14)
 
     @Test
-    fun migratesFromVersion15To18() = verifyMigration(startVersion = 15)
+    fun migratesFromVersion15To19() = verifyMigration(startVersion = 15)
 
     @Test
-    fun migratesFromVersion1To18() = verifyMigration(startVersion = 1)
+    fun migratesFromVersion1To19() = verifyMigration(startVersion = 1)
 
     @Test
-    fun migratesFromVersion2To18() = verifyMigration(startVersion = 2)
+    fun migratesFromVersion2To19() = verifyMigration(startVersion = 2)
 
     @Test
-    fun migratesFromVersion3To18() = verifyMigration(startVersion = 3)
+    fun migratesFromVersion3To19() = verifyMigration(startVersion = 3)
 
     @Test
-    fun migratesFromVersion4To18() = verifyMigration(startVersion = 4)
+    fun migratesFromVersion4To19() = verifyMigration(startVersion = 4)
 
     @Test
-    fun migratesFromVersion5To18() = verifyMigration(startVersion = 5)
+    fun migratesFromVersion5To19() = verifyMigration(startVersion = 5)
 
     @Test
-    fun migratesFromVersion6To18() = verifyMigration(startVersion = 6)
+    fun migratesFromVersion6To19() = verifyMigration(startVersion = 6)
 
     @Test
-    fun migratesFromVersion7To18() = verifyMigration(startVersion = 7)
+    fun migratesFromVersion7To19() = verifyMigration(startVersion = 7)
 
     @Test
-    fun migratesFromVersion10To18() = verifyMigration(startVersion = 10)
+    fun migratesFromVersion10To19() = verifyMigration(startVersion = 10)
 
     @Test
-    fun migratesFromVersion11To18() = verifyMigration(startVersion = 11)
+    fun migratesFromVersion11To19() = verifyMigration(startVersion = 11)
 
     @Test
-    fun migratesFromVersion12To18() = verifyMigration(startVersion = 12)
+    fun migratesFromVersion12To19() = verifyMigration(startVersion = 12)
 
     @Test
-    fun migratesFromVersion13To18() = verifyMigration(startVersion = 13)
+    fun migratesFromVersion13To19() = verifyMigration(startVersion = 13)
 
     @Test
-    fun migratesFromVersion16To18() = verifyMigration(startVersion = 16)
+    fun migratesFromVersion16To19() = verifyMigration(startVersion = 16)
 
     @Test
-    fun migratesFromVersion17To18() = verifyMigration(startVersion = 17)
+    fun migratesFromVersion17To19() = verifyMigration(startVersion = 17)
+
+    @Test
+    fun migratesFromVersion18To19() = verifyMigration(startVersion = 18)
 
     private fun verifyMigration(startVersion: Int) = runBlocking {
         val name = "migration-$startVersion.db"
@@ -244,6 +247,55 @@ class DatabaseMigrationTest {
             assertThat(duplicateRejected).isTrue()
             excerptDao.delete("migration-excerpt")
             assertThat(excerptDao.observeCount().first()).isEqualTo(0)
+
+            // R-04：迁移只建表与索引，不回填旧数据（旧草稿在内存里，无法恢复）。
+            val draftDao = room.draftDao()
+            assertThat(draftDao.getDraft(CONVERSATION_ID)).isNull()
+            assertThat(draftDao.getAttachments(CONVERSATION_ID)).isEmpty()
+            assertThat(draftDao.getAllAttachmentPaths()).isEmpty()
+            draftDao.upsertText(CONVERSATION_ID, "迁移后的草稿", 30)
+            assertThat(draftDao.getDraft(CONVERSATION_ID)?.text).isEqualTo("迁移后的草稿")
+            draftDao.insertAttachments(
+                listOf(
+                    DraftAttachmentEntity(
+                        id = "migration-draft-b",
+                        conversationId = CONVERSATION_ID,
+                        kind = AttachmentKind.DOCUMENT,
+                        fileName = "b.txt",
+                        mimeType = "text/plain",
+                        sizeBytes = 1,
+                        localPath = "/tmp/migration-b.txt",
+                        sendPath = "/tmp/migration-b.txt",
+                        extractedText = "迁移后的提取文本",
+                        sortOrder = 1,
+                        createdAt = 30,
+                    ),
+                    DraftAttachmentEntity(
+                        id = "migration-draft-a",
+                        conversationId = CONVERSATION_ID,
+                        kind = AttachmentKind.IMAGE,
+                        fileName = "a.jpg",
+                        mimeType = "image/jpeg",
+                        sizeBytes = 2,
+                        localPath = "/tmp/migration-a.jpg",
+                        sortOrder = 0,
+                        createdAt = 30,
+                    ),
+                ),
+            )
+            assertThat(draftDao.getAttachments(CONVERSATION_ID).map { it.id })
+                .containsExactly("migration-draft-a", "migration-draft-b")
+                .inOrder()
+            assertThat(draftDao.getAllAttachmentPaths())
+                .containsExactly(
+                    "/tmp/migration-a.jpg",
+                    "/tmp/migration-b.txt",
+                )
+            // 外键级联：删除会话后草稿记录一起消失。
+            dao.deleteConversation(CONVERSATION_ID)
+            assertThat(draftDao.getDraft(CONVERSATION_ID)).isNull()
+            assertThat(draftDao.getAttachments(CONVERSATION_ID)).isEmpty()
+
             assertThat(room.openHelper.writableDatabase.version).isEqualTo(DATABASE_VERSION)
         } finally {
             room.close()
@@ -553,6 +605,33 @@ class DatabaseMigrationTest {
         }
         if (version >= 16) {
             db.execSQL("ALTER TABLE citations ADD COLUMN routeJson TEXT")
+        }
+        if (version >= 17) {
+            db.execSQL(
+                """
+                CREATE TABLE `excerpts` (
+                    `id` TEXT NOT NULL,
+                    `text` TEXT NOT NULL,
+                    `note` TEXT,
+                    `dedupeKey` TEXT NOT NULL,
+                    `conversationId` TEXT,
+                    `messageId` TEXT,
+                    `sourceTitle` TEXT NOT NULL,
+                    `sourceRole` TEXT,
+                    `createdAt` INTEGER NOT NULL,
+                    `updatedAt` INTEGER NOT NULL,
+                    PRIMARY KEY(`id`)
+                )
+                """.trimIndent(),
+            )
+            db.execSQL("CREATE INDEX `index_excerpts_createdAt` ON `excerpts` (`createdAt`)")
+            db.execSQL(
+                "CREATE INDEX `index_excerpts_conversationId` ON `excerpts` (`conversationId`)",
+            )
+            db.execSQL("CREATE INDEX `index_excerpts_messageId` ON `excerpts` (`messageId`)")
+            db.execSQL(
+                "CREATE UNIQUE INDEX `index_excerpts_dedupeKey` ON `excerpts` (`dedupeKey`)",
+            )
         }
     }
 

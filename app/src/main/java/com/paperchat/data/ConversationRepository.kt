@@ -53,9 +53,16 @@ class ConversationRepository(
 
     suspend fun getAttachment(id: String) = dao.getAttachment(id)
 
-    suspend fun allAttachmentPaths(): Set<String> = dao.getAllAttachments()
-        .flatMap { listOfNotNull(it.localPath, it.sendPath) }
-        .toSet()
+    /**
+     * 启动孤儿清理的已知路径：消息附件 + 草稿附件（R-04）。
+     *
+     * 草稿附件还没绑定到消息，如果漏掉它们，`cleanupOrphans` 会在冷启动时把
+     * `filesDir/attachments/<conversationId>/` 下的草稿文件当孤儿删掉。
+     */
+    suspend fun allAttachmentPaths(): Set<String> = (
+        dao.getAllAttachments().flatMap { listOfNotNull(it.localPath, it.sendPath) } +
+            database.draftDao().getAllAttachmentPaths()
+        ).toSet()
 
     suspend fun latestConversation() = dao.latestConversation()
 
@@ -411,11 +418,15 @@ class ConversationRepository(
     }
 
     suspend fun deleteConversation(conversationId: String) {
+        // 草稿行随 conversations 外键级联删除；这里显式删一次，避免外键开关被关掉时留悬空记录。
+        database.draftDao().deleteDraft(conversationId)
         dao.deleteConversation(conversationId)
         attachmentStore.deleteConversation(conversationId)
     }
 
     suspend fun clearAllConversations() {
+        // 草稿同样级联；显式清空保证 REPLACE 之外的“清空全部”也不留草稿记录。
+        database.draftDao().clearAll()
         dao.deleteAllConversations()
         attachmentStore.clearAll()
     }
