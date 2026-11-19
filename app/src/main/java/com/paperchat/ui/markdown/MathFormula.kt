@@ -33,7 +33,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -44,6 +46,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -58,11 +61,15 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.paperchat.ui.component.composeFramedBitmap
+import com.paperchat.ui.component.galleryExportFileName
+import com.paperchat.ui.component.saveBitmapToGallery
 import com.paperchat.ui.theme.PaperTheme
 import io.ratex.RaTeXEngine
 import io.ratex.RaTeXFontLoader
 import io.ratex.RaTeXRenderer
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 internal data class RenderedMath(
@@ -135,12 +142,16 @@ private class CachedMathSpan(private val math: RenderedMath) : ReplacementSpan()
 internal fun MathBlockView(block: MdBlock.MathBlock, modifier: Modifier = Modifier) {
     val context = LocalContext.current
     val density = LocalDensity.current
+    val scope = rememberCoroutineScope()
     val clipboard = remember(context) {
         context.getSystemService(android.content.ClipboardManager::class.java)
     }
-    val color = PaperTheme.colors.ink
+    val colors = PaperTheme.colors
+    val color = colors.ink
     val fontSizePx = with(density) { MaterialTheme.typography.bodyLarge.fontSize.toPx() }
     var copied by remember(block.latex) { mutableStateOf(false) }
+    var menuOpen by remember(block.latex) { mutableStateOf(false) }
+    var saving by remember(block.latex) { mutableStateOf(false) }
     LaunchedEffect(copied) {
         if (copied) {
             kotlinx.coroutines.delay(1200)
@@ -153,10 +164,51 @@ internal fun MathBlockView(block: MdBlock.MathBlock, modifier: Modifier = Modifi
         }
     }
 
+    val math = rendered?.getOrNull()
+    val paddingPx = with(density) { 24.dp.roundToPx() }
+
+    fun saveFormulaImage(bitmap: Bitmap) {
+        if (saving) return
+        saving = true
+        scope.launch {
+            try {
+                val framed = withContext(Dispatchers.Default) {
+                    composeFramedBitmap(
+                        source = bitmap,
+                        backgroundColor = colors.paper.toArgb(),
+                        paddingPx = paddingPx,
+                    )
+                }
+                val result = saveBitmapToGallery(
+                    context = context,
+                    bitmap = framed,
+                    displayName = galleryExportFileName("Formula"),
+                )
+                menuOpen = false
+                android.widget.Toast.makeText(
+                    context,
+                    if (result.isSuccess) "已保存到相册" else "保存失败",
+                    android.widget.Toast.LENGTH_SHORT,
+                ).show()
+            } catch (cancel: kotlinx.coroutines.CancellationException) {
+                throw cancel
+            } catch (_: Throwable) {
+                menuOpen = false
+                android.widget.Toast.makeText(
+                    context,
+                    "保存失败",
+                    android.widget.Toast.LENGTH_SHORT,
+                ).show()
+            } finally {
+                saving = false
+            }
+        }
+    }
+
     Box(modifier = modifier.fillMaxWidth()) {
         val result = rendered
         if (result?.isSuccess == true) {
-            val math = result.getOrThrow()
+            val renderedMath = result.getOrThrow()
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -166,17 +218,17 @@ internal fun MathBlockView(block: MdBlock.MathBlock, modifier: Modifier = Modifi
                 contentAlignment = Alignment.Center,
             ) {
                 Image(
-                    bitmap = math.bitmap.asImageBitmap(),
+                    bitmap = renderedMath.bitmap.asImageBitmap(),
                     contentDescription = null,
                     modifier = Modifier
-                        .width(with(density) { math.bitmap.width.toDp() })
-                        .height(with(density) { math.bitmap.height.toDp() }),
+                        .width(with(density) { renderedMath.bitmap.width.toDp() })
+                        .height(with(density) { renderedMath.bitmap.height.toDp() }),
                 )
             }
         } else {
             Text(
                 text = if (result == null) "公式渲染中…" else block.latex,
-                color = if (result == null) PaperTheme.colors.inkTertiary else PaperTheme.colors.danger,
+                color = if (result == null) colors.inkTertiary else colors.danger,
                 style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -188,29 +240,61 @@ internal fun MathBlockView(block: MdBlock.MathBlock, modifier: Modifier = Modifi
             Text(
                 text = "已复制",
                 style = MaterialTheme.typography.labelMedium,
-                color = PaperTheme.colors.inkTertiary,
+                color = colors.inkTertiary,
                 modifier = Modifier
                     .align(Alignment.CenterEnd)
                     .padding(end = 40.dp),
             )
         }
-        IconButton(
-            onClick = {
-                clipboard.setPrimaryClip(
-                    android.content.ClipData.newPlainText("LaTeX 公式", block.latex),
+        // R-05：复制按钮改为「更多」菜单；渲染成功时才提供存图入口。
+        Box(modifier = Modifier.align(Alignment.TopEnd)) {
+            IconButton(
+                onClick = { menuOpen = true },
+                modifier = Modifier.size(40.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.MoreHoriz,
+                    contentDescription = "公式操作",
+                    tint = colors.inkTertiary,
+                    modifier = Modifier.size(17.dp),
                 )
-                copied = true
-            },
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .size(40.dp),
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.ContentCopy,
-                contentDescription = "复制公式源码",
-                tint = PaperTheme.colors.inkTertiary,
-                modifier = Modifier.size(17.dp),
-            )
+            }
+            DropdownMenu(
+                expanded = menuOpen,
+                onDismissRequest = { menuOpen = false },
+                containerColor = colors.paperElevated,
+                shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
+            ) {
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            text = "复制公式源码",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.ink,
+                        )
+                    },
+                    onClick = {
+                        menuOpen = false
+                        clipboard?.setPrimaryClip(
+                            android.content.ClipData.newPlainText("LaTeX 公式", block.latex),
+                        )
+                        copied = true
+                    },
+                )
+                if (math != null) {
+                    DropdownMenuItem(
+                        enabled = !saving,
+                        text = {
+                            Text(
+                                text = if (saving) "正在保存…" else "存为图片",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = colors.ink,
+                            )
+                        },
+                        onClick = { saveFormulaImage(math.bitmap) },
+                    )
+                }
+            }
         }
     }
 }

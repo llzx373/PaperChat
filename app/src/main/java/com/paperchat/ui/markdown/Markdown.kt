@@ -1015,7 +1015,7 @@ private fun MarkdownBlockView(
 
         is MdBlock.Code -> CodeBlockView(block, decorated)
 
-        is MdBlock.Mermaid -> MermaidBlockView(block, decorated)
+        is MdBlock.Mermaid -> MermaidBlockView(block, decorated, streaming = streaming)
 
         is MdBlock.MapPlaces -> Column(
             modifier = decorated.fillMaxWidth(),
@@ -1236,6 +1236,9 @@ private fun TableView(
     val rows = table.rows.map { row -> row.map { inlinesToAnnotatedString(it, onCitationClick) } }
     val columnCount = maxOf(header.size, rows.maxOfOrNull { it.size } ?: 0)
 
+    // R-05：工具条只在完整表格上出现（流式尾块与空表不显示），但高度始终预留，避免表格跳动。
+    val hasColumns = table.header.isNotEmpty()
+
     var stableWidths by remember { mutableStateOf<List<Dp>?>(null) }
     val naturalWidths = remember(table, headerStyle, bodyStyle, density, streaming) {
         val frozen = stableWidths
@@ -1266,32 +1269,41 @@ private fun TableView(
         }
     }
 
-    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
-        val columnWidths = remember(naturalWidths, maxWidth) {
-            resolveTableColumnWidths(naturalWidths, maxWidth)
-        }
-        Column(
-            modifier = Modifier
-                .horizontalScroll(rememberScrollState())
-                .clip(shape)
-                .border(1.dp, colors.rule, shape),
-        ) {
-            TableRowView(
-                cells = header,
-                columnWidths = columnWidths,
-                alignments = table.alignments,
-                style = headerStyle,
-                color = colors.ink,
+    Column(modifier = modifier.fillMaxWidth()) {
+        if (hasColumns) {
+            TableActionsBar(
+                table = table,
+                visible = !streaming && TableExport.isExportable(table),
             )
-            rows.forEach { row ->
-                HorizontalDivider(color = colors.rule.copy(alpha = 0.8f))
+        }
+        // 工具条是横向滚动容器的兄弟节点，不随表格左右滚动。
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            val columnWidths = remember(naturalWidths, maxWidth) {
+                resolveTableColumnWidths(naturalWidths, maxWidth)
+            }
+            Column(
+                modifier = Modifier
+                    .horizontalScroll(rememberScrollState())
+                    .clip(shape)
+                    .border(1.dp, colors.rule, shape),
+            ) {
                 TableRowView(
-                    cells = row,
+                    cells = header,
                     columnWidths = columnWidths,
                     alignments = table.alignments,
-                    style = bodyStyle,
-                    color = colors.inkSecondary,
+                    style = headerStyle,
+                    color = colors.ink,
                 )
+                rows.forEach { row ->
+                    HorizontalDivider(color = colors.rule.copy(alpha = 0.8f))
+                    TableRowView(
+                        cells = row,
+                        columnWidths = columnWidths,
+                        alignments = table.alignments,
+                        style = bodyStyle,
+                        color = colors.inkSecondary,
+                    )
+                }
             }
         }
     }

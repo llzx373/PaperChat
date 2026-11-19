@@ -136,6 +136,8 @@ v1.0 明确不做：
 | 渲染 | LaTeX 公式（离线） | `[x]` |
 | 渲染 | Mermaid 图表（离线） | `[x]` |
 | 渲染 | 引用上标、常见内联 HTML、文本选择 | `[x]` |
+| 渲染 | 表格动作：复制为 Markdown / CSV（R-05） | `[x]` |
+| 渲染 | Mermaid / 块级公式存为图片（R-05，相册 `Pictures/PaperChat/`） | `[x]` |
 | 渲染 | 划词动作：摘抄 / 引用 / 解释 / 翻译 / 接着写（只写输入框或摘抄本，不自动发送） | `[x]` |
 | 渲染 | 图片磁盘缓存上限 64MB、稳定缓存键（剔除 `key` 参数） | `[x]` |
 | 专家 | 内置 5 位专家、自定义专家、默认专家 | `[x]` |
@@ -363,7 +365,7 @@ v1.0 明确不做：
 
 - 解析前保护代码块、行内代码、链接 URL 与图片地址，避免误解析。
 - 处理转义美元、货币金额、普通单个 `$`、跨行块公式与未闭合流式尾部。
-- 行内公式基线对齐；块公式居中、横向滚动、复制源码。
+- 行内公式基线对齐；块公式居中、横向滚动，右上角「公式操作」菜单提供复制源码（见 FR-RENDER-07）。
 - 解析失败回退 LaTeX 源码；TalkBack 朗读「数学公式 + 源码」。
 - 使用 RaTeX 原生 Rust + Canvas 渲染，不引入 WebView / CDN；位图缓存上限 16MB。
 
@@ -376,6 +378,18 @@ v1.0 明确不做：
 - 深色模式传入 `dark` 主题。
 - 已验证 flowchart、sequence、class、state、ER、pie、gantt、mindmap、timeline、journey、gitGraph、quadrantChart、xychart、sankey、requirement 等家族。
 - 仅打包 `arm64-v8a` 与 `x86_64`。
+
+#### FR-RENDER-07 表格与图表动作 `[x]`
+
+R-05。动作只在块完整渲染后出现，不引入新依赖、新权限或分享 Intent。
+
+- 表格工具条：完整渲染的 `MdBlock.Table` 上方固定 40dp 一行，左侧「表格」小字（`inkTertiary`、12sp），右侧 `Icons.Rounded.MoreHoriz` 图标按钮（`contentDescription = "表格操作"`）打开 `DropdownMenu`。工具条是表格横向滚动容器的兄弟节点，不随表格左右滚动；与表格之间为 1px 淡墨分隔线，无阴影与卡片。流式尾块与空表（无表头或无数据行）不显示工具条，但高度始终预留，出现 / 消失使用 `Modifier.inkDissolve`。
+- 复制为 Markdown：输出 GFM 表格，对齐映射 `START → :---`、`CENTER → :---:`、`END → ---:`；单元格内联按 `Text` / `Styled`（bold `**…**`、italic `*…*`、strike `~~…~~`、underline `<u>…</u>`、sup `<sup>…</sup>`、sub `<sub>…</sub>`）/ `Code`（按反引号长度选界符）/ `Math`（`$latex$`）/ `Link`（`[文本](url)`）/ `Citation`（`[n]`）/ `ImageRef`（`![alt](url)`）/ `Break`（`<br>`）展平；`|` 转义为 `\|`、换行转 `<br>`、首尾 trim；末尾不留空行。成功提示「已复制表格」1.2 秒。
+- 复制为 CSV：RFC 4180，首行表头，`\r\n` 分隔，开头加 UTF-8 BOM；字段含逗号 / 双引号 / CR / LF 时用双引号包裹，字段内 `"` 写成 `""`；单元格全部展平为纯文本（样式丢弃，代码原文、公式 LaTeX、链接文字、`[n]`、图片 alt、换行转空格）；空单元格输出空字段，不带对齐信息。成功提示「已复制 CSV」。
+- 上限与线程：两种格式都以 256KB（UTF-8 字节）为硬上限，超出提示「表格过大，无法复制」；估算可能超限时把字符串构建放到 `Dispatchers.Default`，完成后回主线程写剪贴板；剪贴板写入失败提示「复制失败」。
+- Mermaid 与块级公式：原「复制源码」按钮改为「更多」菜单（`contentDescription` 分别为「Mermaid 图表操作」「公式操作」），含「复制源码」/「复制公式源码」与「存为图片」。仅 `DiagramState.Ready` 有位图且块完整时、或 `RenderedMath.bitmap` 存在时才显示存图；加载中、失败、源码回退与行内公式都没有入口。
+- 存图：背景填当前主题纸色、四周 24dp 留白、保持比例，透明背景被纸色替换；长边超过 4096px 等比缩小；写入 MediaStore `Pictures/PaperChat/`，文件名 `PaperChat-Mermaid-YYYYMMDD-HHmmss.png` / `PaperChat-Formula-YYYYMMDD-HHmmss.png`。保存中禁用菜单项并显示「正在保存…」，成功 Toast「已保存到相册」，失败 Toast「保存失败」；同一块保存中忽略重复点击。
+- 复用：相册写入统一收敛到 `ui/component/GallerySaver.kt`（`saveBitmapToGallery` / `saveStreamToGallery`，处理 `IS_PENDING`、失败删除占位、文件名清洗），图片附件「保存到相册」改用同一工具，行为与文案不变。不新增权限，不改 Room 与备份格式。
 
 ### 3.5 搜索与引用
 
@@ -1793,7 +1807,8 @@ class AmapWebClient(
 - 块级动效参数化，未变化块跳过重组；流式表格冻结列宽，结束后校准。
 - 数学公式在 CommonMark 解析前以保护状态机排除代码、链接 URL 与图片地址，处理转义美元、货币及未闭合流式尾部。
 - 公式使用 RaTeX 原生 Rust + Canvas 在 Default 线程解析与栅格化，Bitmap 缓存上限 16MB；不使用 WebView、CDN 或远程脚本。
-- 行内公式使用带缓存 `ReplacementSpan` 对齐基线；块公式支持居中、横向滚动、复制源码和失败回退；TalkBack 朗读「数学公式 + LaTeX 源码」。
+- 行内公式使用带缓存 `ReplacementSpan` 对齐基线；块公式支持居中、横向滚动、复制源码、存为图片（FR-RENDER-07）和失败回退；TalkBack 朗读「数学公式 + LaTeX 源码」。
+- 表格复制与图表存图（FR-RENDER-07）：`TableExport` 负责表格 → GFM / RFC 4180 字符串与 256KB 上限，纯函数、可单测；`TableActionsBar` 画 40dp 工具条；`GallerySaver` 统一 MediaStore 写入与文件名清洗，位图合成（纸色底 + 24dp 留白 + 4096px 上限）在 Default 线程完成。
 - 正文 `map` 围栏（FR-MAP-08）在围栏闭合后用 kotlinx.serialization 解析成 `MdBlock.MapPlaces`，渲染为内联地点卡；未闭合、非法 JSON 或字段不合规时退回 `MdBlock.Code`，因此流式高频解析时不会出现空卡片或异常。
 
 ### 5.9 密钥与安全
@@ -1861,7 +1876,8 @@ class AmapWebClient(
 - 对话：`ChatViewModelTest`、`DraftPersistenceTest`（切会话恢复、附件增删、丢失提示、发送成功清空记录但保留文件、发送失败保留、删除会话不恢复草稿）、`PaperComposerTest`、`MessageItemTest`、`ChatHeaderTest`、`ClarificationCardTest`、`ContextCapsuleViewTest`、`GenerationParamsEditorTest`、`SettingsPageTest`、`SearchProvidersPageTest`。
 - 供应商 / 专家：`AddProviderPageTest`、`ExpertDetailPageTest`。
 - 摘抄：`ExcerptsPageTest`（空状态、搜索无结果、来源失效、展开 / 收起、更多菜单与删除确认、编辑批注）。
-- 渲染：`MarkdownViewTest`、`MermaidRenderTest`。
+- 渲染：`MarkdownViewTest`、`MermaidRenderTest`、`TableActionsTest`（表格工具条显隐、Markdown / CSV 菜单项、Mermaid 与公式的存图入口；本机无设备，仅编译未运行）。
+- 表格与图表动作：`TableExportTest`（JVM 单测；管道 / 换行 / 反引号 / 链接 / 代码 / 公式 / 引用 / 图片展平、CSV 逗号 / 引号 / CRLF / BOM / 空单元格、对齐映射、空表、256KB 上限）。
 - 划词动作：`SelectionActionMenuTest`（注入自定义项后正文照常渲染、长按选区手势可用、`SelectionState.selectedTexts` 携带选区原文）；系统 `ActionMode` 里的菜单项本身查不到，需真机人工验收。
 - 会话内查找与大纲：`ConversationFindTest`（顶栏入口显隐与位置、查找栏开关、计数 / 无匹配 / 未加载提示、上一个 / 下一个 / 关闭回调、128 字输入截断、目录展开与收起、短回答与流式回答无目录）；本机无设备，仅编译未运行。
 - 动效 / 布局：`InkPageTransitionTest`、`PageCoverPageTransitionTest`、`InkBlurPageTransitionTest`、`InkBlurShaderTest`、`PaperAdaptivePageTest`。

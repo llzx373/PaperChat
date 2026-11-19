@@ -50,7 +50,7 @@
 | R-02 | 摘抄本 | 近期 | 把读到的句子沉淀成自己的资料 | 小–中 | [R-02](./roadmap/R-02-excerpt-book.md) | `[x]` |
 | R-03 | 会话内查找与长回答大纲 | 近期 | 长对话与长回答可定位 | 小 | [R-03](./roadmap/R-03-find-and-outline.md) | `[x]` |
 | R-04 | 草稿持久化 | 近期 | 进程回收不丢输入与草稿附件 | 小 | [R-04](./roadmap/R-04-draft-persistence.md) | `[x]` |
-| R-05 | 表格与图表动作 | 近期 | 表格可复制、图表可存图 | 小 | [R-05](./roadmap/R-05-table-and-figure-actions.md) | `[ ]` |
+| R-05 | 表格与图表动作 | 近期 | 表格可复制、图表可存图 | 小 | [R-05](./roadmap/R-05-table-and-figure-actions.md) | `[x]` |
 | R-06 | 资料架 | 中期 | 文档一次导入、跨会话复用 | 中 | [R-06](./roadmap/R-06-document-library.md) | `[ ]` |
 | R-07 | 来源阅读页 | 中期 | 不离开应用就能读来源并追问 | 中 | [R-07](./roadmap/R-07-source-reader.md) | `[ ]` |
 | R-08 | 使用成本估算 | 中期 | BYOK 用户看得到每条回答花了多少 | 中 | [R-08](./roadmap/R-08-cost-estimate.md) | `[ ]` |
@@ -102,8 +102,9 @@
 - **验收**：输入后强杀进程，重进会话文本与附件仍在；发送成功后草稿为空；删除会话后草稿文件和记录一并清理；不产生孤儿文件。
 - **依赖**：Room 迁移或 DataStore；启动时孤儿文件清理逻辑需要覆盖草稿。
 
-### R-05 表格与图表动作 `[ ]`
+### R-05 表格与图表动作 `[x]`
 
+- **交付**：0.4.0-25 开发版。表格上方 40dp 工具条提供「复制为 Markdown / CSV」；Mermaid 与块级公式的复制按钮改为「更多」菜单并新增「存为图片」（纸色背景 + 24dp 留白，写入 `Pictures/PaperChat/`）。相册写入统一收敛到 `ui/component/GallerySaver.kt`。纯逻辑单测见 `TableExportTest`，Compose 仪器测试见 `TableActionsTest`，实现口径见 [`PRD §3.4 FR-RENDER-07`](./PRD-and-Design.md)。
 - **痛点**：代码块、Mermaid、公式都有「复制」，表格没有；图表只能看，带不走。
 - **方案**：表格块补「复制为 Markdown / CSV」；Mermaid 与块级公式补「存为图片」，走现有保存到相册能力；流式未闭合时动作不出现。
 - **边界**：不做表格内编辑、排序与筛选；不做图表缩放交互；不改变现有渲染布局。

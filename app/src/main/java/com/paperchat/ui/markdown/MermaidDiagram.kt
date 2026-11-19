@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.util.Log
 import android.util.LruCache
+import android.widget.Toast
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -20,7 +21,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -31,22 +34,30 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import com.caverock.androidsvg.SVG
+import com.paperchat.ui.component.composeFramedBitmap
+import com.paperchat.ui.component.galleryExportFileName
+import com.paperchat.ui.component.saveBitmapToGallery
 import com.paperchat.ui.theme.PaperTheme
 import io.merman.Merman
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -138,11 +149,19 @@ private suspend fun renderDiagram(
 }
 
 @Composable
-internal fun MermaidBlockView(block: MdBlock.Mermaid, modifier: Modifier = Modifier) {
+internal fun MermaidBlockView(
+    block: MdBlock.Mermaid,
+    modifier: Modifier = Modifier,
+    streaming: Boolean = false,
+) {
     val colors = PaperTheme.colors
     val density = LocalDensity.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val clipboard = LocalClipboardManager.current
     var copied by remember { mutableStateOf(false) }
+    var menuOpen by remember { mutableStateOf(false) }
+    var saving by remember { mutableStateOf(false) }
     LaunchedEffect(copied) {
         if (copied) {
             delay(1200)
@@ -176,6 +195,44 @@ internal fun MermaidBlockView(block: MdBlock.Mermaid, modifier: Modifier = Modif
         return
     }
 
+    // R-05：只有位图已就绪且块完整时才允许存图；加载中、失败、流式尾块都只保留复制源码。
+    val saveableBitmap = (state as? DiagramState.Ready)?.bitmap?.takeIf { !streaming }
+    val paddingPx = with(density) { 24.dp.roundToPx() }
+
+    fun saveDiagramImage(bitmap: Bitmap) {
+        if (saving) return
+        saving = true
+        scope.launch {
+            try {
+                val framed = withContext(Dispatchers.Default) {
+                    composeFramedBitmap(
+                        source = bitmap,
+                        backgroundColor = colors.paper.toArgb(),
+                        paddingPx = paddingPx,
+                    )
+                }
+                val result = saveBitmapToGallery(
+                    context = context,
+                    bitmap = framed,
+                    displayName = galleryExportFileName("Mermaid"),
+                )
+                menuOpen = false
+                Toast.makeText(
+                    context,
+                    if (result.isSuccess) "已保存到相册" else "保存失败",
+                    Toast.LENGTH_SHORT,
+                ).show()
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (_: Throwable) {
+                menuOpen = false
+                Toast.makeText(context, "保存失败", Toast.LENGTH_SHORT).show()
+            } finally {
+                saving = false
+            }
+        }
+    }
+
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -203,19 +260,60 @@ internal fun MermaidBlockView(block: MdBlock.Mermaid, modifier: Modifier = Modif
                     modifier = Modifier.padding(end = 6.dp),
                 )
             }
-            IconButton(
-                onClick = {
-                    clipboard.setText(AnnotatedString(block.source))
-                    copied = true
-                },
-                modifier = Modifier.size(32.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.ContentCopy,
-                    contentDescription = "复制 Mermaid 源码",
-                    tint = colors.inkTertiary,
-                    modifier = Modifier.size(16.dp),
+            if (saving) {
+                Text(
+                    text = "正在保存…",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = colors.inkTertiary,
+                    modifier = Modifier.padding(end = 6.dp),
                 )
+            }
+            Box {
+                IconButton(
+                    onClick = { menuOpen = true },
+                    modifier = Modifier.size(32.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.MoreHoriz,
+                        contentDescription = "Mermaid 图表操作",
+                        tint = colors.inkTertiary,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+                DropdownMenu(
+                    expanded = menuOpen,
+                    onDismissRequest = { menuOpen = false },
+                    containerColor = colors.paperElevated,
+                    shape = RoundedCornerShape(16.dp),
+                ) {
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                text = "复制源码",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = colors.ink,
+                            )
+                        },
+                        onClick = {
+                            menuOpen = false
+                            clipboard.setText(AnnotatedString(block.source))
+                            copied = true
+                        },
+                    )
+                    if (saveableBitmap != null) {
+                        DropdownMenuItem(
+                            enabled = !saving,
+                            text = {
+                                Text(
+                                    text = if (saving) "正在保存…" else "存为图片",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = colors.ink,
+                                )
+                            },
+                            onClick = { saveDiagramImage(saveableBitmap) },
+                        )
+                    }
+                }
             }
         }
 

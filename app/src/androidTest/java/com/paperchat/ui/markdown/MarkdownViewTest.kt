@@ -121,7 +121,7 @@ class MarkdownViewTest {
         compose.onNodeWithContentDescription(
             "数学公式：\\frac{-b \\pm \\sqrt{b^2-4ac}}{2a}",
         ).assertExists()
-        compose.onNodeWithContentDescription("复制公式源码").assertExists()
+        compose.onNodeWithContentDescription("公式操作").assertExists()
         compose.onAllNodesWithText("公式渲染中…").assertCountEquals(0)
         compose.onAllNodesWithText("\\frac{-b \\pm \\sqrt{b^2-4ac}}{2a}")
             .assertCountEquals(0)
@@ -185,8 +185,9 @@ class MarkdownViewTest {
             ).isEqualTo("clipboard_probe")
         }
 
-        compose.onNodeWithContentDescription("复制公式源码")
+        compose.onNodeWithContentDescription("公式操作")
             .performClick()
+        compose.onNodeWithText("复制公式源码").performClick()
 
         compose.onNodeWithText("已复制").assertExists()
         compose.runOnIdle {
@@ -216,7 +217,7 @@ class MarkdownViewTest {
             compose.onAllNodesWithText("\\definitelynotacommand{x}")
                 .fetchSemanticsNodes().isNotEmpty()
         }
-        compose.onNodeWithContentDescription("复制公式源码").assertExists()
+        compose.onNodeWithContentDescription("公式操作").assertExists()
     }
 
     @Test
@@ -280,7 +281,7 @@ class MarkdownViewTest {
                 .fetchSemanticsNodes().size >= 51
         }
         compose.onNodeWithText("offline math", substring = true).assertExists()
-        compose.onNodeWithContentDescription("复制公式源码")
+        compose.onNodeWithContentDescription("公式操作")
             .performScrollTo()
             .assertExists()
     }
@@ -309,6 +310,9 @@ class MarkdownViewTest {
                 .fetchSemanticsNodes().isNotEmpty()
         }
         compose.onNodeWithContentDescription("Mermaid 图表").assertExists()
-        compose.onNodeWithContentDescription("复制 Mermaid 源码").assertExists()
+        compose.onNodeWithContentDescription("Mermaid 图表操作")
+            .performClick()
+        compose.onNodeWithText("复制源码").assertExists()
+        compose.onNodeWithText("存为图片").assertExists()
     }
 }

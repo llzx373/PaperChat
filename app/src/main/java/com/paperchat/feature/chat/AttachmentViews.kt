@@ -1,9 +1,6 @@
 package com.paperchat.feature.chat
 
-import android.content.ContentValues
 import android.content.Context
-import android.os.Environment
-import android.provider.MediaStore
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -62,6 +59,7 @@ import coil3.compose.AsyncImage
 import com.paperchat.data.AttachmentEntity
 import com.paperchat.data.AttachmentKind
 import com.paperchat.data.attachments.DraftAttachment
+import com.paperchat.ui.component.saveStreamToGallery
 import com.paperchat.ui.theme.PaperTheme
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -539,38 +537,16 @@ private suspend fun saveImageToGallery(
             .replace(Regex("(?i)\\.(png|jpe?g|webp|gif|heic|heif)$"), "")
             .replace(Regex("[\\\\/:*?\"<>|]"), "_")
             .ifBlank { "paperchat" }
-        val values = ContentValues().apply {
-            put(MediaStore.Images.Media.DISPLAY_NAME, "$base.$extension")
-            put(MediaStore.Images.Media.MIME_TYPE, mimeType)
-            put(
-                MediaStore.Images.Media.RELATIVE_PATH,
-                Environment.DIRECTORY_PICTURES + "/PaperChat",
-            )
-            put(MediaStore.Images.Media.IS_PENDING, 1)
-        }
 
-        val resolver = context.contentResolver
-        val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
-            ?: return@withContext false
-        val saved = runCatching {
-            resolver.openOutputStream(uri)?.use { output ->
-                if (file.exists()) {
-                    file.inputStream().use { input -> input.copyTo(output) }
-                } else {
-                    response?.body?.byteStream()?.use { input -> input.copyTo(output) }
-                        ?: error("无法读取远程图片")
-                }
-            } != null
-        }.getOrDefault(false)
-
-        if (saved) {
-            values.clear()
-            values.put(MediaStore.Images.Media.IS_PENDING, 0)
-            resolver.update(uri, values, null, null)
-        } else {
-            resolver.delete(uri, null, null)
-        }
-        saved
+        // R-05：MediaStore 写入统一走 GallerySaver，行为与文案保持不变。
+        saveStreamToGallery(context, "$base.$extension", mimeType) { output ->
+            if (file.exists()) {
+                file.inputStream().use { input -> input.copyTo(output) }
+            } else {
+                response?.body?.byteStream()?.use { input -> input.copyTo(output) }
+                    ?: error("无法读取远程图片")
+            }
+        }.isSuccess
     } finally {
         response?.close()
     }
