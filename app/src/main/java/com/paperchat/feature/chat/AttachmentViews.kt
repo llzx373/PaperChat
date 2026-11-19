@@ -438,8 +438,28 @@ private fun DocumentAttachmentDialog(
     attachment: AttachmentEntity,
     onDismiss: () -> Unit,
 ) {
+    DocumentAttachmentDialog(
+        title = attachment.fileName,
+        text = attachment.extractedText.orEmpty(),
+        truncated = attachment.textTruncated,
+        onDismiss = onDismiss,
+    )
+}
+
+/**
+ * 纯文本预览对话框（R-06 起资料架复用）。
+ *
+ * 标题显示文件名或资料显示名；截断时附「内容已截断」说明。宽度与纸色沿用现有
+ * `Dialog`，不新增全屏 WebView，也不做 Markdown 渲染。
+ */
+@Composable
+internal fun DocumentAttachmentDialog(
+    title: String,
+    text: String,
+    truncated: Boolean,
+    onDismiss: () -> Unit,
+) {
     val colors = PaperTheme.colors
-    val text = attachment.extractedText.orEmpty()
 
     Dialog(onDismissRequest = onDismiss) {
         Column(
@@ -458,7 +478,7 @@ private fun DocumentAttachmentDialog(
                 )
                 Spacer(Modifier.width(8.dp))
                 Text(
-                    text = attachment.fileName,
+                    text = title,
                     style = MaterialTheme.typography.titleMedium,
                     color = colors.ink,
                     maxLines = 2,
@@ -484,7 +504,7 @@ private fun DocumentAttachmentDialog(
             } else {
                 SelectionContainer {
                     Text(
-                        text = if (attachment.textTruncated) {
+                        text = if (truncated) {
                             "$text\n\n[内容已截断，仅保留前 40,000 字]"
                         } else {
                             text

@@ -36,7 +36,12 @@ fun BackupRestoreDialog(
                 text = "导出时间：${DateFormat.getDateTimeInstance().format(Date(preview.exportedAt))}\n" +
                     "来源版本：${preview.appVersion}\n\n" +
                     "${preview.conversationCount} 个会话 · ${preview.messageCount} 条消息 · " +
-                    "${preview.attachmentCount} 个附件（${formatBackupBytes(preview.attachmentBytes)}）\n\n" +
+                    "${preview.attachmentCount} 个附件（${formatBackupBytes(preview.attachmentBytes)}）" +
+                    (if (preview.libraryCount > 0) {
+                        " · ${preview.libraryCount} 份资料"
+                    } else {
+                        ""
+                    }) + "\n\n" +
                     "合并将复制会话并保留现有数据；替换将清空当前数据。备份不包含 API Key，恢复后需要重新填写。",
                 style = MaterialTheme.typography.bodyMedium,
             )

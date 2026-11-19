@@ -95,7 +95,34 @@ data class BackupData(
     val usageRecords: List<com.paperchat.data.usage.UsageRecordEntity> = emptyList(),
     val clarifications: List<ClarificationEntity> = emptyList(),
     val excerpts: List<com.paperchat.data.ExcerptEntity> = emptyList(),
+    /** R-06：资料架。旧备份没有该字段，默认空列表，导入后资料架为空。 */
+    val libraryDocuments: List<BackupLibraryDocument> = emptyList(),
     val settings: BackupSettings = BackupSettings(),
+)
+
+/**
+ * R-06：资料架在备份中的形状。
+ *
+ * 与 [com.paperchat.data.library.LibraryDocumentEntity] 字段一致，但本机绝对路径
+ * `storedPath` 换成 zip 内 entry（`library/<id>/original.<ext>`）；恢复时重新生成本地路径，
+ * 不信任备份里的路径。
+ */
+@Serializable
+data class BackupLibraryDocument(
+    val id: String,
+    val displayName: String,
+    val fileName: String,
+    val mimeType: String,
+    val format: String,
+    val sizeBytes: Long,
+    val contentHash: String,
+    val entry: String,
+    val extractedText: String,
+    val textTruncated: Boolean = false,
+    val pageCount: Int? = null,
+    val createdAt: Long,
+    val lastUsedAt: Long? = null,
+    val useCount: Int = 0,
 )
 
 @Serializable
@@ -117,6 +144,7 @@ data class BackupManifest(
     val files: List<BackupFileManifest>,
     val clarificationCount: Int = 0,
     val excerptCount: Int = 0,
+    val libraryCount: Int = 0,
 )
 
 data class BackupPreview(
@@ -126,12 +154,14 @@ data class BackupPreview(
     val messageCount: Int,
     val attachmentCount: Int,
     val attachmentBytes: Long,
+    val libraryCount: Int = 0,
 )
 
 data class BackupRestoreResult(
     val conversationCount: Int,
     val messageCount: Int,
     val attachmentCount: Int,
+    val libraryCount: Int = 0,
 )
 
 enum class BackupRestoreMode {

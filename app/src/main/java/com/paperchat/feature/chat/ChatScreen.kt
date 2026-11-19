@@ -130,6 +130,7 @@ private sealed interface PaperPage {
     data object AddProvider : PaperPage
     data class Experts(val fromChat: Boolean = false) : PaperPage
     data class ExpertDetail(val expertId: String?, val fromChat: Boolean = false) : PaperPage
+    data class Library(val fromChat: Boolean = false) : PaperPage
 }
 
 @Composable
@@ -139,9 +140,11 @@ fun ChatScreen(
     backupViewModel: com.paperchat.feature.backup.BackupViewModel,
     usageStatsViewModel: com.paperchat.feature.usage.UsageStatsViewModel,
     excerptsViewModel: ExcerptsViewModel,
+    libraryViewModel: com.paperchat.feature.library.LibraryViewModel,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val excerptsState by excerptsViewModel.state.collectAsStateWithLifecycle()
+    val libraryState by libraryViewModel.state.collectAsStateWithLifecycle()
     val colors = PaperTheme.colors
     val activity = androidx.activity.compose.LocalActivity.current
     val listState = rememberLazyListState()
@@ -219,6 +222,11 @@ fun ChatScreen(
             )
 
             is PaperPage.Experts -> navigateTo(
+                if (current.fromChat) PaperPage.Chat else PaperPage.Settings,
+                PageTransitionMotion.EXIT_TO_RIGHT,
+            )
+
+            is PaperPage.Library -> navigateTo(
                 if (current.fromChat) PaperPage.Chat else PaperPage.Settings,
                 PageTransitionMotion.EXIT_TO_RIGHT,
             )
@@ -342,6 +350,12 @@ fun ChatScreen(
                                 PageTransitionMotion.COVER_FROM_RIGHT,
                             )
                         },
+                        onOpenLibrary = {
+                            navigateTo(
+                                PaperPage.Library(fromChat = true),
+                                PageTransitionMotion.COVER_FROM_RIGHT,
+                            )
+                        },
                     )
 
                     PaperPage.Conversations -> ConversationsPage(
@@ -442,6 +456,12 @@ fun ChatScreen(
                         },
                         onOpenUsage = {
                             navigateTo(PaperPage.UsageStats, PageTransitionMotion.COVER_FROM_RIGHT)
+                        },
+                        onOpenLibrary = {
+                            navigateTo(
+                                PaperPage.Library(fromChat = false),
+                                PageTransitionMotion.COVER_FROM_RIGHT,
+                            )
                         },
                         onDismiss = {
                             navigateTo(PaperPage.Chat, PageTransitionMotion.EXIT_TO_RIGHT)
@@ -692,6 +712,33 @@ fun ChatScreen(
                     )
                     // 不可达：地图页在上面按全幅特例单独渲染，这里只用于让 when 保持穷尽。
                     PaperPage.Map -> Unit
+
+                    is PaperPage.Library -> com.paperchat.feature.library.LibraryPage(
+                        state = libraryState,
+                        fromChat = current.fromChat,
+                        mountEnabled = state.allowsAttachments &&
+                            state.editingMessageId == null &&
+                            !state.isStreaming &&
+                            !state.attachmentsBusy,
+                        onBack = {
+                            navigateTo(
+                                if (current.fromChat) PaperPage.Chat else PaperPage.Settings,
+                                PageTransitionMotion.EXIT_TO_RIGHT,
+                            )
+                        },
+                        onQueryChange = libraryViewModel::setQuery,
+                        onClearQuery = libraryViewModel::clearQuery,
+                        onImport = libraryViewModel::startImport,
+                        onCancelImport = libraryViewModel::cancelImport,
+                        onDismissReport = libraryViewModel::dismissReport,
+                        onClearNotice = libraryViewModel::clearNotice,
+                        onRename = libraryViewModel::rename,
+                        onDelete = libraryViewModel::delete,
+                        onMount = { id ->
+                            viewModel.attachLibraryDocument(id)
+                            navigateTo(PaperPage.Chat, PageTransitionMotion.EXIT_TO_RIGHT)
+                        },
+                    )
                 }
                 }
                 }
@@ -719,6 +766,7 @@ private fun ChatPage(
     onNewChat: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenExperts: () -> Unit,
+    onOpenLibrary: () -> Unit,
 ) {
     val focusRequester = remember { FocusRequester() }
     val hazeState = rememberHazeState()
@@ -1368,6 +1416,7 @@ private fun ChatPage(
                                 // 列表见 DocumentPickerMimeTypes，必须与解析分支同步。
                                 documentPicker.launch(DocumentPickerMimeTypes.values)
                             },
+                            onPickFromLibrary = onOpenLibrary,
                             onRemoveAttachment = viewModel::removeDraftAttachment,
                             onSend = {
                                 viewModel.send()

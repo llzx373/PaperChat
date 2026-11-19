@@ -13,6 +13,8 @@ import com.paperchat.data.ModelEntity
 import com.paperchat.data.PaperChatDatabase
 import com.paperchat.data.ProviderEntity
 import com.paperchat.data.attachments.AttachmentStore
+import com.paperchat.data.library.LibraryRules
+import com.paperchat.data.library.LibraryStore
 import com.paperchat.data.settings.SecretStore
 import com.paperchat.data.settings.SettingsStore
 import kotlinx.coroutines.Dispatchers
@@ -26,6 +28,7 @@ class BackupService(
     context: Context,
     private val database: PaperChatDatabase,
     private val attachmentStore: AttachmentStore,
+    private val libraryStore: LibraryStore,
     private val settingsStore: SettingsStore,
     private val secretStore: SecretStore,
     private val appVersion: String,
@@ -47,6 +50,7 @@ class BackupService(
                 usageRecords = dao.getUsageRecords(),
                 clarifications = dao.getClarifications(),
                 excerpts = dao.getExcerpts(),
+                libraryDocuments = dao.getLibraryDocuments(),
             )
         }
         val files = mutableMapOf<String, File>()
@@ -75,6 +79,30 @@ class BackupService(
                 createdAt = attachment.createdAt,
             )
         }
+        val libraryDocuments = mutableListOf<BackupLibraryDocument>()
+        entities.libraryDocuments.forEach { document ->
+            val file = File(document.storedPath)
+            // 文件丢失的资料只保留本机元数据：导出会因「附件不存在」失败，所以跳过文件与记录。
+            if (!file.isFile) return@forEach
+            val entry = LibraryRules.backupEntry(document.id, document.format)
+            files[entry] = file
+            libraryDocuments += BackupLibraryDocument(
+                id = document.id,
+                displayName = document.displayName,
+                fileName = document.fileName,
+                mimeType = document.mimeType,
+                format = document.format,
+                sizeBytes = document.sizeBytes,
+                contentHash = document.contentHash,
+                entry = entry,
+                extractedText = document.extractedText,
+                textTruncated = document.textTruncated,
+                pageCount = document.pageCount,
+                createdAt = document.createdAt,
+                lastUsedAt = document.lastUsedAt,
+                useCount = document.useCount,
+            )
+        }
         val data = BackupData(
             conversations = entities.conversations.sortedBy { it.createdAt },
             messages = entities.messages.sortedBy { it.createdAt },
@@ -87,11 +115,17 @@ class BackupService(
             usageRecords = entities.usageRecords,
             clarifications = entities.clarifications,
             excerpts = entities.excerpts.sortedBy { it.createdAt },
+            libraryDocuments = libraryDocuments,
             settings = settingsStore.exportBackup(),
         )
         val backgroundFile = if (data.settings.chatBackground) exportChatBackground() else null
         if (backgroundFile != null) files[CHAT_BACKGROUND_ENTRY] = backgroundFile
         try {
+            // 资料原文 + 提取文本可能接近上限：先按文件总量预估，超限直接失败，不写半成品。
+            val totalBytes = files.values.sumOf { it.length() }
+            if (totalBytes > BackupCodec.MAX_TOTAL_BYTES) {
+                throw BackupException("备份超过 2GB，请先删除部分资料")
+            }
             BackupCodec.write(
                 output = output,
                 data = data,
@@ -125,6 +159,8 @@ class BackupService(
                     if (mode == BackupRestoreMode.REPLACE) {
                         dao.deleteAllUsageRecords()
                         dao.deleteAllExcerpts()
+                        // R-06：REPLACE 会替换资料架（libraryDocuments 属于备份数据）；MERGE 不动已有资料。
+                        dao.deleteAllLibraryDocuments()
                         // R-04：草稿不进入 .paperchat；REPLACE 恢复后清空本地草稿记录，
                         // 旧草稿文件交给随后的 cleanupOrphans 处理。MERGE 不动本地草稿。
                         database.draftDao().clearAll()
@@ -143,6 +179,7 @@ class BackupService(
                     dao.insertUsageRecords(restorePlan.usageRecords)
                     dao.insertClarifications(restorePlan.clarifications)
                     dao.insertExcerpts(restorePlan.excerpts)
+                    dao.insertLibraryDocuments(restorePlan.libraryDocuments)
                     normalizeDefaults()
                 }
                 restorePlan.committed = true
@@ -150,6 +187,8 @@ class BackupService(
                     if (mode == BackupRestoreMode.REPLACE) {
                         secretStore.clearAll()
                         attachmentStore.cleanupOrphans(restorePlan.allAttachmentPaths)
+                        // 旧资料文件在事务提交后才清理：回滚时旧记录与旧文件都还在。
+                        libraryStore.cleanupOrphans(restorePlan.allLibraryPaths)
                     }
                     settingsStore.restoreBackup(
                         settings = restorePlan.settings,
@@ -369,6 +408,52 @@ class BackupService(
         val defaultExpertId = data.settings.expertDefaultId
             .let { expertIds[it] }
             .orEmpty()
+        val existingLibraryHashes = if (replace) {
+            mutableSetOf()
+        } else {
+            dao.getLibraryDocuments().mapTo(mutableSetOf()) { it.contentHash.lowercase() }
+        }
+        val libraryDocuments = mutableListOf<com.paperchat.data.library.LibraryDocumentEntity>()
+        data.libraryDocuments.forEach { imported ->
+            // MERGE：按 contentHash 去重，相同哈希跳过文件与记录；REPLACE：按原 ID 恢复。
+            if (imported.contentHash.lowercase() in existingLibraryHashes) return@forEach
+            val id = if (replace) imported.id else UUID.randomUUID().toString()
+            // 文件写新生成的路径，不信任备份内的绝对路径；REPLACE 沿用原 ID 时加随机后缀，
+            // 避免在事务提交前覆盖本机旧文件（恢复失败回滚不会丢旧资料）。
+            val target = libraryStore.newFile(id, imported.format, unique = replace)
+            try {
+                newFiles += target
+                val source = File(staging, imported.entry)
+                if (!source.isFile) throw BackupException("备份缺少资料文件：${imported.entry}")
+                source.inputStream().buffered().use { input ->
+                    target.outputStream().buffered().use { input.copyTo(it) }
+                }
+                if (target.length() != imported.sizeBytes) {
+                    throw BackupException("资料文件大小不一致：${imported.displayName}")
+                }
+                libraryDocuments += com.paperchat.data.library.LibraryDocumentEntity(
+                    id = id,
+                    displayName = imported.displayName,
+                    fileName = imported.fileName,
+                    mimeType = imported.mimeType,
+                    format = imported.format,
+                    sizeBytes = imported.sizeBytes,
+                    contentHash = imported.contentHash.lowercase(),
+                    storedPath = target.absolutePath,
+                    extractedText = imported.extractedText,
+                    textTruncated = imported.textTruncated,
+                    pageCount = imported.pageCount,
+                    createdAt = imported.createdAt,
+                    lastUsedAt = imported.lastUsedAt,
+                    useCount = imported.useCount,
+                )
+                existingLibraryHashes += imported.contentHash.lowercase()
+            } catch (error: Exception) {
+                newFiles.forEach { it.delete() }
+                if (error is BackupException) throw error
+                throw BackupException("恢复资料失败：${imported.displayName}", error)
+            }
+        }
         val chatBackgroundFile = if (data.settings.chatBackground) {
             val directory = File(appContext.filesDir, "appearance").apply { mkdirs() }
             val target = File(directory, "chat-background-${UUID.randomUUID()}")
@@ -397,6 +482,7 @@ class BackupService(
             usageRecords = usageRecords,
             clarifications = clarifications,
             excerpts = excerpts,
+            libraryDocuments = libraryDocuments,
             settings = data.settings.copy(expertDefaultId = defaultExpertId),
             chatBackgroundUri = chatBackgroundFile?.let { Uri.fromFile(it).toString() },
             newFiles = newFiles,
@@ -404,6 +490,7 @@ class BackupService(
                 conversationCount = conversations.size,
                 messageCount = messages.size,
                 attachmentCount = attachments.size,
+                libraryCount = libraryDocuments.size,
             ),
         )
     }
@@ -464,6 +551,7 @@ class BackupService(
         messageCount = manifest.messageCount,
         attachmentCount = manifest.attachmentCount,
         attachmentBytes = manifest.files.sumOf { it.sizeBytes },
+        libraryCount = manifest.libraryCount,
     )
 
     private fun localEntry(id: String) = "attachments/$id/local"
@@ -482,6 +570,7 @@ class BackupService(
         val usageRecords: List<com.paperchat.data.usage.UsageRecordEntity>,
         val clarifications: List<com.paperchat.data.ClarificationEntity>,
         val excerpts: List<com.paperchat.data.ExcerptEntity>,
+        val libraryDocuments: List<com.paperchat.data.library.LibraryDocumentEntity>,
     )
 
     private class RestorePlan(
@@ -496,6 +585,7 @@ class BackupService(
         val usageRecords: List<com.paperchat.data.usage.UsageRecordEntity>,
         val clarifications: List<com.paperchat.data.ClarificationEntity>,
         val excerpts: List<com.paperchat.data.ExcerptEntity>,
+        val libraryDocuments: List<com.paperchat.data.library.LibraryDocumentEntity>,
         val settings: BackupSettings,
         val chatBackgroundUri: String?,
         private val newFiles: List<File>,
@@ -503,6 +593,7 @@ class BackupService(
     ) {
         var committed: Boolean = false
         val allAttachmentPaths = attachments.flatMap { listOfNotNull(it.localPath, it.sendPath) }.toSet()
+        val allLibraryPaths = libraryDocuments.map { it.storedPath }.toSet()
 
         fun deleteNewFiles() {
             newFiles.forEach { it.delete() }

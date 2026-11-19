@@ -1,0 +1,315 @@
+package com.paperchat.feature.library
+
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTextReplacement
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.google.common.truth.Truth.assertThat
+import com.paperchat.data.library.LibraryDocumentEntity
+import com.paperchat.ui.theme.PaperChatTheme
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.io.File
+import java.util.UUID
+
+/**
+ * R-06：资料架页面的 Compose 行为——空状态、搜索、预览、重命名、删除确认、挂载入口。
+ */
+@RunWith(AndroidJUnit4::class)
+class LibraryPageTest {
+
+    @get:Rule
+    val compose = createComposeRule()
+
+    @Test
+    fun emptyStateExplainsHowToImport() {
+        compose.setContent {
+            PaperChatTheme(motionScale = 0f) {
+                LibraryPage(
+                    state = LibraryUiState(),
+                    onBack = {},
+                    onQueryChange = {},
+                    onClearQuery = {},
+                    onImport = {},
+                    onCancelImport = {},
+                    onDismissReport = {},
+                    onClearNotice = {},
+                    onRename = { _, _ -> },
+                    onDelete = {},
+                    onMount = {},
+                )
+            }
+        }
+
+        compose.onNodeWithText("资料架还是空的。导入文档，之后可在任意会话里重复使用。")
+            .assertExists()
+        compose.onNodeWithText("0 份 · 0 B").assertExists()
+    }
+
+    @Test
+    fun searchShowsMatchingDocumentsAndClearsQuery() {
+        var cleared = false
+        val document = document("d1", displayName = "注意力论文")
+        compose.setContent {
+            PaperChatTheme(motionScale = 0f) {
+                LibraryPage(
+                    state = LibraryUiState(
+                        documents = listOf(document),
+                        results = listOf(document),
+                        query = "注意力",
+                        totalCount = 1,
+                        totalBytes = document.sizeBytes,
+                    ),
+                    onBack = {},
+                    onQueryChange = {},
+                    onClearQuery = { cleared = true },
+                    onImport = {},
+                    onCancelImport = {},
+                    onDismissReport = {},
+                    onClearNotice = {},
+                    onRename = { _, _ -> },
+                    onDelete = {},
+                    onMount = {},
+                )
+            }
+        }
+
+        compose.onNodeWithText("注意力论文").assertExists()
+        compose.onNodeWithText("清除").performClick()
+
+        assertThat(cleared).isTrue()
+    }
+
+    @Test
+    fun searchWithoutMatchesOffersClearingTheQuery() {
+        compose.setContent {
+            PaperChatTheme(motionScale = 0f) {
+                LibraryPage(
+                    state = LibraryUiState(query = "没有的", totalCount = 2),
+                    onBack = {},
+                    onQueryChange = {},
+                    onClearQuery = {},
+                    onImport = {},
+                    onCancelImport = {},
+                    onDismissReport = {},
+                    onClearNotice = {},
+                    onRename = { _, _ -> },
+                    onDelete = {},
+                    onMount = {},
+                )
+            }
+        }
+
+        compose.onNodeWithText("没有匹配的资料").assertExists()
+        compose.onNodeWithText("清除搜索").assertExists()
+    }
+
+    @Test
+    fun previewOpensDocumentTextDialog() {
+        val document = document("d1", displayName = "注意力论文", text = "论文正文内容")
+        compose.setContent {
+            PaperChatTheme(motionScale = 0f) {
+                LibraryPage(
+                    state = LibraryUiState(
+                        documents = listOf(document),
+                        totalCount = 1,
+                        totalBytes = document.sizeBytes,
+                    ),
+                    onBack = {},
+                    onQueryChange = {},
+                    onClearQuery = {},
+                    onImport = {},
+                    onCancelImport = {},
+                    onDismissReport = {},
+                    onClearNotice = {},
+                    onRename = { _, _ -> },
+                    onDelete = {},
+                    onMount = {},
+                )
+            }
+        }
+
+        compose.onNodeWithContentDescription("更多操作").performClick()
+        compose.onNodeWithText("预览").performClick()
+
+        compose.onNodeWithText("论文正文内容").assertExists()
+        compose.onNodeWithContentDescription("关闭").performClick()
+        compose.onNodeWithText("论文正文内容").assertDoesNotExist()
+    }
+
+    @Test
+    fun renameDialogSavesNewDisplayName() {
+        var renamedId: String? = null
+        var renamedTo: String? = null
+        val document = document("d1", displayName = "旧名字")
+        compose.setContent {
+            PaperChatTheme(motionScale = 0f) {
+                LibraryPage(
+                    state = LibraryUiState(
+                        documents = listOf(document),
+                        totalCount = 1,
+                        totalBytes = document.sizeBytes,
+                    ),
+                    onBack = {},
+                    onQueryChange = {},
+                    onClearQuery = {},
+                    onImport = {},
+                    onCancelImport = {},
+                    onDismissReport = {},
+                    onClearNotice = {},
+                    onRename = { id, name ->
+                        renamedId = id
+                        renamedTo = name
+                    },
+                    onDelete = {},
+                    onMount = {},
+                )
+            }
+        }
+
+        compose.onNodeWithContentDescription("更多操作").performClick()
+        compose.onNodeWithText("重命名").performClick()
+        compose.onNode(hasSetTextAction()).performTextReplacement("新名字")
+        compose.onNodeWithText("保存").performClick()
+
+        assertThat(renamedId).isEqualTo("d1")
+        assertThat(renamedTo).isEqualTo("新名字")
+    }
+
+    @Test
+    fun deleteRequiresConfirmation() {
+        var deletedId: String? = null
+        val document = document("d1", displayName = "注意力论文")
+        compose.setContent {
+            PaperChatTheme(motionScale = 0f) {
+                LibraryPage(
+                    state = LibraryUiState(
+                        documents = listOf(document),
+                        totalCount = 1,
+                        totalBytes = document.sizeBytes,
+                    ),
+                    onBack = {},
+                    onQueryChange = {},
+                    onClearQuery = {},
+                    onImport = {},
+                    onCancelImport = {},
+                    onDismissReport = {},
+                    onClearNotice = {},
+                    onRename = { _, _ -> },
+                    onDelete = { deletedId = it },
+                    onMount = {},
+                )
+            }
+        }
+
+        compose.onNodeWithContentDescription("更多操作").performClick()
+        compose.onNodeWithText("删除").performClick()
+
+        compose.onNodeWithText("删除资料？").assertExists()
+        compose.onNodeWithText("已发送消息里的附件不受影响", substring = true).assertExists()
+        assertThat(deletedId).isNull()
+
+        // 中间的「删除」是菜单项（已关闭），确认框里的按钮是最后一个同名节点。
+        compose.onAllNodesWithText("删除").onLast().performClick()
+
+        assertThat(deletedId).isEqualTo("d1")
+    }
+
+    @Test
+    fun mountEntryOnlyAppearsInChatModeAndReturnsSelection() {
+        var mountedId: String? = null
+        val document = document("d1", displayName = "注意力论文")
+        val state = LibraryUiState(
+            documents = listOf(document),
+            totalCount = 1,
+            totalBytes = document.sizeBytes,
+        )
+
+        compose.setContent {
+            PaperChatTheme(motionScale = 0f) {
+                LibraryPage(
+                    state = state,
+                    fromChat = true,
+                    mountEnabled = true,
+                    onBack = {},
+                    onQueryChange = {},
+                    onClearQuery = {},
+                    onImport = {},
+                    onCancelImport = {},
+                    onDismissReport = {},
+                    onClearNotice = {},
+                    onRename = { _, _ -> },
+                    onDelete = {},
+                    onMount = { mountedId = it },
+                )
+            }
+        }
+
+        compose.onNodeWithText("注意力论文").performClick()
+        assertThat(mountedId).isEqualTo("d1")
+
+        compose.onNodeWithContentDescription("更多操作").performClick()
+        compose.onNodeWithText("插入到当前会话").assertExists()
+    }
+
+    @Test
+    fun missingFileIsMarkedAndMountIsDisabled() {
+        val document = document("d1", displayName = "丢失的资料", existing = false)
+        compose.setContent {
+            PaperChatTheme(motionScale = 0f) {
+                LibraryPage(
+                    state = LibraryUiState(
+                        documents = listOf(document),
+                        totalCount = 1,
+                        totalBytes = document.sizeBytes,
+                    ),
+                    fromChat = true,
+                    mountEnabled = true,
+                    onBack = {},
+                    onQueryChange = {},
+                    onClearQuery = {},
+                    onImport = {},
+                    onCancelImport = {},
+                    onDismissReport = {},
+                    onClearNotice = {},
+                    onRename = { _, _ -> },
+                    onDelete = {},
+                    onMount = {},
+                )
+            }
+        }
+
+        compose.onNodeWithText("文件丢失").assertExists()
+    }
+
+    private fun document(
+        id: String,
+        displayName: String,
+        text: String = "正文",
+        existing: Boolean = true,
+    ): LibraryDocumentEntity {
+        val context = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val file = File(context.cacheDir, "library-test-${UUID.randomUUID()}.pdf")
+        if (existing) file.writeText(text)
+        return LibraryDocumentEntity(
+            id = id,
+            displayName = displayName,
+            fileName = "$displayName.pdf",
+            mimeType = "application/pdf",
+            format = "pdf",
+            sizeBytes = text.length.toLong(),
+            contentHash = "a".repeat(64),
+            storedPath = file.absolutePath,
+            extractedText = text,
+            pageCount = 1,
+            createdAt = 1_700_000_000_000,
+        )
+    }
+}

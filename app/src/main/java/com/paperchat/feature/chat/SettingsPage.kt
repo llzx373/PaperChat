@@ -102,6 +102,7 @@ fun SettingsPage(
     onOpenExperts: () -> Unit,
     onOpenSearchProviders: () -> Unit,
     onOpenUsage: () -> Unit = {},
+    onOpenLibrary: () -> Unit = {},
     onDismiss: () -> Unit,
     onSave: (ChatSettings) -> Unit,
     onRefreshStorage: () -> Unit,
@@ -745,6 +746,14 @@ fun SettingsPage(
             PaperSectionTitle("数据")
 
             NavigationRow(
+                title = "资料架",
+                subtitle = "本机文档资料，可在任意会话挂载复用 · 随备份导出",
+                onClick = onOpenLibrary,
+            )
+            Spacer(Modifier.height(14.dp))
+            HorizontalDivider(color = colors.rule.copy(alpha = 0.7f))
+            Spacer(Modifier.height(14.dp))
+            NavigationRow(
                 title = "使用统计",
                 subtitle = "请求、Token 与年度用量热力图 · 仅保存在本机",
                 onClick = onOpenUsage,
@@ -786,7 +795,9 @@ fun SettingsPage(
             Spacer(Modifier.height(14.dp))
             LabeledRow(
                 title = "存储占用",
-                subtitle = "会话数据 ${formatBytes(storageUsage.databaseBytes)} · 附件与缓存 ${formatBytes(storageUsage.attachmentBytes)}",
+                subtitle = "会话数据 ${formatBytes(storageUsage.databaseBytes)} · " +
+                    "附件与缓存 ${formatBytes(storageUsage.attachmentBytes)} · " +
+                    "资料架 ${formatBytes(storageUsage.libraryBytes)}",
             )
             Spacer(Modifier.height(14.dp))
             HorizontalDivider(color = colors.rule.copy(alpha = 0.7f))

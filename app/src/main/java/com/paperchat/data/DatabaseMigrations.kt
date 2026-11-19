@@ -475,6 +475,47 @@ object DatabaseMigrations {
         }
     }
 
+    /**
+     * R-06：资料架。只建表与索引，不回填旧数据——资料需要原文文件，无法从旧库推导。
+     */
+    val MIGRATION_19_20 = object : Migration(19, 20) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `library_documents` (
+                    `id` TEXT NOT NULL,
+                    `displayName` TEXT NOT NULL,
+                    `fileName` TEXT NOT NULL,
+                    `mimeType` TEXT NOT NULL,
+                    `format` TEXT NOT NULL,
+                    `sizeBytes` INTEGER NOT NULL,
+                    `contentHash` TEXT NOT NULL,
+                    `storedPath` TEXT NOT NULL,
+                    `extractedText` TEXT NOT NULL,
+                    `textTruncated` INTEGER NOT NULL DEFAULT 0,
+                    `pageCount` INTEGER,
+                    `createdAt` INTEGER NOT NULL,
+                    `lastUsedAt` INTEGER,
+                    `useCount` INTEGER NOT NULL DEFAULT 0,
+                    PRIMARY KEY(`id`)
+                )
+                """.trimIndent(),
+            )
+            db.execSQL(
+                "CREATE UNIQUE INDEX IF NOT EXISTS `index_library_documents_contentHash` " +
+                    "ON `library_documents` (`contentHash`)",
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_library_documents_lastUsedAt` " +
+                    "ON `library_documents` (`lastUsedAt`)",
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_library_documents_displayName` " +
+                    "ON `library_documents` (`displayName`)",
+            )
+        }
+    }
+
     val ALL = arrayOf(
         MIGRATION_1_2,
         MIGRATION_2_3,
@@ -494,5 +535,6 @@ object DatabaseMigrations {
         MIGRATION_16_17,
         MIGRATION_17_18,
         MIGRATION_18_19,
+        MIGRATION_19_20,
     )
 }

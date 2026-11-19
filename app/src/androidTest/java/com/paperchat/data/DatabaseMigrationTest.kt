@@ -17,52 +17,55 @@ class DatabaseMigrationTest {
     private val context = ApplicationProvider.getApplicationContext<Context>()
 
     @Test
-    fun migratesFromVersion14To19() = verifyMigration(startVersion = 14)
+    fun migratesFromVersion14To20() = verifyMigration(startVersion = 14)
 
     @Test
-    fun migratesFromVersion15To19() = verifyMigration(startVersion = 15)
+    fun migratesFromVersion15To20() = verifyMigration(startVersion = 15)
 
     @Test
-    fun migratesFromVersion1To19() = verifyMigration(startVersion = 1)
+    fun migratesFromVersion1To20() = verifyMigration(startVersion = 1)
 
     @Test
-    fun migratesFromVersion2To19() = verifyMigration(startVersion = 2)
+    fun migratesFromVersion2To20() = verifyMigration(startVersion = 2)
 
     @Test
-    fun migratesFromVersion3To19() = verifyMigration(startVersion = 3)
+    fun migratesFromVersion3To20() = verifyMigration(startVersion = 3)
 
     @Test
-    fun migratesFromVersion4To19() = verifyMigration(startVersion = 4)
+    fun migratesFromVersion4To20() = verifyMigration(startVersion = 4)
 
     @Test
-    fun migratesFromVersion5To19() = verifyMigration(startVersion = 5)
+    fun migratesFromVersion5To20() = verifyMigration(startVersion = 5)
 
     @Test
-    fun migratesFromVersion6To19() = verifyMigration(startVersion = 6)
+    fun migratesFromVersion6To20() = verifyMigration(startVersion = 6)
 
     @Test
-    fun migratesFromVersion7To19() = verifyMigration(startVersion = 7)
+    fun migratesFromVersion7To20() = verifyMigration(startVersion = 7)
 
     @Test
-    fun migratesFromVersion10To19() = verifyMigration(startVersion = 10)
+    fun migratesFromVersion10To20() = verifyMigration(startVersion = 10)
 
     @Test
-    fun migratesFromVersion11To19() = verifyMigration(startVersion = 11)
+    fun migratesFromVersion11To20() = verifyMigration(startVersion = 11)
 
     @Test
-    fun migratesFromVersion12To19() = verifyMigration(startVersion = 12)
+    fun migratesFromVersion12To20() = verifyMigration(startVersion = 12)
 
     @Test
-    fun migratesFromVersion13To19() = verifyMigration(startVersion = 13)
+    fun migratesFromVersion13To20() = verifyMigration(startVersion = 13)
 
     @Test
-    fun migratesFromVersion16To19() = verifyMigration(startVersion = 16)
+    fun migratesFromVersion16To20() = verifyMigration(startVersion = 16)
 
     @Test
-    fun migratesFromVersion17To19() = verifyMigration(startVersion = 17)
+    fun migratesFromVersion17To20() = verifyMigration(startVersion = 17)
 
     @Test
-    fun migratesFromVersion18To19() = verifyMigration(startVersion = 18)
+    fun migratesFromVersion18To20() = verifyMigration(startVersion = 18)
+
+    @Test
+    fun migratesFromVersion19To20() = verifyMigration(startVersion = 19)
 
     private fun verifyMigration(startVersion: Int) = runBlocking {
         val name = "migration-$startVersion.db"
@@ -295,6 +298,39 @@ class DatabaseMigrationTest {
             dao.deleteConversation(CONVERSATION_ID)
             assertThat(draftDao.getDraft(CONVERSATION_ID)).isNull()
             assertThat(draftDao.getAttachments(CONVERSATION_ID)).isEmpty()
+
+            // R-06：迁移只建表与索引，不回填资料；资料与消息 / 会话无外键关系。
+            val libraryDao = room.libraryDao()
+            assertThat(libraryDao.getAll()).isEmpty()
+            assertThat(libraryDao.observeCount().first()).isEqualTo(0)
+            val hash = "a".repeat(64)
+            val document = com.paperchat.data.library.LibraryDocumentEntity(
+                id = "migration-library",
+                displayName = "迁移资料",
+                fileName = "迁移资料.pdf",
+                mimeType = "application/pdf",
+                format = "pdf",
+                sizeBytes = 2048,
+                contentHash = hash,
+                storedPath = "/tmp/migration-library.pdf",
+                extractedText = "迁移后的提取文本",
+                pageCount = 2,
+                createdAt = 40,
+            )
+            libraryDao.insert(document)
+            assertThat(libraryDao.observeCount().first()).isEqualTo(1)
+            assertThat(libraryDao.getByHash(hash)?.displayName).isEqualTo("迁移资料")
+            val duplicateHashRejected = runCatching {
+                libraryDao.insert(document.copy(id = "migration-library-dup"))
+            }.isFailure
+            assertThat(duplicateHashRejected).isTrue()
+            libraryDao.rename("migration-library", "迁移后改名")
+            assertThat(libraryDao.get("migration-library")?.displayName).isEqualTo("迁移后改名")
+            libraryDao.markUsed("migration-library", 99)
+            assertThat(libraryDao.get("migration-library")?.useCount).isEqualTo(1)
+            assertThat(libraryDao.observeTotalBytes().first()).isEqualTo(2048)
+            libraryDao.delete("migration-library")
+            assertThat(libraryDao.observeCount().first()).isEqualTo(0)
 
             assertThat(room.openHelper.writableDatabase.version).isEqualTo(DATABASE_VERSION)
         } finally {
@@ -631,6 +667,41 @@ class DatabaseMigrationTest {
             db.execSQL("CREATE INDEX `index_excerpts_messageId` ON `excerpts` (`messageId`)")
             db.execSQL(
                 "CREATE UNIQUE INDEX `index_excerpts_dedupeKey` ON `excerpts` (`dedupeKey`)",
+            )
+        }
+        if (version >= 20) {
+            db.execSQL(
+                """
+                CREATE TABLE `library_documents` (
+                    `id` TEXT NOT NULL,
+                    `displayName` TEXT NOT NULL,
+                    `fileName` TEXT NOT NULL,
+                    `mimeType` TEXT NOT NULL,
+                    `format` TEXT NOT NULL,
+                    `sizeBytes` INTEGER NOT NULL,
+                    `contentHash` TEXT NOT NULL,
+                    `storedPath` TEXT NOT NULL,
+                    `extractedText` TEXT NOT NULL,
+                    `textTruncated` INTEGER NOT NULL DEFAULT 0,
+                    `pageCount` INTEGER,
+                    `createdAt` INTEGER NOT NULL,
+                    `lastUsedAt` INTEGER,
+                    `useCount` INTEGER NOT NULL DEFAULT 0,
+                    PRIMARY KEY(`id`)
+                )
+                """.trimIndent(),
+            )
+            db.execSQL(
+                "CREATE UNIQUE INDEX `index_library_documents_contentHash` " +
+                    "ON `library_documents` (`contentHash`)",
+            )
+            db.execSQL(
+                "CREATE INDEX `index_library_documents_lastUsedAt` " +
+                    "ON `library_documents` (`lastUsedAt`)",
+            )
+            db.execSQL(
+                "CREATE INDEX `index_library_documents_displayName` " +
+                    "ON `library_documents` (`displayName`)",
             )
         }
     }

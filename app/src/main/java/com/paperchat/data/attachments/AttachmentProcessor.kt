@@ -10,24 +10,13 @@ import android.graphics.ImageDecoder
 import android.graphics.pdf.PdfRenderer
 import android.net.Uri
 import android.os.ParcelFileDescriptor
-import android.provider.OpenableColumns
 import android.webkit.MimeTypeMap
 import com.paperchat.data.AttachmentKind
-import com.paperchat.data.attachments.office.CsvParser
-import com.paperchat.data.attachments.office.OfficeTextDecoder
-import com.paperchat.data.attachments.office.ParsedOfficeDocument
-import com.paperchat.data.attachments.office.PptxParser
-import com.paperchat.data.attachments.office.XlsxParser
-import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
-import com.tom_roush.pdfbox.io.MemoryUsageSetting
-import com.tom_roush.pdfbox.pdmodel.PDDocument
-import com.tom_roush.pdfbox.text.PDFTextStripper
+import com.paperchat.data.attachments.DocumentTextExtractor.DocumentText
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.UUID
-import java.util.zip.ZipInputStream
 import kotlin.math.max
 import kotlin.math.roundToInt
 
@@ -37,6 +26,12 @@ class AttachmentProcessor(
 ) {
     private val appContext = context.applicationContext
     private val resolver: ContentResolver = appContext.contentResolver
+
+    /**
+     * R-06：文档文本提取的唯一实现，与资料架共用；这里只保留「聊天附件」特有的
+     * 图片 / PDF 扫描页渲染分支。
+     */
+    private val textExtractor = DocumentTextExtractor(appContext)
 
     suspend fun importImages(
         conversationId: String,
@@ -217,33 +212,71 @@ class AttachmentProcessor(
                     notices = notices,
                 )
 
-                extension == "docx" || mime == DOCX_MIME -> listOf(
-                    importDocx(file, displayName),
-                )
+                extension == "docx" || mime == DOCX_MIME -> {
+                    val extracted = textExtractor.extractDocument(file, "docx", DOCX_MIME)
+                    notices += extracted.notices
+                    listOf(documentDraft(file, displayName, DOCX_MIME, extracted))
+                }
 
                 // CSV 必须在 text/* 之前：text/csv 也以 text/ 开头，先判纯文本会丢表格结构。
                 extension == "csv" || mime in AttachmentMimeTypes.CSV_MIME_TYPES -> {
-                    val parsed = file.inputStream().use { input ->
-                        CsvParser.parse(input.readBytes())
-                    }
-                    notices += parsed.notices
-                    listOf(officeDraft(file, displayName, mime, extension, parsed))
+                    val extracted = textExtractor.extractDocument(file, "csv", mime)
+                    notices += extracted.notices
+                    listOf(
+                        documentDraft(
+                            file,
+                            displayName,
+                            AttachmentMimeTypes.canonicalMime(extension, mime) ?: "text/plain",
+                            extracted,
+                        ),
+                    )
                 }
 
                 extension == "xlsx" || mime == XLSX_MIME -> {
-                    val parsed = XlsxParser.parse(file)
-                    notices += parsed.notices
-                    listOf(officeDraft(file, displayName, mime, extension, parsed))
+                    val extracted = textExtractor.extractDocument(file, "xlsx", mime)
+                    notices += extracted.notices
+                    listOf(
+                        documentDraft(
+                            file,
+                            displayName,
+                            AttachmentMimeTypes.canonicalMime(extension, mime) ?: "text/plain",
+                            extracted,
+                        ),
+                    )
                 }
 
                 extension == "pptx" || mime == PPTX_MIME -> {
-                    val parsed = PptxParser.parse(file)
-                    notices += parsed.notices
-                    listOf(officeDraft(file, displayName, mime, extension, parsed))
+                    val extracted = textExtractor.extractDocument(file, "pptx", mime)
+                    notices += extracted.notices
+                    listOf(
+                        documentDraft(
+                            file,
+                            displayName,
+                            AttachmentMimeTypes.canonicalMime(extension, mime) ?: "text/plain",
+                            extracted,
+                        ),
+                    )
                 }
 
-                extension in TEXT_EXTENSIONS || mime.startsWith("text/") ->
-                    listOf(importPlainText(file, displayName))
+                extension in TEXT_EXTENSIONS || mime.startsWith("text/") -> {
+                    val format = if (extension == "md" || extension == "markdown" ||
+                        mime == "text/markdown"
+                    ) {
+                        "md"
+                    } else {
+                        "txt"
+                    }
+                    val extracted = textExtractor.extractDocument(file, format, mime)
+                    notices += extracted.notices
+                    listOf(
+                        documentDraft(
+                            file,
+                            displayName,
+                            if (format == "md") "text/markdown" else "text/plain",
+                            extracted,
+                        ),
+                    )
+                }
 
                 else -> error("暂不支持该文件类型")
             }
@@ -253,69 +286,30 @@ class AttachmentProcessor(
         }
     }
 
-    private fun importPlainText(file: File, displayName: String): DraftAttachment {
-        val bytes = file.inputStream().use { it.readBytes() }
-        val text = decodeText(bytes)
-        val (limited, truncated) = limitText(text)
-        return DraftAttachment(
-            id = UUID.randomUUID().toString(),
-            kind = AttachmentKind.DOCUMENT,
-            fileName = displayName,
-            mimeType = "text/plain",
-            sizeBytes = file.length(),
-            localPath = file.absolutePath,
-            extractedText = limited,
-            textTruncated = truncated,
-        )
-    }
-
-    private fun importDocx(file: File, displayName: String): DraftAttachment {
-        val documentXml = readZipEntry(file, "word/document.xml", MAX_DOCX_XML_BYTES)
-            ?: error("无法解析 Word 文档")
-        val text = extractDocxText(documentXml)
-        if (text.isBlank()) error("Word 文档中没有可读取的文字")
-        val (limited, truncated) = limitText(text)
-        return DraftAttachment(
-            id = UUID.randomUUID().toString(),
-            kind = AttachmentKind.DOCUMENT,
-            fileName = displayName,
-            mimeType = DOCX_MIME,
-            sizeBytes = file.length(),
-            localPath = file.absolutePath,
-            extractedText = limited,
-            textTruncated = truncated,
-        )
-    }
-
     /**
-     * R-10：CSV / XLSX / PPTX 统一产出文档附件。
+     * R-06：文档附件统一由 [DocumentTextExtractor] 的提取结果构造。
      *
      * `fileName` / `mimeType` / `sizeBytes` 取原文件，`localPath` 指向导入时复制的副本，
-     * `sendPath` 为空（发送走提取文本），`width` / `height` 为空；截断标记由解析结果与
-     * 40,000 字上限共同决定。
+     * `sendPath` 为空（发送走提取文本），`width` / `height` 为空。
      */
-    private fun officeDraft(
+    private fun documentDraft(
         file: File,
         displayName: String,
-        mime: String?,
-        extension: String,
-        parsed: ParsedOfficeDocument,
-    ): DraftAttachment {
-        val (limited, limitedByLimit) = limitText(parsed.text)
-        return DraftAttachment(
-            id = UUID.randomUUID().toString(),
-            kind = AttachmentKind.DOCUMENT,
-            fileName = displayName,
-            mimeType = AttachmentMimeTypes.canonicalMime(extension, mime) ?: "text/plain",
-            sizeBytes = file.length(),
-            localPath = file.absolutePath,
-            sendPath = null,
-            width = null,
-            height = null,
-            extractedText = limited,
-            textTruncated = parsed.truncated || limitedByLimit,
-        )
-    }
+        mime: String,
+        extracted: DocumentText,
+    ): DraftAttachment = DraftAttachment(
+        id = UUID.randomUUID().toString(),
+        kind = AttachmentKind.DOCUMENT,
+        fileName = displayName,
+        mimeType = mime,
+        sizeBytes = file.length(),
+        localPath = file.absolutePath,
+        sendPath = null,
+        width = null,
+        height = null,
+        extractedText = extracted.text,
+        textTruncated = extracted.truncated,
+    )
 
     private fun importPdf(
         conversationId: String,
@@ -324,28 +318,11 @@ class AttachmentProcessor(
         supportsVision: Boolean,
         notices: MutableList<String>,
     ): List<DraftAttachment> {
-        PDFBoxResourceLoader.init(appContext)
+        val pdf = textExtractor.readPdf(file)
+        notices += pdf.notices
 
-        val pageCount: Int
-        val text: String
-        PDDocument.load(file, MemoryUsageSetting.setupTempFileOnly()).use { document ->
-            pageCount = document.numberOfPages
-            if (pageCount <= 0) error("PDF 没有页面")
-            val pageLimit = minOf(pageCount, MAX_PDF_PAGES)
-            text = PDFTextStripper().apply {
-                startPage = 1
-                endPage = pageLimit
-            }.getText(document)
-        }
-
-        val readablePages = minOf(pageCount, MAX_PDF_PAGES)
-        if (pageCount > MAX_PDF_PAGES) {
-            notices += "PDF 共 $pageCount 页，已读取前 $MAX_PDF_PAGES 页"
-        }
-
-        val trimmed = text.trim()
-        if (trimmed.length >= readablePages * PDF_TEXT_CHARS_PER_PAGE) {
-            val (limited, truncated) = limitText(text)
+        if (pdf.hasTextLayer) {
+            val (limited, truncated) = DocumentTextDensity.limitText(pdf.text)
             return listOf(
                 DraftAttachment(
                     id = UUID.randomUUID().toString(),
@@ -476,94 +453,14 @@ class AttachmentProcessor(
         val height: Int,
     )
 
-    private fun decodeText(bytes: ByteArray): String = OfficeTextDecoder.decode(bytes)
-
-    private fun extractDocxText(xml: String): String {
-        val paragraphRegex = Regex("<w:p(?:\\s[^>]*)?>(.*?)</w:p>", RegexOption.DOT_MATCHES_ALL)
-        val textRegex = Regex("<w:t(?:\\s[^>]*)?>(.*?)</w:t>", RegexOption.DOT_MATCHES_ALL)
-
-        val builder = StringBuilder()
-        paragraphRegex.findAll(xml).forEach { paragraph ->
-            val body = paragraph.groupValues[1]
-                .replace(Regex("<w:tab\\s*/>"), "\t")
-                .replace(Regex("<w:br\\s*/>"), "\n")
-            val line = textRegex.findAll(body)
-                .joinToString("") { unescapeXml(it.groupValues[1]) }
-            if (line.isNotBlank()) {
-                builder.append(line.trimEnd()).append('\n')
-            }
-        }
-        return builder.toString().trim()
-    }
-
-    private fun readZipEntry(file: File, name: String, maxBytes: Int): String? {
-        ZipInputStream(file.inputStream().buffered()).use { zip ->
-            var entry = zip.nextEntry
-            while (entry != null) {
-                if (entry.name == name) {
-                    val output = ByteArrayOutputStream()
-                    val buffer = ByteArray(8 * 1024)
-                    var total = 0
-                    while (total < maxBytes) {
-                        val read = zip.read(buffer)
-                        if (read <= 0) break
-                        val take = minOf(read, maxBytes - total)
-                        output.write(buffer, 0, take)
-                        total += take
-                    }
-                    return output.toByteArray().toString(Charsets.UTF_8)
-                }
-                entry = zip.nextEntry
-            }
-        }
-        return null
-    }
-
-    private fun limitText(text: String): Pair<String, Boolean> {
-        val cleaned = text
-            .replace("\r\n", "\n")
-            .replace('\r', '\n')
-            .trim()
-        return if (cleaned.length <= MAX_TEXT_CHARS) {
-            cleaned to false
-        } else {
-            cleaned.take(MAX_TEXT_CHARS) to true
-        }
-    }
-
     private fun confirmSize(uri: Uri) {
         val size = querySize(uri) ?: return
         if (size > MAX_FILE_BYTES) error("文件超过 20MB")
     }
 
-    private fun querySize(uri: Uri): Long? = runCatching {
-        resolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { cursor ->
-            if (cursor.moveToFirst()) {
-                val index = cursor.getColumnIndex(OpenableColumns.SIZE)
-                if (index >= 0 && !cursor.isNull(index)) cursor.getLong(index) else null
-            } else {
-                null
-            }
-        }
-    }.getOrNull()
+    private fun querySize(uri: Uri): Long? = UriMetadata.size(resolver, uri)
 
-    private fun fileNameOf(uri: Uri): String? {
-        val queried = runCatching {
-            resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
-                if (cursor.moveToFirst()) {
-                    val index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                    if (index >= 0) cursor.getString(index)?.takeIf { it.isNotBlank() } else null
-                } else {
-                    null
-                }
-            }
-        }.getOrNull()
-        // 部分提供方（含 file:// 测试路径）没有 DISPLAY_NAME 行，退回 URI 末段，
-        // 否则 .csv / .xlsx / .pptx 会丢掉扩展名、无法按扩展名兜底识别。
-        return queried ?: uri.lastPathSegment
-            ?.substringAfterLast('/')
-            ?.takeIf { it.isNotBlank() }
-    }
+    private fun fileNameOf(uri: Uri): String? = UriMetadata.fileName(resolver, uri)
 
     private fun extensionOf(mime: String, fileName: String): String {
         val fromName = fileName.substringAfterLast('.', "")
@@ -602,14 +499,14 @@ class AttachmentProcessor(
     companion object {
         const val MAX_IMAGES = 4
         const val MAX_TOTAL_IMAGES = 10
-        const val MAX_PDF_PAGES = 10
-        const val MAX_TEXT_CHARS = 40_000
+        const val MAX_PDF_PAGES = DocumentTextDensity.MAX_PDF_PAGES
+        const val MAX_TEXT_CHARS = DocumentTextDensity.MAX_TEXT_CHARS
         const val MAX_FILE_BYTES = 20L * 1024 * 1024
         const val TARGET_LONG_EDGE = 1568
         const val JPEG_QUALITY = 85
         const val MIN_JPEG_QUALITY = 55
         const val MAX_IMAGE_BYTES = 3L * 1024 * 1024
-        const val PDF_TEXT_CHARS_PER_PAGE = 30
+        const val PDF_TEXT_CHARS_PER_PAGE = DocumentTextDensity.PDF_TEXT_CHARS_PER_PAGE
 
         const val SEND_IMAGE_MIME = "image/jpeg"
         const val PDF_MIME = AttachmentMimeTypes.PDF
@@ -617,8 +514,6 @@ class AttachmentProcessor(
         const val CSV_MIME = AttachmentMimeTypes.CSV
         const val XLSX_MIME = AttachmentMimeTypes.XLSX
         const val PPTX_MIME = AttachmentMimeTypes.PPTX
-
-        private const val MAX_DOCX_XML_BYTES = 12 * 1024 * 1024
 
         private val IMAGE_EXTENSIONS = setOf("jpg", "jpeg", "png", "webp", "gif", "heic", "heif")
         private val TEXT_EXTENSIONS = setOf("txt", "md", "markdown")

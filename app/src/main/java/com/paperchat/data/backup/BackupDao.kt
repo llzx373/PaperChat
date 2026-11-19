@@ -87,6 +87,18 @@ interface BackupDao {
     @Query("DELETE FROM excerpts")
     suspend fun deleteAllExcerpts()
 
+    // R-06：资料架。资料独立于会话，删除会话不影响资料；REPLACE 恢复时整表清空。
+    @Query("SELECT * FROM library_documents")
+    suspend fun getLibraryDocuments(): List<com.paperchat.data.library.LibraryDocumentEntity>
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertLibraryDocuments(
+        items: List<com.paperchat.data.library.LibraryDocumentEntity>,
+    )
+
+    @Query("DELETE FROM library_documents")
+    suspend fun deleteAllLibraryDocuments()
+
     @Query("DELETE FROM conversations")
     suspend fun deleteAllConversations()
 

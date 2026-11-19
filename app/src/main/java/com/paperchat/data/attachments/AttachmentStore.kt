@@ -12,7 +12,7 @@ class AttachmentStore(context: Context) {
         File(rootDir, conversationId).apply { mkdirs() }
 
     fun newFile(conversationId: String, extension: String): File {
-        val safeExtension = extension.trim().trimStart('.').ifBlank { "bin" }
+        val safeExtension = sanitizeExtension(extension)
         return File(
             conversationDir(conversationId),
             "${UUID.randomUUID()}.$safeExtension",
@@ -49,5 +49,8 @@ class AttachmentStore(context: Context) {
 
     companion object {
         const val ROOT_NAME = "attachments"
+
+        /** 扩展名清洗：与资料架共用 [FileExtensions] 的规则。 */
+        fun sanitizeExtension(extension: String): String = FileExtensions.sanitize(extension)
     }
 }

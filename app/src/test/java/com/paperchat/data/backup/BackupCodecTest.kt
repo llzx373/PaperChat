@@ -83,7 +83,7 @@ class BackupCodecTest {
         )
         val restored = BackupCodec.read(ByteArrayInputStream(output.toByteArray()))
 
-        assertThat(restored.manifest.formatVersion).isEqualTo(3)
+        assertThat(restored.manifest.formatVersion).isEqualTo(4)
         assertThat(restored.manifest.clarificationCount).isEqualTo(1)
         assertThat(restored.data.clarifications.single().answersText)
             .isEqualTo("训练目标？ —— 增肌")
@@ -192,12 +192,14 @@ class BackupCodecTest {
         val archive = transformZip(validArchive()) { name, bytes ->
             when (name) {
                 "manifest.json" -> bytes.toString(Charsets.UTF_8)
-                    .replace("\"formatVersion\":3", "\"formatVersion\":2")
+                    .replace("\"formatVersion\":4", "\"formatVersion\":2")
                     .replace(",\"excerptCount\":0", "")
+                    .replace(",\"libraryCount\":0", "")
                     .toByteArray(Charsets.UTF_8)
 
                 "data.json" -> bytes.toString(Charsets.UTF_8)
                     .replace("\"excerpts\":[],", "")
+                    .replace("\"libraryDocuments\":[],", "")
                     .toByteArray(Charsets.UTF_8)
 
                 else -> bytes
@@ -208,6 +210,31 @@ class BackupCodecTest {
 
         assertThat(restored.manifest.formatVersion).isEqualTo(2)
         assertThat(restored.data.excerpts).isEmpty()
+        assertThat(restored.data.libraryDocuments).isEmpty()
+    }
+
+    @Test
+    fun acceptsVersion3BackupWithoutLibraryDocuments() {
+        val archive = transformZip(validArchive()) { name, bytes ->
+            when (name) {
+                "manifest.json" -> bytes.toString(Charsets.UTF_8)
+                    .replace("\"formatVersion\":4", "\"formatVersion\":3")
+                    .replace(",\"libraryCount\":0", "")
+                    .toByteArray(Charsets.UTF_8)
+
+                "data.json" -> bytes.toString(Charsets.UTF_8)
+                    .replace("\"libraryDocuments\":[],", "")
+                    .toByteArray(Charsets.UTF_8)
+
+                else -> bytes
+            }
+        }
+
+        val restored = BackupCodec.read(ByteArrayInputStream(archive))
+
+        assertThat(restored.manifest.formatVersion).isEqualTo(3)
+        assertThat(restored.data.libraryDocuments).isEmpty()
+        assertThat(restored.data.attachments).hasSize(1)
     }
 
     @Test
@@ -215,9 +242,10 @@ class BackupCodecTest {
         val archive = transformZip(validArchive()) { name, bytes ->
             if (name == "manifest.json") {
                 bytes.toString(Charsets.UTF_8)
-                    .replace("\"formatVersion\":3", "\"formatVersion\":1")
+                    .replace("\"formatVersion\":4", "\"formatVersion\":1")
                     .replace(",\"clarificationCount\":0", "")
                     .replace(",\"excerptCount\":0", "")
+                    .replace(",\"libraryCount\":0", "")
                     .toByteArray(Charsets.UTF_8)
             } else {
                 bytes
@@ -229,6 +257,7 @@ class BackupCodecTest {
         assertThat(restored.manifest.formatVersion).isEqualTo(1)
         assertThat(restored.data.clarifications).isEmpty()
         assertThat(restored.data.excerpts).isEmpty()
+        assertThat(restored.data.libraryDocuments).isEmpty()
     }
 
     @Test
@@ -247,7 +276,7 @@ class BackupCodecTest {
     fun rejectsUnsupportedFormatVersion() {
         val archive = transformZip(validArchive()) { name, bytes ->
             if (name == "manifest.json") {
-                bytes.toString(Charsets.UTF_8).replace("\"formatVersion\":3", "\"formatVersion\":99")
+                bytes.toString(Charsets.UTF_8).replace("\"formatVersion\":4", "\"formatVersion\":99")
                     .toByteArray(Charsets.UTF_8)
             } else {
                 bytes
@@ -365,6 +394,183 @@ class BackupCodecTest {
         assertThat(restored.data.messages).hasSize(2_000)
         assertThat(restored.data.messages.last().parentId).isEqualTo("m1998")
     }
+
+    @Test
+    fun roundTripPreservesLibraryDocuments() {
+        val directory = Files.createTempDirectory("paperchat-backup-library").toFile()
+        val attachment = File(directory, "document.txt").apply { writeText("attachment") }
+        val libraryFile = File(directory, "paper.pdf").apply { writeBytes(byteArrayOf(5, 6, 7)) }
+        val document = sampleLibraryDocument()
+        val output = ByteArrayOutputStream()
+
+        BackupCodec.write(
+            output = output,
+            data = sampleData().copy(libraryDocuments = listOf(document)),
+            files = mapOf(
+                "attachments/a1/local" to attachment,
+                "library/doc1/original.pdf" to libraryFile,
+            ),
+            appVersion = "1.2.3",
+            databaseVersion = 20,
+            exportedAt = 1234,
+        )
+        val restoredFiles = mutableMapOf<String, ByteArray>()
+        val restored = BackupCodec.read(ByteArrayInputStream(output.toByteArray())) { entry, input ->
+            restoredFiles[entry] = input.readBytes()
+        }
+
+        assertThat(restored.manifest.formatVersion).isEqualTo(4)
+        assertThat(restored.manifest.libraryCount).isEqualTo(1)
+        assertThat(restored.data.libraryDocuments.single()).isEqualTo(document)
+        assertThat(restoredFiles["library/doc1/original.pdf"]).isEqualTo(byteArrayOf(5, 6, 7))
+        assertThat(unzip(output.toByteArray())).containsKey("library/doc1/original.pdf")
+    }
+
+    @Test
+    fun rejectsLibraryDocumentWithInvalidHash() {
+        listOf(
+            sampleLibraryDocument().copy(contentHash = "not-a-hash"),
+            sampleLibraryDocument().copy(contentHash = "a".repeat(63)),
+            sampleLibraryDocument().copy(displayName = " "),
+            sampleLibraryDocument().copy(fileName = " "),
+            sampleLibraryDocument().copy(format = "png"),
+            sampleLibraryDocument().copy(sizeBytes = 0),
+            sampleLibraryDocument().copy(createdAt = 0),
+            sampleLibraryDocument().copy(useCount = -1),
+            sampleLibraryDocument().copy(extractedText = " "),
+            sampleLibraryDocument().copy(
+                extractedText = "字".repeat(
+                    com.paperchat.data.library.LibraryRules.MAX_TEXT_CHARS + 1,
+                ),
+            ),
+            sampleLibraryDocument().copy(entry = "attachments/doc1/original.pdf"),
+            sampleLibraryDocument().copy(entry = "../library/doc1/original.pdf"),
+            sampleLibraryDocument().copy(id = " "),
+        ).forEach { document ->
+            val directory = Files.createTempDirectory("paperchat-backup-bad-library").toFile()
+            val attachment = File(directory, "document.txt").apply { writeText("attachment") }
+            val libraryFile = File(directory, "paper.pdf").apply { writeBytes(byteArrayOf(5)) }
+            assertThrows(BackupException::class.java) {
+                BackupCodec.write(
+                    ByteArrayOutputStream(),
+                    sampleData().copy(libraryDocuments = listOf(document)),
+                    mapOf(
+                        "attachments/a1/local" to attachment,
+                        document.entry to libraryFile,
+                    ),
+                    "1",
+                    20,
+                    1,
+                )
+            }
+        }
+    }
+
+    @Test
+    fun rejectsDuplicateLibraryHashOrEntry() {
+        val first = sampleLibraryDocument()
+        val duplicateHash = sampleLibraryDocument()
+            .copy(id = "doc2", entry = "library/doc2/original.pdf")
+        val duplicateEntry = sampleLibraryDocument()
+            .copy(id = "doc3", contentHash = "b".repeat(64))
+        listOf(
+            listOf(first, duplicateHash),
+            listOf(first, duplicateEntry),
+        ).forEach { documents ->
+            val directory = Files.createTempDirectory("paperchat-backup-dup-library").toFile()
+            val attachment = File(directory, "document.txt").apply { writeText("attachment") }
+            assertThrows(BackupException::class.java) {
+                BackupCodec.write(
+                    ByteArrayOutputStream(),
+                    sampleData().copy(libraryDocuments = documents),
+                    mapOf(
+                        "attachments/a1/local" to attachment,
+                        "library/doc1/original.pdf" to File(directory, "a.pdf").apply { writeBytes(byteArrayOf(1)) },
+                        "library/doc2/original.pdf" to File(directory, "b.pdf").apply { writeBytes(byteArrayOf(2)) },
+                    ),
+                    "1",
+                    20,
+                    1,
+                )
+            }
+        }
+    }
+
+    @Test
+    fun rejectsLibraryCountMismatchAndChecksumMismatch() {
+        val directory = Files.createTempDirectory("paperchat-backup-library-tamper").toFile()
+        val attachment = File(directory, "document.txt").apply { writeText("attachment") }
+        val libraryFile = File(directory, "paper.pdf").apply { writeBytes(byteArrayOf(5, 6, 7)) }
+        val archive = ByteArrayOutputStream().also { output ->
+            BackupCodec.write(
+                output,
+                sampleData().copy(libraryDocuments = listOf(sampleLibraryDocument())),
+                mapOf(
+                    "attachments/a1/local" to attachment,
+                    "library/doc1/original.pdf" to libraryFile,
+                ),
+                "1",
+                20,
+                1,
+            )
+        }.toByteArray()
+
+        val countMismatch = transformZip(archive) { name, bytes ->
+            if (name == "manifest.json") {
+                bytes.toString(Charsets.UTF_8)
+                    .replace("\"libraryCount\":1", "\"libraryCount\":0")
+                    .toByteArray(Charsets.UTF_8)
+            } else {
+                bytes
+            }
+        }
+        val countError = assertThrows(BackupException::class.java) {
+            BackupCodec.read(ByteArrayInputStream(countMismatch))
+        }
+        assertThat(countError.message).contains("计数不一致")
+
+        val checksumMismatch = transformZip(archive) { name, bytes ->
+            if (name == "library/doc1/original.pdf") byteArrayOf(9, 9, 9) else bytes
+        }
+        val checksumError = assertThrows(BackupException::class.java) {
+            BackupCodec.read(ByteArrayInputStream(checksumMismatch))
+        }
+        assertThat(checksumError.message).contains("附件校验失败")
+    }
+
+    @Test
+    fun rejectsLibraryFileThatIsNotListedInManifest() {
+        val directory = Files.createTempDirectory("paperchat-backup-library-missing").toFile()
+        val attachment = File(directory, "document.txt").apply { writeText("attachment") }
+        // 数据引用了资料文件，但 files 里没有它：清单与数据引用不一致。
+        assertThrows(BackupException::class.java) {
+            BackupCodec.write(
+                ByteArrayOutputStream(),
+                sampleData().copy(libraryDocuments = listOf(sampleLibraryDocument())),
+                mapOf("attachments/a1/local" to attachment),
+                "1",
+                20,
+                1,
+            )
+        }
+    }
+
+    private fun sampleLibraryDocument() = BackupLibraryDocument(
+        id = "doc1",
+        displayName = "论文甲",
+        fileName = "论文甲.pdf",
+        mimeType = "application/pdf",
+        format = "pdf",
+        sizeBytes = 3,
+        contentHash = "a".repeat(64),
+        entry = "library/doc1/original.pdf",
+        extractedText = "正文内容",
+        textTruncated = false,
+        pageCount = 3,
+        createdAt = 10,
+        lastUsedAt = 20,
+        useCount = 2,
+    )
 
     private fun validArchive(): ByteArray {
         val directory = Files.createTempDirectory("paperchat-backup-valid").toFile()

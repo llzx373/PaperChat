@@ -144,6 +144,7 @@ class ChatViewModel(
     private val usageRepository: UsageRepository? = null,
     private val excerptRepository: ExcerptRepository? = null,
     private val draftDao: DraftDao? = null,
+    private val libraryRepository: com.paperchat.data.library.LibraryRepository? = null,
     private val recoverLocalData: () -> Unit = {},
 ) : ViewModel() {
 
@@ -201,6 +202,9 @@ class ChatViewModel(
                     repository.stopStaleStreams()
                     usageRecorder?.markInterrupted()
                     attachmentProcessor.cleanupOrphans(repository.allAttachmentPaths())
+                    // R-06：资料目录单独清理，只删不在 library_documents 里的文件；
+                    // 文件缺失的资料保留元数据（页面显示「文件丢失」），不自动删除。
+                    libraryRepository?.cleanupOrphans()
                     val deepSeekKeyConfigured = providerRepository.deepSeekSearchCredentials()
                         .apiKey.isNotBlank()
                     BootState(
@@ -1372,6 +1376,66 @@ class ChatViewModel(
                 return@launch
             }
             applyImported(outcome, enforceImageLimit = true)
+        }
+    }
+
+    /**
+     * R-06：把资料架里的一份资料挂载到当前会话。
+     *
+     * 复制到会话附件目录后生成普通文档草稿附件（不占图片配额），仍走现有发送管道。
+     * 校验顺序与禁用条件与图片 / 文件选择一致：编辑中、专家关闭附件、生成中、
+     * 附件导入中都不接受；失败只在输入区行内提示，不加入附件。
+     */
+    fun attachLibraryDocument(documentId: String) {
+        val snapshot = _state.value
+        val conversationId = snapshot.conversationId ?: return
+        if (snapshot.editingMessageId != null) {
+            _state.update { it.copy(attachmentNotice = "编辑消息时不能添加附件") }
+            return
+        }
+        if (!snapshot.allowsAttachments) {
+            _state.update { it.copy(attachmentNotice = "当前专家未启用附件") }
+            return
+        }
+        if (snapshot.isStreaming) return
+        if (snapshot.attachmentsBusy) return
+        val library = libraryRepository
+        if (library == null) {
+            _state.update { it.copy(attachmentNotice = "资料架不可用") }
+            return
+        }
+
+        _state.update { it.copy(attachmentsBusy = true, error = null, attachmentNotice = null) }
+        viewModelScope.launch {
+            val mount = try {
+                library.mount(conversationId, documentId)
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (error: Exception) {
+                _state.update {
+                    it.copy(
+                        attachmentsBusy = false,
+                        attachmentNotice = error.message ?: "资料插入失败",
+                    )
+                }
+                return@launch
+            }
+            if (currentConversationId != conversationId) {
+                (mount as? com.paperchat.data.library.LibraryMountResult.Success)?.let {
+                    deleteDrafts(listOf(it.draft))
+                }
+                _state.update { it.copy(attachmentsBusy = false) }
+                return@launch
+            }
+            when (mount) {
+                is com.paperchat.data.library.LibraryMountResult.Success -> applyImported(
+                    ImportOutcome(drafts = listOf(mount.draft)),
+                )
+
+                is com.paperchat.data.library.LibraryMountResult.Failure -> _state.update {
+                    it.copy(attachmentsBusy = false, attachmentNotice = mount.message)
+                }
+            }
         }
     }
 
@@ -4494,6 +4558,7 @@ class ChatViewModel(
                     usageRepository = container.usageRepository,
                     excerptRepository = container.excerptRepository,
                     draftDao = container.draftDao,
+                    libraryRepository = container.libraryRepository,
                     recoverLocalData = container::recoverLocalData,
                 )
             }

@@ -26,6 +26,7 @@ import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.AttachFile
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.DropdownMenu
@@ -107,6 +108,7 @@ fun PaperComposer(
     isCompacting: Boolean = false,
     onOpenContextUsage: () -> Unit = {},
     buttonOpacity: Float = 1f,
+    onPickFromLibrary: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val colors = PaperTheme.colors
@@ -199,6 +201,9 @@ fun PaperComposer(
                         onPickImages = onPickImages,
                         onTakePhoto = onTakePhoto,
                         onPickDocuments = onPickDocuments,
+                        onPickFromLibrary = onPickFromLibrary,
+                        // R-06：生成中不允许挂载资料，与图片 / 文件一致的禁用口径。
+                        libraryEnabled = !isStreaming,
                         modifier = Modifier.graphicsLayer { alpha = buttonOpacity.coerceIn(0f, 1f) },
                     )
                 }
@@ -297,6 +302,8 @@ private fun AttachButton(
     onPickImages: () -> Unit,
     onTakePhoto: () -> Unit,
     onPickDocuments: () -> Unit,
+    onPickFromLibrary: () -> Unit,
+    libraryEnabled: Boolean,
     modifier: Modifier = Modifier,
 ) {
     val colors = PaperTheme.colors
@@ -391,6 +398,32 @@ private fun AttachButton(
                 onClick = {
                     open = false
                     onPickDocuments()
+                },
+            )
+            DropdownMenuItem(
+                text = {
+                    Text(
+                        text = "从资料架选择",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = if (enabled && libraryEnabled) colors.ink else colors.inkTertiary,
+                    )
+                },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Rounded.FolderOpen,
+                        contentDescription = null,
+                        tint = if (enabled && libraryEnabled) {
+                            colors.inkSecondary
+                        } else {
+                            colors.inkTertiary
+                        },
+                        modifier = Modifier.size(17.dp),
+                    )
+                },
+                enabled = enabled && libraryEnabled,
+                onClick = {
+                    open = false
+                    onPickFromLibrary()
                 },
             )
         }

@@ -39,6 +39,7 @@ class BackupServiceTest {
     private lateinit var context: Context
     private lateinit var database: PaperChatDatabase
     private lateinit var attachmentStore: AttachmentStore
+    private lateinit var libraryStore: com.paperchat.data.library.LibraryStore
     private lateinit var settingsStore: SettingsStore
     private lateinit var secretStore: SecretStore
     private lateinit var service: BackupService
@@ -51,6 +52,8 @@ class BackupServiceTest {
             .build()
         attachmentStore = AttachmentStore(context)
         attachmentStore.clearAll()
+        libraryStore = com.paperchat.data.library.LibraryStore(context)
+        libraryStore.clearAll()
         secretStore = SecretStore(context)
         secretStore.clearAll()
         context.getSharedPreferences("paperchat_settings", Context.MODE_PRIVATE)
@@ -60,6 +63,7 @@ class BackupServiceTest {
             context = context,
             database = database,
             attachmentStore = attachmentStore,
+            libraryStore = libraryStore,
             settingsStore = settingsStore,
             secretStore = secretStore,
             appVersion = "test",
@@ -70,6 +74,7 @@ class BackupServiceTest {
     fun tearDown() {
         database.close()
         attachmentStore.clearAll()
+        libraryStore.clearAll()
         secretStore.clearAll()
         context.getSharedPreferences("paperchat_settings", Context.MODE_PRIVATE)
             .edit().clear().commit()
@@ -491,7 +496,7 @@ class BackupServiceTest {
         assertThat(database.backupDao().getConversations()).hasSize(2)
     }
 
-    /** 把当前格式的备份改写成 v2：格式版本降级，并去掉后来新增的摘抄计数。 */
+    /** 把当前格式的备份改写成 v2：格式版本降级，并去掉后来新增的摘抄计数与资料架字段。 */
     private fun asVersion2(archive: ByteArray): ByteArray {
         val output = ByteArrayOutputStream()
         ZipOutputStream(output).use { zip ->
@@ -499,13 +504,21 @@ class BackupServiceTest {
                 while (true) {
                     val entry = input.nextEntry ?: break
                     val bytes = input.readBytes()
-                    val rewritten = if (entry.name == "manifest.json") {
-                        bytes.toString(Charsets.UTF_8)
-                            .replace("\"formatVersion\":${BackupCodec.FORMAT_VERSION}", "\"formatVersion\":2")
+                    val rewritten = when (entry.name) {
+                        "manifest.json" -> bytes.toString(Charsets.UTF_8)
+                            .replace(
+                                "\"formatVersion\":${BackupCodec.FORMAT_VERSION}",
+                                "\"formatVersion\":2",
+                            )
                             .replace(",\"excerptCount\":0", "")
+                            .replace(",\"libraryCount\":0", "")
                             .toByteArray(Charsets.UTF_8)
-                    } else {
-                        bytes
+
+                        "data.json" -> bytes.toString(Charsets.UTF_8)
+                            .replace("\"libraryDocuments\":[],", "")
+                            .toByteArray(Charsets.UTF_8)
+
+                        else -> bytes
                     }
                     zip.putNextEntry(ZipEntry(entry.name))
                     zip.write(rewritten)
@@ -514,6 +527,97 @@ class BackupServiceTest {
             }
         }
         return output.toByteArray()
+    }
+
+    @Test
+    fun libraryRoundTripAndMergeDeduplicatesByHash() = runBlocking {
+        seedConversation()
+        val document = seedLibraryDocument("doc1", "pdf", content = "资料正文")
+        val archive = export()
+
+        val preview = service.inspect(archive.inputStream())
+        assertThat(preview.libraryCount).isEqualTo(1)
+
+        // 同一份资料已在库里：MERGE 按 contentHash 跳过文件与记录。
+        val duplicate = service.restore(archive.inputStream(), BackupRestoreMode.MERGE)
+        assertThat(duplicate.libraryCount).isEqualTo(0)
+        assertThat(database.libraryDao().getAll()).hasSize(1)
+
+        // 清空本地资料后再 MERGE：生成新 ID，写入新路径，内容与提取文本一致。
+        database.libraryDao().deleteAll()
+        val restored = service.restore(archive.inputStream(), BackupRestoreMode.MERGE)
+
+        assertThat(restored.libraryCount).isEqualTo(1)
+        val merged = database.libraryDao().getAll().single()
+        assertThat(merged.id).isNotEqualTo(document.id)
+        assertThat(merged.contentHash)
+            .isEqualTo(com.paperchat.data.library.LibraryRules.sha256("资料正文".toByteArray()))
+        assertThat(relocatedText(merged.storedPath)).isEqualTo("资料正文")
+        assertThat(merged.storedPath).isNotEqualTo(document.storedPath)
+        assertThat(merged.extractedText).isEqualTo("提取的正文")
+        assertThat(merged.useCount).isEqualTo(3)
+        assertThat(merged.lastUsedAt).isEqualTo(20)
+    }
+
+    @Test
+    fun replaceRestoreClearsLibraryAndKeepsOriginalIds() = runBlocking {
+        seedConversation()
+        val document = seedLibraryDocument("doc1", "pdf", content = "资料正文")
+        val archive = export()
+
+        database.libraryDao().deleteAll()
+        libraryStore.clearAll()
+        val other = seedLibraryDocument("other", "txt", content = "另一份")
+
+        val result = service.restore(archive.inputStream(), BackupRestoreMode.REPLACE)
+
+        assertThat(result.libraryCount).isEqualTo(1)
+        val restored = database.libraryDao().getAll().single()
+        assertThat(restored.id).isEqualTo(document.id)
+        assertThat(relocatedText(restored.storedPath)).isEqualTo("资料正文")
+        assertThat(restored.storedPath).isNotEqualTo(other.storedPath)
+        // 旧资料文件在提交后被孤儿清理删除。
+        assertThat(File(other.storedPath).exists()).isFalse()
+    }
+
+    @Test
+    fun libraryFilesMissingOnDiskAreSkippedButMetadataKept() = runBlocking {
+        seedConversation()
+        val document = seedLibraryDocument("doc1", "pdf", content = "资料正文")
+        File(document.storedPath).delete()
+
+        val archive = export()
+        val preview = service.inspect(archive.inputStream())
+
+        assertThat(preview.libraryCount).isEqualTo(0)
+        // 缺失的文件不自动删除记录：页面仍显示「文件丢失」，用户可手动删除。
+        assertThat(database.libraryDao().getAll()).hasSize(1)
+    }
+
+    private fun relocatedText(path: String): String = File(path).readText()
+
+    private fun seedLibraryDocument(
+        id: String,
+        format: String,
+        content: String,
+    ): com.paperchat.data.library.LibraryDocumentEntity = runBlocking {
+        val file = libraryStore.newFile(id, format).apply { writeText(content) }
+        val document = com.paperchat.data.library.LibraryDocumentEntity(
+            id = id,
+            displayName = "资料 $id",
+            fileName = "$id.$format",
+            mimeType = com.paperchat.data.library.LibraryRules.mimeTypeOf(format),
+            format = format,
+            sizeBytes = file.length(),
+            contentHash = com.paperchat.data.library.LibraryRules.sha256(content.toByteArray()),
+            storedPath = file.absolutePath,
+            extractedText = "提取的正文",
+            createdAt = 10,
+            lastUsedAt = 20,
+            useCount = 3,
+        )
+        database.libraryDao().insert(document)
+        document
     }
 
     private suspend fun seedConversation() {

@@ -19,11 +19,14 @@ internal const val CHAT_BACKGROUND_ENTRY = "appearance/chat-background"
 class BackupException(message: String, cause: Throwable? = null) : IOException(message, cause)
 
 internal object BackupCodec {
-    const val FORMAT_VERSION = 3
+    /** R-06：v4 增加资料架（`data.libraryDocuments` 与 `library/<id>/original.<ext>` 条目）。 */
+    const val FORMAT_VERSION = 4
     private const val MANIFEST_ENTRY = "manifest.json"
     private const val DATA_ENTRY = "data.json"
     private const val MAX_METADATA_BYTES = 64L * 1024 * 1024
-    private const val MAX_TOTAL_BYTES = 2_000_000_000L
+
+    /** 备份总量上限；资料架原文也计入，超限时不生成半成品。 */
+    const val MAX_TOTAL_BYTES = 2_000_000_000L
     private const val MAX_ENTRIES = 20_000
     private val json = Json {
         encodeDefaults = true
@@ -73,6 +76,7 @@ internal object BackupCodec {
                     files = fileManifest,
                     clarificationCount = data.clarifications.size,
                     excerptCount = data.excerpts.size,
+                    libraryCount = data.libraryDocuments.size,
                 )
                 validate(manifest, data)
                 if (files.keys != fileManifest.map { it.entry }.toSet()) {
@@ -111,7 +115,10 @@ internal object BackupCodec {
                         MANIFEST_ENTRY -> manifestBytes = zip.readMetadata(counter)
                         DATA_ENTRY -> dataBytes = zip.readMetadata(counter)
                         else -> {
-                            if (!name.startsWith("attachments/") && name != CHAT_BACKGROUND_ENTRY) {
+                            if (!name.startsWith("attachments/") &&
+                                !name.startsWith("library/") &&
+                                name != CHAT_BACKGROUND_ENTRY
+                            ) {
                                 throw BackupException("备份包含未知条目：$name")
                             }
                             val digest = MessageDigest.getInstance("SHA-256")
@@ -179,7 +186,8 @@ internal object BackupCodec {
             manifest.messageCount != data.messages.size ||
             manifest.attachmentCount != data.attachments.size ||
             manifest.clarificationCount != data.clarifications.size ||
-            manifest.excerptCount != data.excerpts.size
+            manifest.excerptCount != data.excerpts.size ||
+            manifest.libraryCount != data.libraryDocuments.size
         ) {
             throw BackupException("备份条目计数不一致")
         }
@@ -194,7 +202,9 @@ internal object BackupCodec {
         data.usageRecords.uniqueIds("统计记录")
         data.clarifications.uniqueIds("澄清")
         data.excerpts.uniqueIds("摘抄")
+        data.libraryDocuments.uniqueIds("资料")
         validateExcerpts(data.excerpts)
+        validateLibrary(data.libraryDocuments)
         if (data.providers.count { it.isLocked } > 1) {
             throw BackupException("备份包含多个锁定供应商")
         }
@@ -291,6 +301,12 @@ internal object BackupCodec {
                 }
             }
         }
+        data.libraryDocuments.forEach { document ->
+            requireSafeEntry(document.entry)
+            if (!referencedEntries.add(document.entry)) {
+                throw BackupException("资料与附件使用了相同文件：${document.entry}")
+            }
+        }
         if (data.settings.chatBackground) referencedEntries += CHAT_BACKGROUND_ENTRY
         val manifestEntries = manifest.files.map { it.entry }
         if (manifestEntries.toSet().size != manifestEntries.size) {
@@ -321,6 +337,7 @@ internal object BackupCodec {
                 is com.paperchat.data.usage.UsageRecordEntity -> item.id
                 is com.paperchat.data.ClarificationEntity -> item.id
                 is com.paperchat.data.ExcerptEntity -> item.id
+                is BackupLibraryDocument -> item.id
                 else -> error("Unsupported backup entity")
             }
             if (id.isBlank()) throw BackupException("$label ID 为空")
@@ -328,6 +345,54 @@ internal object BackupCodec {
         }
         if (ids.toSet().size != ids.size) throw BackupException("备份包含重复$label ID")
         return ids.toSet()
+    }
+
+    /** R-06：资料架记录校验：哈希、entry、文本、名称与大小。 */
+    private fun validateLibrary(documents: List<BackupLibraryDocument>) {
+        if (documents.isEmpty()) return
+        val hashes = mutableSetOf<String>()
+        val entries = mutableSetOf<String>()
+        documents.forEach { document ->
+            if (!com.paperchat.data.library.LibraryRules.isContentHash(document.contentHash)) {
+                throw BackupException("备份资料哈希无效：${document.displayName}")
+            }
+            if (!hashes.add(document.contentHash.lowercase())) {
+                throw BackupException("备份包含重复的资料哈希")
+            }
+            requireSafeEntry(document.entry)
+            if (!com.paperchat.data.library.LibraryRules.isLibraryEntry(document.entry)) {
+                throw BackupException("备份资料路径无效：${document.entry}")
+            }
+            if (!entries.add(document.entry)) {
+                throw BackupException("多个资料使用了相同文件：${document.entry}")
+            }
+            if (document.format !in com.paperchat.data.library.LibraryRules.SUPPORTED_FORMATS) {
+                throw BackupException("备份资料格式无效：${document.format}")
+            }
+            if (document.displayName.isBlank() ||
+                document.displayName.length >
+                com.paperchat.data.library.LibraryRules.MAX_DISPLAY_NAME_CHARS
+            ) {
+                throw BackupException("备份资料显示名无效")
+            }
+            if (document.fileName.isBlank() ||
+                document.fileName.length >
+                com.paperchat.data.library.LibraryRules.MAX_FILE_NAME_CHARS
+            ) {
+                throw BackupException("备份资料文件名无效")
+            }
+            if (document.sizeBytes <= 0) throw BackupException("备份资料大小无效")
+            if (document.createdAt <= 0) throw BackupException("备份资料缺少创建时间")
+            if (document.useCount < 0) throw BackupException("备份资料使用次数无效")
+            if (document.extractedText.isBlank()) {
+                throw BackupException("备份资料缺少提取文本：${document.displayName}")
+            }
+            if (document.extractedText.length >
+                com.paperchat.data.library.LibraryRules.MAX_TEXT_CHARS
+            ) {
+                throw BackupException("备份资料提取文本过长：${document.displayName}")
+            }
+        }
     }
 
     private fun validateExcerpts(excerpts: List<com.paperchat.data.ExcerptEntity>) {

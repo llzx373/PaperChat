@@ -12,6 +12,9 @@ import com.paperchat.data.ProviderRepository
 import com.paperchat.data.StorageManager
 import com.paperchat.data.attachments.AttachmentProcessor
 import com.paperchat.data.attachments.AttachmentStore
+import com.paperchat.data.attachments.DocumentTextExtractor
+import com.paperchat.data.library.LibraryRepository
+import com.paperchat.data.library.LibraryStore
 import com.paperchat.data.settings.SecretStore
 import com.paperchat.data.settings.SettingsStore
 import com.paperchat.data.usage.UsageRecorder
@@ -40,6 +43,19 @@ class AppContainer(context: Context) {
     val attachmentProcessor: AttachmentProcessor = AttachmentProcessor(
         appContext,
         attachmentStore,
+    )
+
+    /**
+     * R-06：资料架。文件在 `filesDir/library/`，与附件目录分开；解析复用
+     * [DocumentTextExtractor]，不与聊天附件各写一套。
+     */
+    val libraryStore: LibraryStore = LibraryStore(appContext)
+    val libraryRepository: LibraryRepository = LibraryRepository(
+        context = appContext,
+        dao = database.libraryDao(),
+        store = libraryStore,
+        extractor = DocumentTextExtractor(appContext),
+        attachmentStore = attachmentStore,
     )
     val amapWebClient: AmapWebClient = AmapWebClient()
     val repository: ConversationRepository = ConversationRepository(
@@ -81,6 +97,7 @@ class AppContainer(context: Context) {
             context = appContext,
             database = database,
             attachmentStore = attachmentStore,
+            libraryStore = libraryStore,
             settingsStore = settingsStore,
             secretStore = secretStore,
             appVersion = BuildConfig.VERSION_NAME,
@@ -90,5 +107,6 @@ class AppContainer(context: Context) {
         runCatching { database.close() }
         check(appContext.deleteDatabase("paperchat.db")) { "无法重置数据库，请检查存储状态" }
         attachmentStore.clearAll()
+        libraryStore.clearAll()
     }
 }

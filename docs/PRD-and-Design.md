@@ -11,8 +11,8 @@
 | 当前版本 | `0.4.0-25`（仅 Debug） |
 | 目标版本 | `1.0.0` |
 | SDK | minSdk 35 / targetSdk 36 / compileSdk 37 |
-| 数据库 | Room v19 |
-| 备份格式 | `.paperchat` v3 |
+| 数据库 | Room v20 |
+| 备份格式 | `.paperchat` v4 |
 
 状态标记：`[x]` 当前已实现；`[~]` 已实现但仍有后续收尾；`[ ]` 当前版本未包含。
 
@@ -324,6 +324,21 @@ v1.0 明确不做：
 - 附件随消息持久化；删除会话 / 清空全部时级联删除文件。
 - 启动时按数据库引用清理孤儿文件与空目录。
 - 附件 token：图片 900/张；文档按提取文本估算 + 24 开销。
+
+#### FR-INPUT-05 资料架（R-06） `[x]`
+
+- 入口：设置 → 数据 → 资料架（`PaperPage.Library(fromChat = false)`）；输入区附件菜单「从资料架选择」（`fromChat = true`，点击一行即挂载并返回）。仅在专家启用附件、非编辑消息、非生成中、`attachmentsBusy == false` 时可用。
+- 导入：`OpenMultipleDocuments`，一次最多 10 个，过滤 `.pdf` / `.docx` / `.txt` / `.md` / `.csv` / `.xlsx` / `.pptx`；单文件 ≤ 20MB；流程为「读元数据 → 复制临时文件 + SHA-256 → 哈希去重 → `DocumentTextExtractor` 提取文本 → 写入 `filesDir/library/<id>.<ext>` 与 Room」。
+- 与聊天附件共用解析：`AttachmentProcessor` 的文档文本提取抽成 `DocumentTextExtractor`（PDF 文本层判定见 `DocumentTextDensity`），资料架不复制第二套解析代码。
+- 扫描版 PDF（文本密度低于每页 30 字）与提取为空的文档拒绝入库，提示「未提取到文字，扫描版请直接在会话中发送」。
+- 配额：500 份 / 1GB（软上限），达到后拒绝并提示清理；不自动删除旧资料。同名不同哈希可并存。
+- 结果：成功 / 已存在 / 失败汇总，失败项列文件名与原因（行内展开，不弹窗）；进度「正在导入 2 / 5」，可取消（二次确认），取消删除本次新增的资料与临时文件。
+- 页面：顶栏返回 /「资料架」/「N 份 · X MB」/「导入」；搜索只匹配 `displayName` / `fileName`（防抖 250ms）；列表按 `COALESCE(lastUsedAt, createdAt)` 倒序；单行有格式徽标、显示名（2 行）、「大小 · 添加日期 · 使用 N 次」、文件丢失标记、更多菜单（预览 / 重命名 / 插入到当前会话 / 删除）。
+- 预览复用 `DocumentAttachmentDialog` 纯文本对话框；重命名 1–120 字；删除二次确认「删除资料？已发送消息里的附件不受影响」。
+- 挂载：校验文件存在且 ≤ 20MB → 复制到 `attachments/<conversationId>/<UUID>.<ext>` → 以资料的 `extractedText` / `textTruncated` / `fileName` / `mimeType` 生成 `DraftAttachment` → 更新 `lastUsedAt` / `useCount`；不占图片配额，失败在输入区行内提示。
+- 复制而非引用：删除资料不影响历史消息，删除会话 / 清空全部不影响资料；启动清理只删资料目录中不在 `library_documents.storedPath` 的文件。
+- 存储：`StorageManager` 的 `StorageUsage.libraryBytes` 统计 `filesDir/library/`；「清理缓存」只清 `cacheDir`。
+- 页面转场 `COVER_FROM_RIGHT` / `EXIT_TO_RIGHT`；返回后输入区草稿与附件保持不变。
 
 ### 3.4 输出渲染
 
@@ -758,7 +773,7 @@ C-8（FR-MAP-16 会话包导出地图图片）已交付，见上文「FR-MAP-16 
 | 外观 | 10 种纸张背景；对话按钮不透明度；对话背景图片与 0–30 模糊度；深色模式；字号 |
 | 生成参数 | Temperature、Top P、Top K、最大输出、惩罚、Anthropic 思考预算；恢复默认 |
 | 对话 | 自动裁剪上下文；自动压缩；保留原文 0–20；压缩模型与提示词；澄清模式、问题上限、判定模型与提示词；自动标题；保持键盘；流式渲染 |
-| 数据 | 使用统计；备份 / 恢复；存储占用；清理缓存；删除全部会话 |
+| 数据 | 资料架（R-06）；使用统计；备份 / 恢复；存储占用（会话 / 附件与缓存 / 资料架）；清理缓存（不删资料）；删除全部会话（不影响资料） |
 | 关于 | 版本；隐私说明；开源许可；反馈 |
 
 - 设置页修改经 350ms 防抖自动保存，顶栏显示「自动保存」。
@@ -786,18 +801,19 @@ C-8（FR-MAP-16 会话包导出地图图片）已交付，见上文「FR-MAP-16 
 
 ### 3.11 本地备份与恢复
 
-#### FR-BACKUP-01 `.paperchat` v3 `[x]`
+#### FR-BACKUP-01 `.paperchat` v4 `[x]`
 
-- 通过 SAF 导出版本化 ZIP，包含 `manifest.json`、`data.json` 与附件条目。
-- 清单记录应用 / 数据库 / 格式版本、数量（会话 / 消息 / 附件 / 澄清 / 摘抄）、附件大小与 SHA-256。
-- 数据包含会话、消息、分支、引用、附件、自定义对话背景、供应商、模型、专家、上下文摘要、澄清记录、摘抄、使用统计、全局及会话级生成参数、地理参照（城市 / 可选经纬度）和其他非敏感设置。
+- 通过 SAF 导出版本化 ZIP，包含 `manifest.json`、`data.json` 与附件 / 资料条目。
+- 清单记录应用 / 数据库 / 格式版本、数量（会话 / 消息 / 附件 / 澄清 / 摘抄 / 资料）、附件大小与 SHA-256。
+- 数据包含会话、消息、分支、引用、附件、自定义对话背景、供应商、模型、专家、上下文摘要、澄清记录、摘抄、资料架（原文 + 提取文本）、使用统计、全局及会话级生成参数、地理参照（城市 / 可选经纬度）和其他非敏感设置。
+- 资料在备份内使用 `library/<id>/original.<ext>` 条目替代 `storedPath`；文件丢失的资料不进入导出，避免清单引用不存在的文件。
 - 不保存原设备绝对路径；不包含 API Key、搜索 Key 或 Keystore 密文。
-- 导入校验格式版本、JSON、实体引用、消息树循环、ZIP 路径、重复条目、附件数量与校验值；摘抄另外校验 `id` 唯一、`text` 非空且 ≤ 2,000、`note` ≤ 500、`sourceTitle` 非空且 ≤ 200、`createdAt > 0`、去重键不重复与清单计数一致。
-- 限制：元数据 64MB、解压总量 2GB、条目数 20,000。
-- 合并恢复：为会话、消息与附件生成新 ID；复用已有供应商 / 模型 / 专家；统计按请求 ID 去重；摘抄的 `conversationId` / `messageId` 按映射重写、映射不到置空，`sourceTitle` 保留快照，按新消息 ID 重算去重键，与已有摘抄相同则跳过。
-- 替换恢复：二次确认，先写暂存附件，再在 Room 事务中替换（含清空 `excerpts`，摘抄按原 ID 与原去重键写回）；成功后清理旧附件与旧密钥，失败回滚。
+- 导入校验格式版本、JSON、实体引用、消息树循环、ZIP 路径、重复条目、附件与资料数量与校验值；资料另外校验 `id` 唯一、`contentHash` 为 64 位十六进制且不重复、`entry` 位于 `library/` 且唯一、`format` 白名单、`displayName` ≤ 120、`fileName` ≤ 255、`sizeBytes > 0`、`createdAt > 0`、`extractedText` 非空且 ≤ 40,000、清单计数一致。
+- 限制：元数据 64MB、解压总量 2GB、条目数 20,000；资料原文计入 2GB，超限导出直接失败并提示「备份超过 2GB，请先删除部分资料」，不生成半成品。
+- 合并恢复：为会话、消息与附件生成新 ID；复用已有供应商 / 模型 / 专家；统计按请求 ID 去重；摘抄的 `conversationId` / `messageId` 按映射重写、映射不到置空，`sourceTitle` 保留快照，按新消息 ID 重算去重键，与已有摘抄相同则跳过；资料按 `contentHash` 去重，相同哈希跳过文件与记录，新资料生成新 ID 并写入资料目录。
+- 替换恢复：二次确认，先写暂存附件与资料，再在 Room 事务中替换（含清空 `excerpts` 与 `library_documents`，摘抄与资料按原 ID 写回；资料文件写新生成的路径）；成功后清理旧附件、旧资料文件与旧密钥，失败回滚。
 - 恢复后校正默认供应商 / 模型、预览、设置与存储占用。
-- 兼容 v1 / v2 备份：缺失的 `excerpts` / `excerptCount` 取默认值（空 / 0），不影响其他数据；专家规则恢复时补齐 `CLARIFY`。
+- 兼容 v1 / v2 / v3 备份：缺失的 `excerpts` / `excerptCount` / `libraryDocuments` / `libraryCount` 取默认值（空 / 0），不影响其他数据；专家规则恢复时补齐 `CLARIFY`。
 
 ### 3.12 隐私与安全
 
@@ -1523,6 +1539,24 @@ draft_attachments(                   -- R-04，草稿附件，无 messageId
   sortOrder INTEGER NOT NULL,
   createdAt INTEGER NOT NULL
 )
+
+library_documents(                   -- R-06，资料架，无外键（与会话 / 消息互相独立）
+  id TEXT PRIMARY KEY,
+  displayName TEXT NOT NULL,         -- ≤ 120 字，用户可改
+  fileName TEXT NOT NULL,            -- ≤ 255 字
+  mimeType TEXT NOT NULL,
+  format TEXT NOT NULL,              -- pdf / docx / txt / md / csv / xlsx / pptx
+  sizeBytes INTEGER NOT NULL,
+  contentHash TEXT NOT NULL,         -- 原文件字节 SHA-256，唯一索引
+  storedPath TEXT NOT NULL,          -- filesDir/library/<id>.<ext>，不进入备份
+  extractedText TEXT NOT NULL,       -- ≤ 40,000 字
+  textTruncated INTEGER NOT NULL DEFAULT 0,
+  pageCount INTEGER,                 -- PDF / PPTX 可填
+  createdAt INTEGER NOT NULL,
+  lastUsedAt INTEGER,                -- 最近挂载时间
+  useCount INTEGER NOT NULL DEFAULT 0,
+  UNIQUE(contentHash)
+)
 ```
 
 `usage_records` 不设置级联外键；供应商 / 模型名称使用请求时快照，删除业务数据后仍保留统计。
@@ -1553,6 +1587,7 @@ draft_attachments(                   -- R-04，草稿附件，无 messageId
 | `16→17` | citations 增加 `routeJson` |
 | `17→18` | 新建 excerpts 及 `createdAt` / `conversationId` / `messageId` / 唯一 `dedupeKey` 索引 |
 | `18→19` | 新建 drafts / draft_attachments 及 `draft_attachments.conversationId` 索引；只建表，不回填旧草稿 |
+| `19→20` | 新建 library_documents 及唯一 `contentHash`、`lastUsedAt`、`displayName` 索引；只建表，不回填资料（资料需要原文文件，无法从旧库推导） |
 
 迁移原则：
 
@@ -1876,12 +1911,14 @@ class AmapWebClient(
 - 会话内查找与大纲：`ConversationFindTest`（查询归一化与空白折叠、128 字截断不切断代理对、流式与空白消息排除、大小写不敏感与代码块命中、消息级去重、结果顺序、上一个 / 下一个循环、标题展平、40 字截断、H1–H3 与嵌套标题过滤、800 字 / 3 标题准入、20 项上限与隐藏计数）。
 - 草稿：`DraftRulesTest`（200,000 字符截断、代理对不被切断、空草稿判定、附件丢失文案、恢复竞争以输入优先）、`DraftSaverTest`（防抖合并、串行且顺序稳定、立即写、取消、会话未创建时跳过）。
 - 附件格式（R-10）：`CsvParserTest`（引号 / 字段内换行 / 分隔符检测与平票 / GB18030 / UTF-8 BOM / 列补齐 / 200×30 截断 / 空输入）、`XlsxParserTest`（共享与富文本字符串、内联字符串、工作簿顺序、布尔 / 公式缓存 / 错误值 / 日期原值、隐藏与全隐藏回退、合并单元格、文件名回退、部分表失败、加密与损坏）、`PptxParserTest`（页序、段落、空页占位、100 页截断、空文稿）、`OfficeZipSecurityTest`（条目名安全、外部关系、单条目与总解压上限、XXE）、`AttachmentMimeTypesTest`、`DocumentPickerMimeTypesTest`。
+- 资料架（R-06）：`LibraryRulesTest`（SHA-256、扩展名清洗、500 份 / 1GB 配额、备份 entry 命名、哈希去重、显示名截断、LIKE 转义、格式识别）、`DocumentTextDensityTest`（扫描版 PDF 文本密度判定、10 页上限、40,000 字截断）。
 - 设置 / 动效：`MotionPolicyTest`、`PageTransitionStyleTest`、`UsageHeatmapTest`。
 
 #### 仪器测试（Room / Compose）
 
-- 数据库：`DatabaseMigrationTest`（1→19，含 `16→17`、`17→18`、`18→19` 与迁移后的摘抄、草稿读写及级联删除）、`ChatDaoTest`（含归档过滤）、`DraftDaoTest`（upsert、附件顺序、`deleteDraft`、级联删除、`getAllAttachmentPaths`、`clearAll`）、`ExcerptDaoTest`（唯一去重键、搜索转义、来源有效性投影、Flow 计数）、`ConversationBranchTest`、`ProviderRepositoryTest`、`ExpertRepositoryTest`、`UsageRepositoryTest`。
-- 备份：`BackupServiceTest`（含摘抄 MERGE 映射与去重、REPLACE、v2 备份导入）、`BackupRestoreDialogTest`。
+- 数据库：`DatabaseMigrationTest`（1→20，含 `17→18`、`18→19`、`19→20` 与迁移后的摘抄、草稿、资料架读写及级联删除）、`ChatDaoTest`（含归档过滤）、`DraftDaoTest`（upsert、附件顺序、`deleteDraft`、级联删除、`getAllAttachmentPaths`、`clearAll`）、`ExcerptDaoTest`（唯一去重键、搜索转义、来源有效性投影、Flow 计数）、`LibraryDaoTest`（唯一哈希索引、rename、markUsed、排序、搜索只匹配名称、删除会话不影响资料）、`ConversationBranchTest`、`ProviderRepositoryTest`、`ExpertRepositoryTest`、`UsageRepositoryTest`。
+- 备份：`BackupServiceTest`（含摘抄 MERGE 映射与去重、REPLACE、v2 备份导入、资料架 MERGE 哈希去重 / REPLACE 按原 ID、文件丢失资料跳过导出）、`BackupRestoreDialogTest`。
+- 资料架：`LibraryPageTest`（空状态、搜索、预览对话框、重命名、删除确认、挂载入口、文件丢失标记）；本机无设备，仅编译未运行。
 - 对话：`ChatViewModelTest`、`DraftPersistenceTest`（切会话恢复、附件增删、丢失提示、发送成功清空记录但保留文件、发送失败保留、删除会话不恢复草稿）、`OfficeAttachmentTest`（选择器 MIME、CSV / XLSX / PPTX 导入为文档附件、截断标记、损坏与加密失败列表不中断同批、草稿卡片截断提示、消息附件纯文本预览；本机无设备，仅编译未运行）、`PaperComposerTest`、`MessageItemTest`、`ChatHeaderTest`、`ClarificationCardTest`、`ContextCapsuleViewTest`、`GenerationParamsEditorTest`、`SettingsPageTest`、`SearchProvidersPageTest`。
 - 供应商 / 专家：`AddProviderPageTest`、`ExpertDetailPageTest`。
 - 摘抄：`ExcerptsPageTest`（空状态、搜索无结果、来源失效、展开 / 收起、更多菜单与删除确认、编辑批注）。
@@ -2137,7 +2174,8 @@ docs/
 - 会话内查找与长回答目录（R-03，开发版）：顶栏 `FindInPage` 入口（消息数 ≥ 8）、固定查找栏（防抖 200ms、128 字上限、`Dispatchers.Default` 计算、过期结果丢弃）、消息级命中与首尾循环跳转 + 1.4 秒整条高亮、未加载历史的明确提示；长回答「目录 · N」内联目录（H1–H3、20 项上限、240dp 可滚动）、`BringIntoViewRequester` 标题锚点与滚动自检降级；无 Room / 备份 / 权限变更。
 - 草稿持久化（R-04，开发版）：`drafts` / `draft_attachments` 表与 `Migration(18→19)`、`DraftDao`、`DraftRules` / `DraftSaver`（500ms 防抖 + `Mutex` 串行 + 关键时刻立即写）、切会话 / 冷启动恢复（输入优先）、草稿附件即时写入与丢失校验、`ON_STOP` 与离开页面落库、发送成功只删记录不删文件、REPLACE 恢复后 `clearAll()`；无备份格式、权限与网络变更。
 - CSV / XLSX / PPTX 附件（R-10，开发版）：`data/attachments/office/` 下的纯 JVM 解析器（`CsvParser` / `XlsxParser` / `PptxParser` / `OfficeZip` / `XmlScanner`）、选择器 MIME 与 `AttachmentMimeTypes` 同步扩展、`AttachmentProcessor` 三个新分支统一产出 `DOCUMENT` 附件；ZIP 白名单与解压上限、DTD / 外部实体不解析；无第三方依赖、无权限、无 Room / 备份格式变更。
-- 本地使用统计与年度热力图、`.paperchat` v3 备份与恢复。
+- 资料架（R-06，开发版）：`library_documents` 表与 `Migration(19→20)`、`LibraryDao`、`LibraryStore`（`filesDir/library/`，孤儿清理只删不在库中的文件）、`LibraryRules`（格式 / 扩展名 / 配额 / 备份 entry / SHA-256）、`DocumentTextExtractor` + `DocumentTextDensity`（从 `AttachmentProcessor` 抽出，聊天附件与资料架共用）、`LibraryRepository`（导入去重 / 文本提取 / 扫描版拒绝 / 取消回滚 / 挂载复制 / 删除）、`PaperPage.Library(fromChat)` 页面与 `LibraryViewModel`（250ms 搜索防抖、导入进度与结果）、设置「数据 → 资料架」与输入区附件菜单「从资料架选择」、`StorageUsage.libraryBytes`、`.paperchat` v4（含 `libraryDocuments`，兼容 v1 / v2 / v3）；无新权限、无网络请求、无第三方库。
+- 本地使用统计与年度热力图、`.paperchat` v3 / v4 备份与恢复。
 - 首次启动说明、搜索隐私提示、AI 内容标识、Keystore 加密。
 - Android 17 真机（API 37）完成 Release RC 验收：启动、真实模型对话、澄清全流程、搜索与来源、200% 字号、移除动画、冷启动 / 滚动 / 流式 Macrobenchmark。
 - 单元 / 网络 / Room / Compose 测试、R8、Baseline Profile、Macrobenchmark、arm64 Release 构建、Debug 签名 RC 与 Gitea 手动发布流程。
@@ -2174,6 +2212,7 @@ docs/
 - 摘抄本（R-02）的划词创建入口已随 R-01 交付；字体 200%、TalkBack、10,000 条边界与真机迁移 17→18 属人工验收项，尚未在真机执行。
 - 会话内查找与长回答目录（R-03）只跑了 JVM 单测与 `assembleDebug` / 仪器测试编译：`ConversationFindTest`（Compose）未在设备上执行，标题锚点的 `BringIntoViewRequester` 端到端滚动手感、字体 200% 与 TalkBack 朗读待真机复核；实现里已加滚动后位置自检，滚不到标题块会退回消息顶部并提示「未找到标题位置」。
 - 草稿持久化（R-04）只跑了 JVM 单测（`DraftRulesTest` / `DraftSaverTest`）、`assembleDebug` 与仪器测试编译：`DraftDaoTest`、`DraftPersistenceTest` 与 `DatabaseMigrationTest` 的 18→19 未在设备上执行。每个会话只保留一份草稿，不提供草稿箱页面；草稿不进入 `.paperchat`、搜索与统计；进程被杀最多丢最后 500ms 的输入；超过 200,000 字符的部分只在内存里，落库会被截断并在输入区提示。
+- 资料架（R-06）只跑了 JVM 单测（`LibraryRulesTest` / `DocumentTextDensityTest` / `BackupCodecTest`）、`assembleDebug` 与仪器测试编译：`LibraryDaoTest`、`LibraryPageTest`、`BackupServiceTest` 的资料用例与 `DatabaseMigrationTest` 的 19→20 均未在设备上执行；20MB PDF、1GB 配额、字体 200%、TalkBack、杀进程恢复与大文件导入耗时属人工验收项。一期挂载采用复制而非引用，同一资料在多个会话会重复占用存储（可接受，换取删除语义简单）。
 
 ### 7.3 后续候选（未排期）
 
@@ -2294,6 +2333,10 @@ docs/
 | D-42 | 摘抄不设外键、保留来源快照：删除会话只让来源失效，列表用一次 JOIN 投影算 `sourceValid` 并随 Room Flow 自动刷新 |
 | D-43 | 摘抄原文上限把 `…` 计入 2,000 字（落库恒 ≤ 2,000），与备份校验的 `text ≤ 2,000` 保持一致；创建入口与提示文案由 R-01 复用 `ExcerptRepository` 与 `noticeText()` |
 | D-44 | 摘抄随 `.paperchat` 升到 v3：MERGE 重算去重键并跳过重复、REPLACE 按原 ID 写回；v1 / v2 缺省 `excerpts` 为空 |
+| D-45 | 资料架与附件文件目录分开（`filesDir/library/` vs `filesDir/attachments/`）：删除资料只删资料文件，清理缓存不删资料；孤儿清理按各自的已知路径集合执行 |
+| D-46 | 挂载采用「复制到会话附件目录」而非引用计数：删除语义简单（删资料不影响历史消息，删会话不影响资料），一期接受同一资料在多个会话重复占用存储 |
+| D-47 | 资料架不接收扫描版 PDF：资料架没有「先转图片再发送」的上下文，明确拒绝并提示直接在会话中发送（视觉模型路径）；文本层判定与聊天附件共用 `DocumentTextDensity` |
+| D-48 | 资料随 `.paperchat` 升到 v4：`BackupLibraryDocument.entry = library/<id>/original.<ext>` 替代绝对路径，MERGE 按 `contentHash` 去重、REPLACE 按原 ID 写回新路径；v1–v3 缺省 `libraryDocuments` 为空 |
 
 ### 10.2 仍需确认
 
