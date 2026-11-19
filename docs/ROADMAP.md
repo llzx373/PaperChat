@@ -53,7 +53,7 @@
 | R-05 | 表格与图表动作 | 近期 | 表格可复制、图表可存图 | 小 | [R-05](./roadmap/R-05-table-and-figure-actions.md) | `[x]` |
 | R-06 | 资料架 | 中期 | 文档一次导入、跨会话复用 | 中 | [R-06](./roadmap/R-06-document-library.md) | `[x]` |
 | R-07 | 来源阅读页 | 中期 | 不离开应用就能读来源并追问 | 中 | [R-07](./roadmap/R-07-source-reader.md) | `[ ]` |
-| R-08 | 使用成本估算 | 中期 | BYOK 用户看得到每条回答花了多少 | 中 | [R-08](./roadmap/R-08-cost-estimate.md) | `[ ]` |
+| R-08 | 使用成本估算 | 中期 | BYOK 用户看得到每条回答花了多少 | 中 | [R-08](./roadmap/R-08-cost-estimate.md) | `[x]` |
 | R-09 | 长期记忆页 | 中期 | 跨会话的稳定偏好，可看可改可删 | 小–中 | [R-09](./roadmap/R-09-memory-page.md) | `[ ]` |
 | R-10 | CSV / XLSX / PPTX 附件 | 中期 | 表格与演示文稿直接丢进来问 | 小–中 | [R-10](./roadmap/R-10-office-formats.md) | `[x]` |
 | R-11 | 平板与横屏双栏 | 中期 | 大屏阅读时列表与正文并存 | 中 | [R-11](./roadmap/R-11-adaptive-two-pane.md) | `[ ]` |
@@ -128,13 +128,14 @@
 - **验收**：断网时显示缓存正文或明确失败态，不白屏；正文提取失败可一键回退浏览器；阅读页可返回原消息位置；缓存可清理且计入存储占用。
 - **依赖**：现有网页正文抓取、一套 HTML → 文本的纯 JVM 提取器、`PaperPage` 新增分支与统一转场。
 
-### R-08 使用成本估算 `[ ]`
+### R-08 使用成本估算 `[x]`
 
 - **痛点**：统计已经有 Token 与模型，但用户不知道「这条回答花了多少钱」，BYOK 下这是最实际的反馈。
 - **方案**：为每个模型维护一张本地单价表（输入 / 输出，每百万 Token，币种），支持手动编辑与恢复空值；回答底部与统计页显示估算成本；没有单价时显示「未设置单价」，不按 0 处理。
 - **边界**：不做联网汇率、不从服务商拉取账单、不把估算当作结算依据；不改变现有用量记录结构，成本是展示层与设置层的派生值。
 - **验收**：单价修改后历史统计按当前单价重算并明确标注「估算」；缓存命中价等复杂计费只作为可选字段，缺省不猜；备份包含单价表。
 - **依赖**：`UsageRecordEntity`、设置存储与备份模型；单价表 UI 可放在模型编辑页。
+- **交付**（开发版）：`ModelPrice` / `ModelPrices`（`SettingsStore` key `model_prices`，无 Room 表）；纯函数 `data/usage/CostCalculator.kt`；价格编辑页 `PaperPage.ModelPrices`（统计页右上角「单价」进入，含历史模型与搜索）；统计页「估算成本」行与模型行金额、上下文弹窗「本会话估算成本」、单条回答 ` · ≈¥0.0042`；备份格式 v5（`settings.modelPricesJson`，REPLACE 替换 / MERGE 本地优先）。实施口径见 [R-08 文档](./roadmap/R-08-cost-estimate.md) 与 `PRD-and-Design.md` §3.10 FR-USAGE-02；JVM 单测 `CostCalculatorTest` / `ModelPricesTest` / `ModelPricesBackupTest`，Compose 仪器测试已编译，设备侧运行未执行。
 
 ### R-09 长期记忆页 `[ ]`
 

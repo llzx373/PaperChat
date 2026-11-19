@@ -62,6 +62,11 @@ data class BackupSettings(
     val mapCity: String = "",
     val mapLatitude: Double? = null,
     val mapLongitude: Double? = null,
+    /**
+     * R-08：模型单价表的 JSON 数组（`[{"providerName":…,"modelApiName":…}]`）。
+     * 旧备份没有该字段，默认空列表；价格是用户输入，不是密钥。
+     */
+    val modelPricesJson: String = "[]",
 )
 
 @Serializable

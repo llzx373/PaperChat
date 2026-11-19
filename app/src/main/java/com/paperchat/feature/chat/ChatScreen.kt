@@ -123,6 +123,7 @@ private sealed interface PaperPage {
     data object Excerpts : PaperPage
     data object Settings : PaperPage
     data object UsageStats : PaperPage
+    data object ModelPrices : PaperPage
     data object SearchProviders : PaperPage
     data object Providers : PaperPage
     data object Map : PaperPage
@@ -139,6 +140,7 @@ fun ChatScreen(
     providersViewModel: ProvidersViewModel,
     backupViewModel: com.paperchat.feature.backup.BackupViewModel,
     usageStatsViewModel: com.paperchat.feature.usage.UsageStatsViewModel,
+    modelPricesViewModel: com.paperchat.feature.usage.ModelPricesViewModel,
     excerptsViewModel: ExcerptsViewModel,
     libraryViewModel: com.paperchat.feature.library.LibraryViewModel,
 ) {
@@ -240,6 +242,8 @@ fun ChatScreen(
                 PaperPage.Settings,
                 PageTransitionMotion.EXIT_TO_RIGHT,
             )
+
+            PaperPage.ModelPrices -> navigateTo(PaperPage.UsageStats, PageTransitionMotion.EXIT_TO_RIGHT)
 
             PaperPage.Settings -> navigateTo(PaperPage.Chat, PageTransitionMotion.EXIT_TO_RIGHT)
             PaperPage.Excerpts -> navigateTo(
@@ -491,7 +495,26 @@ fun ChatScreen(
                         onSelectMetric = usageStatsViewModel::selectMetric,
                         onSelectDate = usageStatsViewModel::selectDate,
                         onClear = usageStatsViewModel::clearStats,
+                        onOpenPrices = {
+                            navigateTo(PaperPage.ModelPrices, PageTransitionMotion.COVER_FROM_RIGHT)
+                        },
                     )
+
+                    PaperPage.ModelPrices -> {
+                        val pricesState by modelPricesViewModel.state.collectAsStateWithLifecycle()
+                        com.paperchat.feature.usage.ModelPricesPage(
+                            rows = pricesState.rows,
+                            ready = pricesState.ready,
+                            saving = pricesState.saving,
+                            notice = pricesState.notice,
+                            noticeIsError = pricesState.noticeIsError,
+                            onBack = {
+                                navigateTo(PaperPage.UsageStats, PageTransitionMotion.EXIT_TO_RIGHT)
+                            },
+                            onSave = modelPricesViewModel::save,
+                            onClear = modelPricesViewModel::clear,
+                        )
+                    }
 
                     PaperPage.SearchProviders -> SearchProvidersPage(
                         initial = state.settings,

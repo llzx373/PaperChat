@@ -14,14 +14,21 @@ class UsageRepository(
 
     fun observeModels(start: Long, end: Long, kind: String?) = dao.observeModels(start, end, kind)
 
+    /** R-08：按模型键聚合的成本输入，只含 Token 完整的记录。 */
+    fun observeCostRows(start: Long, end: Long, kind: String?) = dao.observeCostRows(start, end, kind)
+
+    fun observeUsageModelKeys() = dao.observeUsageModelKeys()
+
     fun observeConversationUsage(conversationId: String): Flow<ConversationUsageSnapshot> =
         combine(
             dao.observeMessageUsage(conversationId),
             dao.observeKindUsage(conversationId),
-        ) { messages, kinds ->
+            dao.observeConversationCost(conversationId),
+        ) { messages, kinds, costRows ->
             ConversationUsageSnapshot(
                 messages = messages.associate { it.messageId to it.toMessageUsage() },
                 usage = ConversationUsage.from(kinds),
+                costRows = costRows,
             )
         }
 

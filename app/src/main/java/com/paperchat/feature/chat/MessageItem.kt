@@ -80,6 +80,7 @@ import com.paperchat.data.MessageBranchInfo
 import com.paperchat.data.MessageEntity
 import com.paperchat.data.MessageRole
 import com.paperchat.data.MessageStatus
+import com.paperchat.data.usage.CostCalculator
 import com.paperchat.data.usage.MessageUsage
 import com.paperchat.ui.component.ThinkingDots
 import com.paperchat.ui.component.TokenFormat
@@ -906,10 +907,15 @@ private fun AssistantFooter(
 private fun AssistantUsageLine(usage: MessageUsage) {
     val colors = PaperTheme.colors
     val speedText = TokenFormat.speed(usage.tokensPerSecond)
+    // R-08：只有价格与 Token 都存在时才追加估算金额，未设置时不显示，避免噪声。
+    val costText = CostCalculator.inlineText(usage.cost)
     val text = when {
         usage.fullyUnreported -> "用量未回报"
-        speedText != null -> "${TokenFormat.exact(usage.totalTokens)} Token · $speedText"
-        else -> "${TokenFormat.exact(usage.totalTokens)} Token"
+        else -> buildString {
+            append("${TokenFormat.exact(usage.totalTokens)} Token")
+            if (speedText != null) append(" · $speedText")
+            if (costText != null) append(" · $costText")
+        }
     }
     val description = if (usage.fullyUnreported) {
         "本次回答用量未回报"
@@ -919,6 +925,7 @@ private fun AssistantUsageLine(usage: MessageUsage) {
             append("输出 ${TokenFormat.exact(usage.outputTokens)} Token，")
             append("总计 ${TokenFormat.exact(usage.totalTokens)} Token")
             if (speedText != null) append("，生成速度 $speedText")
+            CostCalculator.spoken(usage.cost)?.let { append("，估算成本 $it") }
         }
     }
     Text(

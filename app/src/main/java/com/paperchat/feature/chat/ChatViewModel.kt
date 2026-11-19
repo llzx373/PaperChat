@@ -68,6 +68,7 @@ import com.paperchat.data.usage.UsageRecorder
 import com.paperchat.data.usage.UsageRepository
 import com.paperchat.data.usage.UsageRequest
 import com.paperchat.data.usage.UsageSession
+import com.paperchat.data.usage.withCosts
 import com.paperchat.network.ApiImage
 import com.paperchat.network.ChatApiMessage
 import com.paperchat.network.ChatStreamEvent
@@ -645,7 +646,11 @@ class ChatViewModel(
         }
 
         usageJob = viewModelScope.launch {
-            usageRepository?.observeConversationUsage(conversationId)?.collect { snapshot ->
+            // R-08：单价变化时重算本会话成本与每条回答的成本，不触发网络请求。
+            usageRepository?.observeConversationUsage(conversationId)
+                ?.combine(settingsStore.modelPricesFlow) { snapshot, prices ->
+                    snapshot.withCosts(prices)
+                }?.collect { snapshot ->
                 if (currentConversationId != conversationId) return@collect
                 _state.update {
                     it.copy(

@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.sp
 import com.paperchat.data.context.ContextBudget
 import com.paperchat.data.context.ContextUsage
 import com.paperchat.data.usage.ConversationUsage
+import com.paperchat.data.usage.CostCalculator
 import com.paperchat.data.usage.UsageKind
 import com.paperchat.data.usage.UsageSummary
 import com.paperchat.ui.component.TokenFormat
@@ -261,6 +262,18 @@ private fun ConversationSection(conversationUsage: ConversationUsage) {
                 text = "${total.unreportedCount} 次请求未回报用量",
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.accentWarm,
+            )
+        }
+        // R-08：本会话估算成本，按当前单价重算，未设置单价时不显示成 0。
+        Column(modifier = Modifier.testTag("context-usage-cost")) {
+            MetricRow(
+                label = "本会话估算成本",
+                value = CostCalculator.summaryText(conversationUsage.cost),
+            )
+            Text(
+                text = "本地估算，不作为账单依据",
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.inkTertiary,
             )
         }
     }

@@ -18,6 +18,7 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -66,10 +67,12 @@ fun PaperTextField(
     singleLine: Boolean = true,
     minLines: Int = 1,
     trailing: (@Composable () -> Unit)? = null,
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    modifier: Modifier = Modifier,
 ) {
     val colors = PaperTheme.colors
 
-    Column {
+    Column(modifier = modifier) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -83,6 +86,7 @@ fun PaperTextField(
                 singleLine = singleLine,
                 minLines = minLines,
                 visualTransformation = visualTransformation,
+                keyboardOptions = keyboardOptions,
                 decorationBox = { innerTextField ->
                     Box(Modifier.padding(vertical = 10.dp)) {
                         if (value.isEmpty() && placeholder != null) {

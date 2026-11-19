@@ -21,6 +21,13 @@ interface ProviderDao {
     )
     fun observeEnabledModels(): Flow<List<EnabledModel>>
 
+    @Query(
+        "SELECT m.*, p.name AS providerName " +
+            "FROM models m INNER JOIN providers p ON m.providerId = p.id " +
+            "ORDER BY p.sortOrder ASC, p.createdAt ASC, m.sortOrder ASC, m.displayName ASC",
+    )
+    fun observeAllModels(): Flow<List<ModelWithProvider>>
+
     @Query("SELECT * FROM models WHERE providerId = :providerId ORDER BY isDefault DESC, enabled DESC, curated DESC, sortOrder ASC, displayName ASC")
     fun observeModels(providerId: String): Flow<List<ModelEntity>>
 

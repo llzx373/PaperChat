@@ -19,8 +19,11 @@ internal const val CHAT_BACKGROUND_ENTRY = "appearance/chat-background"
 class BackupException(message: String, cause: Throwable? = null) : IOException(message, cause)
 
 internal object BackupCodec {
-    /** R-06：v4 增加资料架（`data.libraryDocuments` 与 `library/<id>/original.<ext>` 条目）。 */
-    const val FORMAT_VERSION = 4
+    /**
+     * R-06：v4 增加资料架（`data.libraryDocuments` 与 `library/<id>/original.<ext>` 条目）。
+     * R-08：v5 增加模型单价（`data.settings.modelPricesJson`），旧备份缺省空列表。
+     */
+    const val FORMAT_VERSION = 5
     private const val MANIFEST_ENTRY = "manifest.json"
     private const val DATA_ENTRY = "data.json"
     private const val MAX_METADATA_BYTES = 64L * 1024 * 1024

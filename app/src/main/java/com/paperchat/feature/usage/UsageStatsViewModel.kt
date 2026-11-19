@@ -6,17 +6,24 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.paperchat.AppContainer
+import com.paperchat.data.settings.SettingsStore
+import com.paperchat.data.usage.CostCalculator
+import com.paperchat.data.usage.CostLine
+import com.paperchat.data.usage.CostSummary
+import com.paperchat.data.usage.UsageCostRow
 import com.paperchat.data.usage.UsageDayStat
 import com.paperchat.data.usage.UsageKind
 import com.paperchat.data.usage.UsageModelStat
 import com.paperchat.data.usage.UsageRepository
 import com.paperchat.data.usage.UsageSummary
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -46,6 +53,10 @@ data class UsageStatsUiState(
     val clarificationAnswered: Int = 0,
     val clarificationSkipped: Int = 0,
     val selectedDate: LocalDate = LocalDate.now(),
+    /** R-08：当前时间范围 / 用途下的估算成本，按币种分别汇总。 */
+    val cost: CostSummary = CostSummary(),
+    /** R-08：模型分布每行的估算状态，键为 `providerName + modelApiName`。 */
+    val modelCosts: Map<String, CostLine> = emptyMap(),
     val notice: String? = null,
 )
 
@@ -56,11 +67,14 @@ private data class UsageContent(
     val models: List<UsageModelStat> = emptyList(),
     val clarificationAnswered: Int = 0,
     val clarificationSkipped: Int = 0,
+    val cost: CostSummary = CostSummary(),
+    val modelCosts: Map<String, CostLine> = emptyMap(),
 )
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class UsageStatsViewModel(
     private val repository: UsageRepository,
+    private val settingsStore: SettingsStore,
 ) : ViewModel() {
     private val _state = MutableStateFlow(UsageStatsUiState())
     private val query = MutableStateFlow(UsagePeriod.YEAR to null as String?)
@@ -80,7 +94,14 @@ class UsageStatsViewModel(
             repository.observeDays(yearStart, end, kind),
             repository.observeModels(periodStartMs, end, kind),
             repository.observeClarificationCounts(periodStartMs, end),
-        ) { days, models, clarifications ->
+            repository.observeCostRows(periodStartMs, end, kind),
+            settingsStore.modelPricesFlow,
+        ) { days, models, clarifications, costRows, prices ->
+            // R-08：每次价格或用量变化都整体重算，不缓存历史结果。
+            val pricesByKey = CostCalculator.lookup(prices)
+            val costRowsByKey = costRows.associateBy {
+                CostCalculator.keyOf(it.providerName, it.modelApiName)
+            }
             UsageContent(
                 ready = true,
                 summary = UsageSummary.from(
@@ -90,13 +111,31 @@ class UsageStatsViewModel(
                 models = models,
                 clarificationAnswered = clarifications.first,
                 clarificationSkipped = clarifications.second,
+                cost = CostCalculator.estimate(costRows, prices),
+                modelCosts = models.associate { model ->
+                    val key = CostCalculator.keyOf(model.providerName, model.modelApiName)
+                    // 成本聚合与模型分布用同一段 WHERE，键一一对应；缺失时不猜，按空处理。
+                    key to CostCalculator.modelLine(
+                        costRowsByKey[key] ?: UsageCostRow(
+                            providerName = model.providerName,
+                            modelApiName = model.modelApiName,
+                            inputTokens = 0,
+                            outputTokens = 0,
+                            measuredCount = 0,
+                            unreportedCount = model.unreportedCount,
+                        ),
+                        pricesByKey[key],
+                    )
+                },
             )
         }
-    }.catch { error ->
-        _state.update {
-            it.copy(ready = true, notice = error.message ?: "使用统计读取失败")
+    }.flowOn(Dispatchers.Default)
+        .catch { error ->
+            _state.update {
+                it.copy(ready = true, notice = error.message ?: "使用统计读取失败")
+            }
         }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), UsageContent())
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), UsageContent())
 
     val state = combine(_state, content) { state, content ->
         if (!content.ready) {
@@ -109,6 +148,8 @@ class UsageStatsViewModel(
                 models = content.models,
                 clarificationAnswered = content.clarificationAnswered,
                 clarificationSkipped = content.clarificationSkipped,
+                cost = content.cost,
+                modelCosts = content.modelCosts,
                 notice = null,
             )
         }
@@ -149,7 +190,9 @@ class UsageStatsViewModel(
         }
 
         fun factory(container: AppContainer): ViewModelProvider.Factory = viewModelFactory {
-            initializer { UsageStatsViewModel(container.usageRepository) }
+            initializer {
+                UsageStatsViewModel(container.usageRepository, container.settingsStore)
+            }
         }
     }
 }

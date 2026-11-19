@@ -2,9 +2,9 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 文档版本 | v1.0 |
+| 文档版本 | v1.1 |
 | 日期 | 2026-11-19 |
-| 状态 | `[ ]` 需求已细化，未实施 |
+| 状态 | `[x]` 已交付（开发版） |
 | 路线图 | [R-08](../ROADMAP.md) |
 | 阶段 | 中期 |
 | 依赖 | 备份格式升级 |
@@ -168,13 +168,27 @@ cost = inputTokens / 1_000_000 * inputPerMillion
 
 ## 10. 验收标准
 
-- [ ] 可为任意当前或历史模型设置输入 / 输出单价与币种。
-- [ ] 统计页、模型列表、上下文弹窗、单条回答显示估算金额；无单价 / 无 Token 时不显示 0。
-- [ ] 混合币种分别汇总，不混加。
-- [ ] 修改单价后历史估算立即重算，并明确标注「估算」。
-- [ ] 备份新格式往返后价格保留；MERGE 不覆盖本地价格。
-- [ ] 无 Room 变更、无网络请求、无新增权限。
-- [ ] 单测覆盖所有公式与格式分支；字体 200% 与 TalkBack 手动验收通过。
+- [x] 可为任意当前或历史模型设置输入 / 输出单价与币种。
+- [x] 统计页、模型列表、上下文弹窗、单条回答显示估算金额；无单价 / 无 Token 时不显示 0。
+- [x] 混合币种分别汇总，不混加。
+- [x] 修改单价后历史估算立即重算，并明确标注「估算」。
+- [x] 备份新格式往返后价格保留；MERGE 不覆盖本地价格。
+- [x] 无 Room 变更、无网络请求、无新增权限。
+- [x] 单测覆盖所有公式与格式分支（字体 200% 与 TalkBack 手动验收留待设备侧执行）。
+
+## 10.1 实施记录（开发版）
+
+| 项 | 落地位置 |
+| --- | --- |
+| 单价模型与存储 | `data/settings/ModelPrice.kt`（`ModelPrice` / `PriceCurrency` / `PriceInput` / `ModelPrices`）；`SettingsStore.modelPricesFlow` / `saveModelPrice` / `clearModelPrice`，key `model_prices` |
+| 纯函数计算 | `data/usage/CostCalculator.kt`（`CostLine` / `CostSummary` / 公式 / 格式 / 汇总文案） |
+| 成本聚合 SQL | `UsageDao.observeCostRows` / `observeConversationCost` / `observeUsageModelKeys`（只累加 Token 完整的记录，Kotlin 侧只做线性计算） |
+| 价格编辑页 | `feature/usage/ModelPricesViewModel.kt` + `ModelPricesPage.kt`；`PaperPage.ModelPrices`，统计页右上角「单价」进入，350ms 防抖 |
+| 展示 | `UsageStatsPage`（汇总行 + 模型行）、`ContextUsageView`（本会话估算成本）、`MessageItem.AssistantUsageLine`（单条金额） |
+| 备份 | `BackupSettings.modelPricesJson`、`BackupCodec.FORMAT_VERSION = 5`、`SettingsStore.exportBackup` / `restoreBackup`（REPLACE 替换、MERGE 本地优先） |
+| 测试 | JVM：`CostCalculatorTest`、`ModelPricesTest`、`ModelPricesBackupTest`；仪器（已编译、未运行）：`ModelPricesPageTest`、`UsageStatsCostTest`、`ContextUsageCostTest`、`MessageCostLineTest` |
+
+已知未覆盖：缓存命中价 / 推理 Token 单独计费按要求不在范围内；字体 200% 与 TalkBack 的手动验收需要在设备上执行。
 
 ## 11. 风险与未决问题
 

@@ -108,7 +108,15 @@ interface UsageDao {
             SUM(CASE WHEN outputTokens IS NOT NULL AND completedAt IS NOT NULL
                 THEN CASE WHEN completedAt > COALESCE(firstTokenAt, createdAt)
                     THEN completedAt - COALESCE(firstTokenAt, createdAt) ELSE 0 END
-                ELSE 0 END) AS reportedDurationMs
+                ELSE 0 END) AS reportedDurationMs,
+            MIN(providerName) AS providerName,
+            MIN(modelApiName) AS modelApiName,
+            SUM(CASE WHEN inputTokens IS NOT NULL AND outputTokens IS NOT NULL
+                THEN inputTokens ELSE 0 END) AS measuredInputTokens,
+            SUM(CASE WHEN inputTokens IS NOT NULL AND outputTokens IS NOT NULL
+                THEN outputTokens ELSE 0 END) AS measuredOutputTokens,
+            SUM(CASE WHEN inputTokens IS NOT NULL AND outputTokens IS NOT NULL
+                THEN 1 ELSE 0 END) AS measuredCount
         FROM usage_records
         WHERE conversationId = :conversationId
             AND messageId IS NOT NULL
@@ -140,6 +148,61 @@ interface UsageDao {
 
     @Query("SELECT * FROM usage_records ORDER BY createdAt ASC, id ASC")
     suspend fun getAll(): List<UsageRecordEntity>
+
+    /**
+     * R-08：成本估算的聚合输入。只累计输入与输出 Token 都存在的记录，
+     * 缺 Token 的记录单列 [UsageCostRow.unreportedCount]，因此不会用 0 补齐。
+     */
+    @Query(
+        """
+        SELECT providerName AS providerName, modelApiName AS modelApiName,
+            COALESCE(SUM(CASE WHEN inputTokens IS NOT NULL AND outputTokens IS NOT NULL
+                THEN inputTokens ELSE 0 END), 0) AS inputTokens,
+            COALESCE(SUM(CASE WHEN inputTokens IS NOT NULL AND outputTokens IS NOT NULL
+                THEN outputTokens ELSE 0 END), 0) AS outputTokens,
+            COALESCE(SUM(CASE WHEN inputTokens IS NOT NULL AND outputTokens IS NOT NULL
+                THEN 1 ELSE 0 END), 0) AS measuredCount,
+            COALESCE(SUM(CASE WHEN inputTokens IS NULL OR outputTokens IS NULL
+                THEN 1 ELSE 0 END), 0) AS unreportedCount
+        FROM usage_records
+        WHERE createdAt >= :start AND createdAt < :end
+            AND (:kind IS NULL OR requestKind = :kind OR (:kind = 'CHAT' AND requestKind = 'CONTINUE'))
+        GROUP BY providerName, modelApiName
+        ORDER BY providerName ASC, modelApiName ASC
+        """,
+    )
+    fun observeCostRows(start: Long, end: Long, kind: String?): Flow<List<UsageCostRow>>
+
+    @Query(
+        """
+        SELECT providerName AS providerName, modelApiName AS modelApiName,
+            COALESCE(SUM(CASE WHEN inputTokens IS NOT NULL AND outputTokens IS NOT NULL
+                THEN inputTokens ELSE 0 END), 0) AS inputTokens,
+            COALESCE(SUM(CASE WHEN inputTokens IS NOT NULL AND outputTokens IS NOT NULL
+                THEN outputTokens ELSE 0 END), 0) AS outputTokens,
+            COALESCE(SUM(CASE WHEN inputTokens IS NOT NULL AND outputTokens IS NOT NULL
+                THEN 1 ELSE 0 END), 0) AS measuredCount,
+            COALESCE(SUM(CASE WHEN inputTokens IS NULL OR outputTokens IS NULL
+                THEN 1 ELSE 0 END), 0) AS unreportedCount
+        FROM usage_records
+        WHERE conversationId = :conversationId
+        GROUP BY providerName, modelApiName
+        ORDER BY providerName ASC, modelApiName ASC
+        """,
+    )
+    fun observeConversationCost(conversationId: String): Flow<List<UsageCostRow>>
+
+    /** 使用记录里出现过的全部模型键（含已删除模型），单价页用来列出「历史模型」。 */
+    @Query(
+        """
+        SELECT providerName AS providerName, modelApiName AS modelApiName,
+            MAX(modelDisplayName) AS modelDisplayName
+        FROM usage_records
+        GROUP BY providerName, modelApiName
+        ORDER BY providerName ASC, modelApiName ASC
+        """,
+    )
+    fun observeUsageModelKeys(): Flow<List<UsageModelKey>>
 
     @Query("DELETE FROM usage_records")
     suspend fun clearAll()

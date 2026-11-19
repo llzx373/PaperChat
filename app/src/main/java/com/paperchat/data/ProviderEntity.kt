@@ -78,6 +78,12 @@ data class EnabledModel(
     val providerProtocol: String,
 )
 
+/** R-08：单价编辑页要列出全部模型（含禁用、隐藏、不可用），因此不走 [EnabledModel] 的过滤。 */
+data class ModelWithProvider(
+    @Embedded val model: ModelEntity,
+    val providerName: String,
+)
+
 data class ProviderModelCount(
     val providerId: String,
     val total: Int,

@@ -77,6 +77,28 @@ data class UsageModelStat(
     val unreportedCount: Int,
 )
 
+/**
+ * R-08：按 `(providerName, modelApiName)` 聚合的成本输入。
+ *
+ * 只有输入与输出 Token 都回报的记录才计入 [inputTokens] / [outputTokens] / [measuredCount]，
+ * 缺一个就不估算（也不用 0 补齐）；[unreportedCount] 单独计数，供「用量未回报」展示。
+ */
+data class UsageCostRow(
+    val providerName: String,
+    val modelApiName: String,
+    val inputTokens: Long,
+    val outputTokens: Long,
+    val measuredCount: Int,
+    val unreportedCount: Int,
+)
+
+/** 使用记录里出现过的模型键，用于单价编辑页列出「历史模型」。 */
+data class UsageModelKey(
+    val providerName: String,
+    val modelApiName: String,
+    val modelDisplayName: String,
+)
+
 data class UsageSummary(
     val requestCount: Int = 0,
     val completedCount: Int = 0,

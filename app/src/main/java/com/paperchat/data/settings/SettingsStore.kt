@@ -5,6 +5,9 @@ import com.paperchat.data.SearchMode
 import com.paperchat.data.clarify.ClarifyMode
 import com.paperchat.data.clarify.ClarifyProtocol
 import com.paperchat.network.search.SearchKind
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -189,6 +192,40 @@ class SettingsStore(
         set(value) = prefs.edit()
             .putString(KEY_GENERATION_OVERRIDES, generationJson.encodeToString(value.sanitized()))
             .apply()
+
+    /**
+     * R-08：模型单价表。纯本地派生数据，只存本机与备份。
+     *
+     * 读取时按条归一化（空白键丢弃、负数归 0、非法币种回退 CNY）；写入走 [saveModelPrices]，
+     * 变更通过 [modelPricesFlow] 推给统计页 / 上下文弹窗 / 单条回答，保证「改价后全部历史重算」。
+     */
+    private val modelPricesState = MutableStateFlow(
+        ModelPrices.decode(prefs.getString(KEY_MODEL_PRICES, null)),
+    )
+
+    val modelPricesFlow: StateFlow<List<ModelPrice>> = modelPricesState.asStateFlow()
+
+    val modelPrices: List<ModelPrice>
+        get() = modelPricesState.value
+
+    fun saveModelPrices(prices: List<ModelPrice>) {
+        val normalized = ModelPrices.normalize(prices)
+        prefs.edit().putString(KEY_MODEL_PRICES, ModelPrices.encode(normalized)).apply()
+        modelPricesState.value = normalized
+    }
+
+    /** 新增或覆盖单个模型的单价；0 是合法价格，不会当作「未设置」。 */
+    fun saveModelPrice(price: ModelPrice) {
+        val normalized = price.normalized() ?: return
+        saveModelPrices(
+            modelPrices.filterNot { it.matches(normalized.providerName, normalized.modelApiName) } +
+                normalized.copy(updatedAt = System.currentTimeMillis()),
+        )
+    }
+
+    fun clearModelPrice(providerName: String, modelApiName: String) {
+        saveModelPrices(modelPrices.filterNot { it.matches(providerName, modelApiName) })
+    }
 
     var autoTitleEnabled: Boolean
         get() = prefs.getBoolean(KEY_AUTO_TITLE, true)
@@ -435,6 +472,7 @@ class SettingsStore(
         mapCity = mapCity,
         mapLatitude = mapLatitude,
         mapLongitude = mapLongitude,
+        modelPricesJson = ModelPrices.encode(modelPrices),
     )
 
     fun restoreBackup(
@@ -480,6 +518,8 @@ class SettingsStore(
         mapCity = settings.mapCity
         mapLatitude = settings.mapLatitude
         mapLongitude = settings.mapLongitude
+        // R-08：REPLACE 用备份值替换本地；MERGE 本地优先，只补充本地没有的键。
+        saveModelPrices(ModelPrices.restore(modelPrices, settings.modelPricesJson, replace))
         presetsSeeded = true
     }
 
@@ -542,5 +582,6 @@ class SettingsStore(
         private const val KEY_MAP_LAT = "map_latitude"
         private const val KEY_MAP_LNG = "map_longitude"
         private const val KEY_SEARCH_HISTORY = "conversation_search_history"
+        private const val KEY_MODEL_PRICES = ModelPrices.STORAGE_KEY
     }
 }

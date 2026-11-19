@@ -38,12 +38,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.paperchat.data.usage.CostCalculator
+import com.paperchat.data.usage.CostLine
+import com.paperchat.data.usage.CostSummary
 import com.paperchat.data.usage.UsageDayStat
 import com.paperchat.data.usage.UsageKind
 import com.paperchat.data.usage.UsageSummary
@@ -68,6 +73,7 @@ fun UsageStatsPage(
     onSelectMetric: (UsageMetric) -> Unit,
     onSelectDate: (LocalDate) -> Unit,
     onClear: () -> Unit,
+    onOpenPrices: () -> Unit = {},
 ) {
     var confirmClear by remember { mutableStateOf(false) }
     val colors = PaperTheme.colors
@@ -89,12 +95,20 @@ fun UsageStatsPage(
                 )
             },
             end = {
-                Text(
-                    text = "仅本机",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = colors.inkTertiary,
-                    modifier = Modifier.padding(end = 16.dp),
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        text = "仅本机",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = colors.inkTertiary,
+                        modifier = Modifier.padding(end = 2.dp),
+                    )
+                    PaperTextButton(
+                        text = "单价",
+                        onClick = onOpenPrices,
+                        color = colors.inkSecondary,
+                        style = MaterialTheme.typography.labelLarge,
+                    )
+                }
             },
         )
 
@@ -149,6 +163,7 @@ fun UsageStatsPage(
                 }
                 Spacer(Modifier.height(26.dp))
                 UsageSummaryGrid(state.summary)
+                UsageCostSummaryRow(summary = state.cost, onOpenPrices = onOpenPrices)
                 Spacer(Modifier.height(12.dp))
                 Text(
                     text = "成功 ${state.summary.completedCount} · 失败 ${state.summary.failedCount} · " +
@@ -215,6 +230,10 @@ fun UsageStatsPage(
                 items(state.models, key = {
                     listOf(it.providerId, it.modelId, it.providerName, it.modelApiName).joinToString(":")
                 }) { model ->
+                    val costText = CostCalculator.lineText(
+                        state.modelCosts[CostCalculator.keyOf(model.providerName, model.modelApiName)]
+                            ?: CostLine.Empty,
+                    )
                     Column(Modifier.padding(bottom = 18.dp)) {
                         Text(
                             text = model.modelDisplayName,
@@ -228,9 +247,14 @@ fun UsageStatsPage(
                         )
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            text = "${TokenFormat.exact(model.requestCount.toLong())} 次请求 · " +
-                                "${TokenFormat.compact(model.totalTokens)} Token" +
-                                if (model.unreportedCount > 0) " · ${model.unreportedCount} 次未回报" else "",
+                            text = buildString {
+                                append("${TokenFormat.exact(model.requestCount.toLong())} 次请求 · ")
+                                append("${TokenFormat.compact(model.totalTokens)} Token")
+                                if (model.unreportedCount > 0) {
+                                    append(" · ${model.unreportedCount} 次未回报")
+                                }
+                                if (costText.isNotEmpty()) append(" · $costText")
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = colors.inkTertiary,
                         )
@@ -326,6 +350,48 @@ private fun UsageSummaryGrid(summary: UsageSummary) {
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun UsageCostSummaryRow(summary: CostSummary, onOpenPrices: () -> Unit) {
+    val colors = PaperTheme.colors
+    val text = CostCalculator.summaryText(summary)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 18.dp)
+            .testTag("usage-cost-summary"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .semantics {
+                    liveRegion = LiveRegionMode.Polite
+                    contentDescription = "估算成本，${CostCalculator.spokenSummary(summary)}"
+                },
+        ) {
+            Text(
+                text = text,
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Medium,
+                color = colors.ink,
+            )
+            Text(
+                text = "估算成本",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.inkSecondary,
+            )
+        }
+        if (CostCalculator.needsPriceSetup(summary)) {
+            PaperTextButton(
+                text = "去设置",
+                onClick = onOpenPrices,
+                color = colors.inkSecondary,
+                style = MaterialTheme.typography.labelLarge,
+            )
         }
     }
 }

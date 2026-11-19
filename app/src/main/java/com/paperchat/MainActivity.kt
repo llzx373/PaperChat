@@ -38,6 +38,11 @@ class MainActivity : ComponentActivity() {
             (application as PaperChatApp).container,
         )
     }
+    private val modelPricesViewModel: com.paperchat.feature.usage.ModelPricesViewModel by viewModels {
+        com.paperchat.feature.usage.ModelPricesViewModel.factory(
+            (application as PaperChatApp).container,
+        )
+    }
     private val excerptsViewModel: com.paperchat.feature.excerpts.ExcerptsViewModel by viewModels {
         com.paperchat.feature.excerpts.ExcerptsViewModel.factory(
             (application as PaperChatApp).container,
@@ -132,6 +137,7 @@ class MainActivity : ComponentActivity() {
                     providersViewModel,
                     backupViewModel,
                     usageStatsViewModel,
+                    modelPricesViewModel,
                     excerptsViewModel,
                     libraryViewModel,
                 )

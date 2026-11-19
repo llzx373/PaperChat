@@ -41,6 +41,9 @@ class ProviderRepository(
     fun observeEnabledModels() = dao.observeEnabledModels()
     fun observeModelCounts() = dao.observeModelCounts()
 
+    /** R-08：全部模型（含禁用、隐藏、不可用），单价编辑页使用。 */
+    fun observeAllModels() = dao.observeAllModels()
+
     suspend fun getProviders() = dao.getProviders()
     suspend fun getProvider(id: String) = dao.getProvider(id)
     suspend fun getModel(id: String) = dao.getModel(id)
