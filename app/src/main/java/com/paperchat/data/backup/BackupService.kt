@@ -46,6 +46,7 @@ class BackupService(
                 contextCapsules = dao.getContextCapsules(),
                 usageRecords = dao.getUsageRecords(),
                 clarifications = dao.getClarifications(),
+                excerpts = dao.getExcerpts(),
             )
         }
         val files = mutableMapOf<String, File>()
@@ -85,6 +86,7 @@ class BackupService(
             contextCapsules = entities.contextCapsules,
             usageRecords = entities.usageRecords,
             clarifications = entities.clarifications,
+            excerpts = entities.excerpts.sortedBy { it.createdAt },
             settings = settingsStore.exportBackup(),
         )
         val backgroundFile = if (data.settings.chatBackground) exportChatBackground() else null
@@ -122,6 +124,7 @@ class BackupService(
                 database.withTransaction {
                     if (mode == BackupRestoreMode.REPLACE) {
                         dao.deleteAllUsageRecords()
+                        dao.deleteAllExcerpts()
                         dao.deleteAllConversations()
                         dao.deleteAllProviders()
                         dao.deleteAllExperts()
@@ -136,6 +139,7 @@ class BackupService(
                     dao.insertAttachments(restorePlan.attachments)
                     dao.insertUsageRecords(restorePlan.usageRecords)
                     dao.insertClarifications(restorePlan.clarifications)
+                    dao.insertExcerpts(restorePlan.excerpts)
                     normalizeDefaults()
                 }
                 restorePlan.committed = true
@@ -295,6 +299,23 @@ class BackupService(
                 modelId = imported.modelId?.let(modelIds::get),
             )
         }
+        val existingExcerptKeys = if (replace) {
+            mutableSetOf()
+        } else {
+            dao.getExcerpts().mapTo(mutableSetOf()) { it.dedupeKey }
+        }
+        val excerpts = data.excerpts.mapNotNull { imported ->
+            val mapped = com.paperchat.data.ExcerptRestore.plan(
+                imported = imported,
+                conversationIdMap = conversationIds,
+                messageIdMap = messageIds,
+                existingDedupeKeys = existingExcerptKeys,
+                newId = if (replace) imported.id else UUID.randomUUID().toString(),
+                replace = replace,
+            )
+            if (mapped != null) existingExcerptKeys += mapped.dedupeKey
+            mapped
+        }
         val originalMessages = data.messages.associateBy { it.id }
         val attachments = mutableListOf<AttachmentEntity>()
         data.attachments.forEach { imported ->
@@ -372,6 +393,7 @@ class BackupService(
             attachments = attachments,
             usageRecords = usageRecords,
             clarifications = clarifications,
+            excerpts = excerpts,
             settings = data.settings.copy(expertDefaultId = defaultExpertId),
             chatBackgroundUri = chatBackgroundFile?.let { Uri.fromFile(it).toString() },
             newFiles = newFiles,
@@ -456,6 +478,7 @@ class BackupService(
         val contextCapsules: List<com.paperchat.data.ContextCapsuleEntity>,
         val usageRecords: List<com.paperchat.data.usage.UsageRecordEntity>,
         val clarifications: List<com.paperchat.data.ClarificationEntity>,
+        val excerpts: List<com.paperchat.data.ExcerptEntity>,
     )
 
     private class RestorePlan(
@@ -469,6 +492,7 @@ class BackupService(
         val attachments: List<AttachmentEntity>,
         val usageRecords: List<com.paperchat.data.usage.UsageRecordEntity>,
         val clarifications: List<com.paperchat.data.ClarificationEntity>,
+        val excerpts: List<com.paperchat.data.ExcerptEntity>,
         val settings: BackupSettings,
         val chatBackgroundUri: String?,
         private val newFiles: List<File>,

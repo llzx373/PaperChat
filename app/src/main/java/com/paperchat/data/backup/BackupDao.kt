@@ -78,6 +78,15 @@ interface BackupDao {
     @Query("DELETE FROM usage_records")
     suspend fun deleteAllUsageRecords()
 
+    @Query("SELECT * FROM excerpts")
+    suspend fun getExcerpts(): List<com.paperchat.data.ExcerptEntity>
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insertExcerpts(items: List<com.paperchat.data.ExcerptEntity>)
+
+    @Query("DELETE FROM excerpts")
+    suspend fun deleteAllExcerpts()
+
     @Query("DELETE FROM conversations")
     suspend fun deleteAllConversations()
 

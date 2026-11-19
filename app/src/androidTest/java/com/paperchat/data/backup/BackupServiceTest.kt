@@ -30,7 +30,9 @@ import org.junit.runner.RunWith
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
+import java.util.zip.ZipOutputStream
 
 @RunWith(AndroidJUnit4::class)
 class BackupServiceTest {
@@ -346,6 +348,172 @@ class BackupServiceTest {
         assertThat(mergedClarification.answersText).isEqualTo("训练目标？ —— 增肌")
         assertThat(mergedClarification.providerId).isEqualTo("p1")
         assertThat(mergedClarification.modelId).isEqualTo("m1")
+    }
+
+    @Test
+    fun backupRestoresExcerptsWithRemappedSourcesAndMergeDedupe() = runBlocking {
+        seedConversation()
+        database.backupDao().insertExcerpts(
+            listOf(
+                com.paperchat.data.ExcerptEntity(
+                    id = "ex1",
+                    text = "注意力是稀缺资源",
+                    note = "关于写作",
+                    dedupeKey = com.paperchat.data.ExcerptRules.dedupeKey("u1", "注意力是稀缺资源"),
+                    conversationId = "c1",
+                    messageId = "u1",
+                    sourceTitle = "Conversation",
+                    sourceRole = MessageRole.USER,
+                    createdAt = 5,
+                    updatedAt = 5,
+                ),
+            ),
+        )
+        val archive = export()
+
+        assertThat(service.inspect(archive.inputStream()).conversationCount).isEqualTo(1)
+        service.restore(archive.inputStream(), BackupRestoreMode.MERGE)
+
+        val mergedConversation = database.backupDao().getConversations().single { it.id != "c1" }
+        val mergedMessages = database.chatDao().getActiveMessages(mergedConversation.id)
+        val mergedExcerpt = database.backupDao().getExcerpts().single { it.id != "ex1" }
+        assertThat(mergedExcerpt.conversationId).isEqualTo(mergedConversation.id)
+        assertThat(mergedExcerpt.messageId).isEqualTo(mergedMessages.first().id)
+        assertThat(mergedExcerpt.dedupeKey).isEqualTo(
+            com.paperchat.data.ExcerptRules.dedupeKey(mergedMessages.first().id, "注意力是稀缺资源"),
+        )
+        assertThat(mergedExcerpt.note).isEqualTo("关于写作")
+        assertThat(mergedExcerpt.sourceTitle).isEqualTo("Conversation")
+        assertThat(database.backupDao().getExcerpts()).hasSize(2)
+    }
+
+    @Test
+    fun replaceRestoreKeepsExcerptIdsAndDropsOthers() = runBlocking {
+        seedConversation()
+        database.backupDao().insertExcerpts(
+            listOf(
+                com.paperchat.data.ExcerptEntity(
+                    id = "ex1",
+                    text = "注意力是稀缺资源",
+                    dedupeKey = com.paperchat.data.ExcerptRules.dedupeKey("u1", "注意力是稀缺资源"),
+                    conversationId = "c1",
+                    messageId = "u1",
+                    sourceTitle = "Conversation",
+                    sourceRole = MessageRole.USER,
+                    createdAt = 5,
+                    updatedAt = 5,
+                ),
+            ),
+        )
+        val archive = export()
+        database.backupDao().insertExcerpts(
+            listOf(
+                com.paperchat.data.ExcerptEntity(
+                    id = "local-only",
+                    text = "本机后来补的",
+                    dedupeKey = com.paperchat.data.ExcerptRules.dedupeKey("a1", "本机后来补的"),
+                    conversationId = "c1",
+                    messageId = "a1",
+                    sourceTitle = "Conversation",
+                    createdAt = 6,
+                    updatedAt = 6,
+                ),
+            ),
+        )
+
+        service.restore(archive.inputStream(), BackupRestoreMode.REPLACE)
+
+        val restored = database.backupDao().getExcerpts().single()
+        assertThat(restored.id).isEqualTo("ex1")
+        assertThat(restored.conversationId).isEqualTo("c1")
+        assertThat(restored.messageId).isEqualTo("u1")
+        assertThat(restored.dedupeKey)
+            .isEqualTo(com.paperchat.data.ExcerptRules.dedupeKey("u1", "注意力是稀缺资源"))
+    }
+
+    @Test
+    fun mergeRestoreNullsMissingExcerptSourceButKeepsSnapshot() = runBlocking {
+        val excerpt = com.paperchat.data.ExcerptEntity(
+            id = "dangling",
+            text = "来自已删除会话的摘抄",
+            dedupeKey = com.paperchat.data.ExcerptRules.dedupeKey("gone", "来自已删除会话的摘抄"),
+            conversationId = "gone-conversation",
+            messageId = "gone-message",
+            sourceTitle = "旧会话",
+            sourceRole = MessageRole.ASSISTANT,
+            createdAt = 7,
+            updatedAt = 7,
+        )
+        database.backupDao().insertExcerpts(listOf(excerpt))
+        val archive = export()
+        // 只把备份带走的那条摘抄留下，导入时的来源映射全部落空。
+        database.backupDao().deleteAllExcerpts()
+
+        service.restore(archive.inputStream(), BackupRestoreMode.MERGE)
+
+        val restored = database.backupDao().getExcerpts().single()
+        assertThat(restored.id).isNotEqualTo("dangling")
+        assertThat(restored.conversationId).isNull()
+        assertThat(restored.messageId).isNull()
+        assertThat(restored.sourceTitle).isEqualTo("旧会话")
+        assertThat(restored.dedupeKey).isEqualTo(
+            com.paperchat.data.ExcerptRules.dedupeKey(null, "来自已删除会话的摘抄"),
+        )
+
+        // 同一份备份再合并一次：映射结果相同、去重键相同，跳过不重复写入。
+        service.restore(archive.inputStream(), BackupRestoreMode.MERGE)
+
+        assertThat(database.backupDao().getExcerpts()).hasSize(1)
+    }
+
+    @Test
+    fun version2BackupImportsWithoutTouchingExcerpts() = runBlocking {
+        seedConversation()
+        val archive = export()
+        database.backupDao().insertExcerpts(
+            listOf(
+                com.paperchat.data.ExcerptEntity(
+                    id = "existing",
+                    text = "本机摘抄",
+                    dedupeKey = com.paperchat.data.ExcerptRules.dedupeKey("u1", "本机摘抄"),
+                    conversationId = "c1",
+                    messageId = "u1",
+                    sourceTitle = "Conversation",
+                    createdAt = 8,
+                    updatedAt = 8,
+                ),
+            ),
+        )
+
+        service.restore(asVersion2(archive).inputStream(), BackupRestoreMode.MERGE)
+
+        assertThat(database.backupDao().getExcerpts().map { it.id }).containsExactly("existing")
+        assertThat(database.backupDao().getConversations()).hasSize(2)
+    }
+
+    /** 把当前格式的备份改写成 v2：格式版本降级，并去掉后来新增的摘抄计数。 */
+    private fun asVersion2(archive: ByteArray): ByteArray {
+        val output = ByteArrayOutputStream()
+        ZipOutputStream(output).use { zip ->
+            ZipInputStream(archive.inputStream()).use { input ->
+                while (true) {
+                    val entry = input.nextEntry ?: break
+                    val bytes = input.readBytes()
+                    val rewritten = if (entry.name == "manifest.json") {
+                        bytes.toString(Charsets.UTF_8)
+                            .replace("\"formatVersion\":${BackupCodec.FORMAT_VERSION}", "\"formatVersion\":2")
+                            .replace(",\"excerptCount\":0", "")
+                            .toByteArray(Charsets.UTF_8)
+                    } else {
+                        bytes
+                    }
+                    zip.putNextEntry(ZipEntry(entry.name))
+                    zip.write(rewritten)
+                    zip.closeEntry()
+                }
+            }
+        }
+        return output.toByteArray()
     }
 
     private suspend fun seedConversation() {

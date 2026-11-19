@@ -1154,44 +1154,6 @@ private fun PaperBackgroundOption(
 }
 
 @Composable
-private fun NavigationRow(
-    title: String,
-    subtitle: String,
-    onClick: () -> Unit,
-) {
-    val colors = PaperTheme.colors
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(colors.washSubtle)
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium,
-                color = colors.ink,
-            )
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.inkTertiary,
-                modifier = Modifier.padding(top = 3.dp),
-            )
-        }
-        Icon(
-            imageVector = Icons.Rounded.ChevronRight,
-            contentDescription = null,
-            tint = colors.inkTertiary,
-            modifier = Modifier.size(18.dp),
-        )
-    }
-}
-
-@Composable
 private fun LabeledRow(title: String, subtitle: String) {
     val colors = PaperTheme.colors
     Column(Modifier.fillMaxWidth()) {

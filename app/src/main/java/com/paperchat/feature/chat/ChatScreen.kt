@@ -87,6 +87,8 @@ import com.paperchat.data.settings.GenerationCapabilities
 import com.paperchat.data.settings.GenerationOverrides
 import com.paperchat.feature.experts.ExpertDetailPage
 import com.paperchat.feature.experts.ExpertsPage
+import com.paperchat.feature.excerpts.ExcerptsPage
+import com.paperchat.feature.excerpts.ExcerptsViewModel
 import com.paperchat.feature.providers.AddProviderPage
 import com.paperchat.feature.providers.ProviderDetailPage
 import com.paperchat.feature.providers.ProvidersPage
@@ -111,6 +113,7 @@ private sealed interface PaperPage {
     data object Onboarding : PaperPage
     data object Chat : PaperPage
     data object Conversations : PaperPage
+    data object Excerpts : PaperPage
     data object Settings : PaperPage
     data object UsageStats : PaperPage
     data object SearchProviders : PaperPage
@@ -128,8 +131,10 @@ fun ChatScreen(
     providersViewModel: ProvidersViewModel,
     backupViewModel: com.paperchat.feature.backup.BackupViewModel,
     usageStatsViewModel: com.paperchat.feature.usage.UsageStatsViewModel,
+    excerptsViewModel: ExcerptsViewModel,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val excerptsState by excerptsViewModel.state.collectAsStateWithLifecycle()
     val colors = PaperTheme.colors
     val activity = androidx.activity.compose.LocalActivity.current
     val listState = rememberLazyListState()
@@ -141,6 +146,8 @@ fun ChatScreen(
     var emptyChatEmerged by remember { mutableStateOf(false) }
     // 会话地图点标记后要跳回的消息与来源编号（messageId to citation.idx）；消费后置空。
     var focusCitation by remember { mutableStateOf<Pair<String, Int>?>(null) }
+    // 摘抄本点来源行后要跳回的消息（conversationId to messageId）；只滚动并高亮整条消息，不展开来源。
+    var focusExcerpt by remember { mutableStateOf<Pair<String, String>?>(null) }
     // 地图页的输入：按消息先后拼装来源，由 placesForMap 过滤掉非地点 / 无坐标并合并同一坐标。
     val mapPlaces = remember(state.messages, state.citations) {
         placesForMap(state.messages.flatMap { message -> state.citations[message.id].orEmpty() })
@@ -210,6 +217,11 @@ fun ChatScreen(
             )
 
             PaperPage.Settings -> navigateTo(PaperPage.Chat, PageTransitionMotion.EXIT_TO_RIGHT)
+            PaperPage.Excerpts -> navigateTo(
+                PaperPage.Conversations,
+                PageTransitionMotion.EXIT_TO_RIGHT,
+            )
+
             PaperPage.Conversations -> navigateTo(PaperPage.Chat, PageTransitionMotion.EXIT_TO_LEFT)
             PaperPage.Map -> navigateTo(PaperPage.Chat, PageTransitionMotion.EXIT_TO_RIGHT)
             PaperPage.Onboarding, null -> Unit
@@ -292,7 +304,13 @@ fun ChatScreen(
                             navigateTo(PaperPage.Map, PageTransitionMotion.COVER_FROM_RIGHT)
                         },
                         focusCitation = focusCitation,
-                        onFocusConsumed = { focusCitation = null },
+                        focusExcerptMessage = focusExcerpt
+                            ?.takeIf { it.first == state.conversationId }
+                            ?.second,
+                        onFocusConsumed = {
+                            focusCitation = null
+                            focusExcerpt = null
+                        },
                         onOpenConversations = {
                             navigateTo(PaperPage.Conversations, PageTransitionMotion.COVER_FROM_LEFT)
                         },
@@ -320,8 +338,12 @@ fun ChatScreen(
                         currentId = state.conversationId,
                         query = state.conversationQuery,
                         searchHistory = state.searchHistory,
+                        excerptCount = excerptsState.totalCount,
                         onQueryChange = viewModel::setConversationQuery,
                         onClearSearchHistory = viewModel::clearSearchHistory,
+                        onOpenExcerpts = {
+                            navigateTo(PaperPage.Excerpts, PageTransitionMotion.COVER_FROM_RIGHT)
+                        },
                         onSelect = { id ->
                             val transition = if (id == state.conversationId) {
                                 PageTransitionMotion.EXIT_TO_LEFT
@@ -349,6 +371,33 @@ fun ChatScreen(
                             viewModel.setConversationQuery("")
                             navigateTo(PaperPage.Chat, PageTransitionMotion.EXIT_TO_LEFT)
                         },
+                    )
+
+                    PaperPage.Excerpts -> ExcerptsPage(
+                        state = excerptsState,
+                        onBack = {
+                            navigateTo(PaperPage.Conversations, PageTransitionMotion.EXIT_TO_RIGHT)
+                        },
+                        onQueryChange = excerptsViewModel::setQuery,
+                        onClearQuery = excerptsViewModel::clearQuery,
+                        onUpdateNote = excerptsViewModel::updateNote,
+                        onDelete = excerptsViewModel::delete,
+                        onClearAll = excerptsViewModel::clearAll,
+                        onQuote = { text ->
+                            viewModel.quoteExcerpt(text)
+                            navigateTo(PaperPage.Chat, PageTransitionMotion.EXIT_TO_RIGHT)
+                        },
+                        onOpenSource = { item ->
+                            val conversationId = item.conversationId
+                            val messageId = item.messageId
+                            if (conversationId != null && messageId != null) {
+                                focusExcerpt = conversationId to messageId
+                                viewModel.selectConversation(conversationId, messageId)
+                                navigateTo(PaperPage.Chat, PageTransitionMotion.EXIT_TO_RIGHT)
+                            }
+                        },
+                        onBuildExport = excerptsViewModel::buildExport,
+                        onClearNotice = excerptsViewModel::clearNotice,
                     )
 
                     PaperPage.Settings -> SettingsPage(
@@ -647,6 +696,7 @@ private fun ChatPage(
     mapPlaceCount: Int,
     onOpenMap: () -> Unit,
     focusCitation: Pair<String, Int>?,
+    focusExcerptMessage: String?,
     onFocusConsumed: () -> Unit,
     onOpenConversations: () -> Unit,
     onNewChat: () -> Unit,
@@ -667,22 +717,38 @@ private fun ChatPage(
         (if (hasOmitted) 1 else 0) + (if (hasHistoryOmitted) 1 else 0)
     // FR-MAP-09：从会话地图点标记回来时，先把目标消息滚到眼前，再交给 MessageItem 展开来源并高亮。
     var focusTarget by remember { mutableStateOf<Pair<String, Int>?>(null) }
-    LaunchedEffect(focusCitation, messages) {
-        val target = focusCitation ?: return@LaunchedEffect
+    // R-02：从摘抄本跳回来时只高亮整条消息，1.4 秒后自动撤掉。
+    var highlightedMessageId by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(focusCitation, focusExcerptMessage, messages) {
+        val citationTarget = focusCitation
+        val excerptTarget = focusExcerptMessage
+        val messageId = citationTarget?.first ?: excerptTarget ?: return@LaunchedEffect
+        // 从摘抄本跳到另一页纸时消息还没加载：先等着，别把「还没到」当成「不在分支里」。
+        if (excerptTarget != null && messages.isEmpty()) return@LaunchedEffect
         val index = messageListIndex(
             messageIds = messages.map { it.id },
-            messageId = target.first,
+            messageId = messageId,
             headerCount = headerCount,
         )
         if (index == null) {
             // 目标消息被历史裁剪或不属于当前会话：直接消费，免得下次进来又触发一次跳转。
+            if (excerptTarget != null) viewModel.showExcerptNotice("消息已不在当前分支")
             onFocusConsumed()
             return@LaunchedEffect
         }
         listState.animateScrollToItem(index)
         // 滚动到位后才展开来源：展开会改变条目高度，先展开会把滚动目标顶跑。
-        focusTarget = target
+        if (citationTarget != null) {
+            focusTarget = citationTarget
+        } else if (excerptTarget != null) {
+            highlightedMessageId = excerptTarget
+        }
         onFocusConsumed()
+    }
+    LaunchedEffect(highlightedMessageId) {
+        val current = highlightedMessageId ?: return@LaunchedEffect
+        kotlinx.coroutines.delay(1_400)
+        if (highlightedMessageId == current) highlightedMessageId = null
     }
     val pendingClarification = state.pendingClarification
         ?.takeIf { state.clarifyPhase == ClarifyPhase.AWAITING }
@@ -810,6 +876,13 @@ private fun ChatPage(
         if (state.clarifyNotice != null) {
             kotlinx.coroutines.delay(3_000)
             viewModel.clearClarifyNotice()
+        }
+    }
+
+    LaunchedEffect(state.excerptNotice) {
+        if (state.excerptNotice != null) {
+            kotlinx.coroutines.delay(3_000)
+            viewModel.clearExcerptNotice()
         }
     }
 
@@ -966,6 +1039,7 @@ private fun ChatPage(
                         usage = state.messageUsage[message.id],
                         focusCitationIdx = focusTarget?.takeIf { it.first == message.id }?.second,
                         onFocusConsumed = { focusTarget = null },
+                        focusHighlight = highlightedMessageId == message.id,
                         modifier = if (shouldEmerge) Modifier.paperEmerge() else Modifier,
                     )
                     if (message.role == MessageRole.USER) {
@@ -1053,6 +1127,13 @@ private fun ChatPage(
                             SearchNotice(
                                 message = notice,
                                 onDismiss = viewModel::clearClarifyNotice,
+                            )
+                        }
+
+                        state.excerptNotice?.let { notice ->
+                            SearchNotice(
+                                message = notice,
+                                onDismiss = viewModel::clearExcerptNotice,
                             )
                         }
 

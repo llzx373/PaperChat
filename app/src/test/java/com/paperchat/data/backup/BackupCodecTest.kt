@@ -83,10 +83,131 @@ class BackupCodecTest {
         )
         val restored = BackupCodec.read(ByteArrayInputStream(output.toByteArray()))
 
-        assertThat(restored.manifest.formatVersion).isEqualTo(2)
+        assertThat(restored.manifest.formatVersion).isEqualTo(3)
         assertThat(restored.manifest.clarificationCount).isEqualTo(1)
         assertThat(restored.data.clarifications.single().answersText)
             .isEqualTo("训练目标？ —— 增肌")
+    }
+
+    @Test
+    fun roundTripPreservesExcerpts() {
+        val excerpt = com.paperchat.data.ExcerptEntity(
+            id = "ex1",
+            text = "注意力是稀缺资源",
+            note = "关于写作",
+            dedupeKey = com.paperchat.data.ExcerptRules.dedupeKey("u1", "注意力是稀缺资源"),
+            conversationId = "c1",
+            messageId = "u1",
+            sourceTitle = "论文",
+            sourceRole = MessageRole.USER,
+            createdAt = 5,
+            updatedAt = 6,
+        )
+        val output = ByteArrayOutputStream()
+
+        BackupCodec.write(
+            output = output,
+            data = sampleData().copy(excerpts = listOf(excerpt), attachments = emptyList()),
+            files = emptyMap(),
+            appVersion = "1.2.3",
+            databaseVersion = 18,
+            exportedAt = 1234,
+        )
+        val restored = BackupCodec.read(ByteArrayInputStream(output.toByteArray()))
+
+        assertThat(restored.manifest.excerptCount).isEqualTo(1)
+        assertThat(restored.data.excerpts).containsExactly(excerpt)
+    }
+
+    @Test
+    fun rejectsExcerptWithInvalidFieldsOrDuplicateKeys() {
+        val valid = com.paperchat.data.ExcerptEntity(
+            id = "ex1",
+            text = "注意力是稀缺资源",
+            dedupeKey = com.paperchat.data.ExcerptRules.dedupeKey("u1", "注意力是稀缺资源"),
+            conversationId = "c1",
+            messageId = "u1",
+            sourceTitle = "论文",
+            createdAt = 5,
+            updatedAt = 5,
+        )
+        val invalid = listOf(
+            valid.copy(text = " "),
+            valid.copy(text = "字".repeat(com.paperchat.data.ExcerptRules.MAX_TEXT_LENGTH + 1)),
+            valid.copy(note = "字".repeat(com.paperchat.data.ExcerptRules.MAX_NOTE_LENGTH + 1)),
+            valid.copy(sourceTitle = ""),
+            valid.copy(sourceTitle = "字".repeat(com.paperchat.data.ExcerptRules.MAX_SOURCE_TITLE_LENGTH + 1)),
+            valid.copy(createdAt = 0),
+            valid.copy(dedupeKey = " "),
+            valid.copy(id = "ex2"),
+        )
+        invalid.forEach { excerpt ->
+            val data = sampleData().copy(excerpts = listOf(excerpt))
+            assertThrows(BackupException::class.java) {
+                BackupCodec.write(ByteArrayOutputStream(), data, emptyMap(), "1", 18, 1)
+            }
+        }
+    }
+
+    @Test
+    fun rejectsExcerptCountMismatch() {
+        val excerpt = com.paperchat.data.ExcerptEntity(
+            id = "ex1",
+            text = "注意力是稀缺资源",
+            dedupeKey = com.paperchat.data.ExcerptRules.dedupeKey("u1", "注意力是稀缺资源"),
+            conversationId = "c1",
+            messageId = "u1",
+            sourceTitle = "论文",
+            createdAt = 5,
+            updatedAt = 5,
+        )
+        val archive = ByteArrayOutputStream().also { output ->
+            BackupCodec.write(
+                output,
+                sampleData().copy(excerpts = listOf(excerpt), attachments = emptyList()),
+                emptyMap(),
+                "1",
+                18,
+                1,
+            )
+        }.toByteArray()
+        val tampered = transformZip(archive) { name, bytes ->
+            if (name == "manifest.json") {
+                bytes.toString(Charsets.UTF_8)
+                    .replace("\"excerptCount\":1", "\"excerptCount\":0")
+                    .toByteArray(Charsets.UTF_8)
+            } else {
+                bytes
+            }
+        }
+
+        val error = assertThrows(BackupException::class.java) {
+            BackupCodec.read(ByteArrayInputStream(tampered))
+        }
+        assertThat(error.message).contains("计数不一致")
+    }
+
+    @Test
+    fun acceptsVersion2BackupWithoutExcerpts() {
+        val archive = transformZip(validArchive()) { name, bytes ->
+            when (name) {
+                "manifest.json" -> bytes.toString(Charsets.UTF_8)
+                    .replace("\"formatVersion\":3", "\"formatVersion\":2")
+                    .replace(",\"excerptCount\":0", "")
+                    .toByteArray(Charsets.UTF_8)
+
+                "data.json" -> bytes.toString(Charsets.UTF_8)
+                    .replace("\"excerpts\":[],", "")
+                    .toByteArray(Charsets.UTF_8)
+
+                else -> bytes
+            }
+        }
+
+        val restored = BackupCodec.read(ByteArrayInputStream(archive))
+
+        assertThat(restored.manifest.formatVersion).isEqualTo(2)
+        assertThat(restored.data.excerpts).isEmpty()
     }
 
     @Test
@@ -94,8 +215,9 @@ class BackupCodecTest {
         val archive = transformZip(validArchive()) { name, bytes ->
             if (name == "manifest.json") {
                 bytes.toString(Charsets.UTF_8)
-                    .replace("\"formatVersion\":2", "\"formatVersion\":1")
+                    .replace("\"formatVersion\":3", "\"formatVersion\":1")
                     .replace(",\"clarificationCount\":0", "")
+                    .replace(",\"excerptCount\":0", "")
                     .toByteArray(Charsets.UTF_8)
             } else {
                 bytes
@@ -106,6 +228,7 @@ class BackupCodecTest {
 
         assertThat(restored.manifest.formatVersion).isEqualTo(1)
         assertThat(restored.data.clarifications).isEmpty()
+        assertThat(restored.data.excerpts).isEmpty()
     }
 
     @Test
@@ -124,7 +247,7 @@ class BackupCodecTest {
     fun rejectsUnsupportedFormatVersion() {
         val archive = transformZip(validArchive()) { name, bytes ->
             if (name == "manifest.json") {
-                bytes.toString(Charsets.UTF_8).replace("\"formatVersion\":2", "\"formatVersion\":99")
+                bytes.toString(Charsets.UTF_8).replace("\"formatVersion\":3", "\"formatVersion\":99")
                     .toByteArray(Charsets.UTF_8)
             } else {
                 bytes

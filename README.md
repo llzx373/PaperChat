@@ -17,6 +17,7 @@
 - **先澄清后回答**：发送前识别矛盾、歧义与缺失前提，用一题一屏的多 tab 卡片收集答案；可跳过、取消、恢复，失败时静默降级为直接回答。
 - **长对话能力**：上下文预算与裁剪提示、非破坏性 Context Compact 摘要胶囊、非破坏性消息分支、全局与会话级生成参数、继续生成。
 - **会话管理**：搜索（标题 / 预览 / 消息正文 / 澄清答案，结果带命中片段与最近搜索）、置顶、归档、重命名、删除、清空全部、导出 Markdown 或含附件的会话包。
+- **摘抄本**：会话列表底部「摘抄本 · N」进入，按天回看摘抄，搜索原文 / 批注 / 来源，补写批注、复制、引用回输入框、导出 Markdown；删除会话不删除摘抄（来源显示失效、保留标题快照），摘抄随 `.paperchat` 备份导出与恢复。划词「摘抄」入口随 R-01 交付。
 - **本地优先**：Room 本地持久化、Keystore 加密密钥、无第三方统计 SDK；`.paperchat` 版本化备份（不含 API Key），以及本地使用统计与年度热力图。
 
 完整的参数、限制与实现说明见 [功能介绍](./docs/FEATURES.md)。逐步骤操作说明见 [使用手册](./docs/USER-GUIDE.md)。
@@ -66,7 +67,7 @@ $env:JAVA_HOME='F:\SDK\jdk-21'
 - **页面切换统一走 `ui/motion/InkPageTransition`**，不要在页面里直接写 `Crossfade`、`AnimatedVisibility`、`AnimatedContent` 或横滑转场。
 - 新增页面只需要增加 `PaperPage` 分支和对应的 `when` 分支；时长、覆盖方向、接缝阴影等集中在 `InkTransitionDefaults`，不要在调用点硬编码。
 - 当前运行层固定使用 `MotionScale.REDUCED` + `PageTransitionStyle.PAGE_COVER`；`INK_BLUR` 代码保留但关闭入口，恢复前必须重新评审。
-- 会话列表从左侧覆盖并向左退出；设置与详情页从右侧覆盖并向右退出；选择其他会话或新建会话从右侧进入。
+- 会话列表从左侧覆盖并向左退出；设置、详情页与摘抄本从右侧覆盖并向右退出；选择其他会话或新建会话从右侧进入。
 - 单个元素（列表项、提示条、按钮）的进出使用 `Modifier.inkDissolve`，不要套整页转场。
 - `PaperSurface` 只画一次；页面内容不再自带纸张背景、阴影或圆角。
 - 功能变更时同步更新 `README.md`、`docs/FEATURES.md`、`docs/USER-GUIDE.md` 与 `docs/PRD-and-Design.md` 中受影响的部分；已完成的一次性计划移入 `docs/archive/`。

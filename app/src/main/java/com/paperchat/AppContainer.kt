@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.Room
 import com.paperchat.data.ConversationRepository
 import com.paperchat.data.DatabaseMigrations
+import com.paperchat.data.ExcerptRepository
 import com.paperchat.data.ExpertRepository
 import com.paperchat.data.PaperChatDatabase
 import com.paperchat.data.ProviderRepository
@@ -48,6 +49,10 @@ class AppContainer(context: Context) {
         mapApiKey = BuildConfig.AMAP_WEB_KEY,
     )
     val settingsStore: SettingsStore = SettingsStore(appContext, secretStore)
+    val excerptRepository: ExcerptRepository = ExcerptRepository(
+        dao = database.excerptDao(),
+        chatDao = database.chatDao(),
+    )
     val expertRepository: ExpertRepository = ExpertRepository(
         dao = database.expertDao(),
         chatDao = database.chatDao(),

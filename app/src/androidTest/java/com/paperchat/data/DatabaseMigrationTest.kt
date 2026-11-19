@@ -17,43 +17,49 @@ class DatabaseMigrationTest {
     private val context = ApplicationProvider.getApplicationContext<Context>()
 
     @Test
-    fun migratesFromVersion14To17() = verifyMigration(startVersion = 14)
+    fun migratesFromVersion14To18() = verifyMigration(startVersion = 14)
 
     @Test
-    fun migratesFromVersion15To17() = verifyMigration(startVersion = 15)
+    fun migratesFromVersion15To18() = verifyMigration(startVersion = 15)
 
     @Test
-    fun migratesFromVersion1To17() = verifyMigration(startVersion = 1)
+    fun migratesFromVersion1To18() = verifyMigration(startVersion = 1)
 
     @Test
-    fun migratesFromVersion2To17() = verifyMigration(startVersion = 2)
+    fun migratesFromVersion2To18() = verifyMigration(startVersion = 2)
 
     @Test
-    fun migratesFromVersion3To17() = verifyMigration(startVersion = 3)
+    fun migratesFromVersion3To18() = verifyMigration(startVersion = 3)
 
     @Test
-    fun migratesFromVersion4To17() = verifyMigration(startVersion = 4)
+    fun migratesFromVersion4To18() = verifyMigration(startVersion = 4)
 
     @Test
-    fun migratesFromVersion5To17() = verifyMigration(startVersion = 5)
+    fun migratesFromVersion5To18() = verifyMigration(startVersion = 5)
 
     @Test
-    fun migratesFromVersion6To17() = verifyMigration(startVersion = 6)
+    fun migratesFromVersion6To18() = verifyMigration(startVersion = 6)
 
     @Test
-    fun migratesFromVersion7To17() = verifyMigration(startVersion = 7)
+    fun migratesFromVersion7To18() = verifyMigration(startVersion = 7)
 
     @Test
-    fun migratesFromVersion10To17() = verifyMigration(startVersion = 10)
+    fun migratesFromVersion10To18() = verifyMigration(startVersion = 10)
 
     @Test
-    fun migratesFromVersion11To17() = verifyMigration(startVersion = 11)
+    fun migratesFromVersion11To18() = verifyMigration(startVersion = 11)
 
     @Test
-    fun migratesFromVersion12To17() = verifyMigration(startVersion = 12)
+    fun migratesFromVersion12To18() = verifyMigration(startVersion = 12)
 
     @Test
-    fun migratesFromVersion13To17() = verifyMigration(startVersion = 13)
+    fun migratesFromVersion13To18() = verifyMigration(startVersion = 13)
+
+    @Test
+    fun migratesFromVersion16To18() = verifyMigration(startVersion = 16)
+
+    @Test
+    fun migratesFromVersion17To18() = verifyMigration(startVersion = 17)
 
     private fun verifyMigration(startVersion: Int) = runBlocking {
         val name = "migration-$startVersion.db"
@@ -199,7 +205,46 @@ class DatabaseMigrationTest {
             assertThat(dao.observeConversations().first()).isEmpty()
             assertThat(dao.observeArchivedConversations().first().map { it.id })
                 .containsExactly(CONVERSATION_ID)
-            assertThat(room.openHelper.writableDatabase.version).isEqualTo(17)
+
+            val excerptDao = room.excerptDao()
+            assertThat(excerptDao.getAll()).isEmpty()
+            assertThat(excerptDao.observeCount().first()).isEqualTo(0)
+            excerptDao.insert(
+                ExcerptEntity(
+                    id = "migration-excerpt",
+                    text = "迁移后的摘抄",
+                    dedupeKey = ExcerptRules.dedupeKey(MESSAGE_ID, "迁移后的摘抄"),
+                    conversationId = CONVERSATION_ID,
+                    messageId = MESSAGE_ID,
+                    sourceTitle = "迁移测试",
+                    sourceRole = MessageRole.USER,
+                    createdAt = 10,
+                    updatedAt = 10,
+                ),
+            )
+            assertThat(excerptDao.observeCount().first()).isEqualTo(1)
+            assertThat(excerptDao.getAll().single().sourceTitle).isEqualTo("迁移测试")
+            assertThat(excerptDao.observeAllWithSource().first().single().sourceValid).isTrue()
+            excerptDao.updateNote("migration-excerpt", "迁移后的批注", 11)
+            assertThat(excerptDao.getAll().single().note).isEqualTo("迁移后的批注")
+            val duplicateRejected = runCatching {
+                excerptDao.insert(
+                    ExcerptEntity(
+                        id = "migration-excerpt-duplicate",
+                        text = "迁移后的摘抄",
+                        dedupeKey = ExcerptRules.dedupeKey(MESSAGE_ID, "迁移后的摘抄"),
+                        conversationId = CONVERSATION_ID,
+                        messageId = MESSAGE_ID,
+                        sourceTitle = "迁移测试",
+                        createdAt = 12,
+                        updatedAt = 12,
+                    ),
+                )
+            }.isFailure
+            assertThat(duplicateRejected).isTrue()
+            excerptDao.delete("migration-excerpt")
+            assertThat(excerptDao.observeCount().first()).isEqualTo(0)
+            assertThat(room.openHelper.writableDatabase.version).isEqualTo(DATABASE_VERSION)
         } finally {
             room.close()
             context.deleteDatabase(name)

@@ -395,6 +395,42 @@ object DatabaseMigrations {
         }
     }
 
+    val MIGRATION_17_18 = object : Migration(17, 18) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                """
+                CREATE TABLE IF NOT EXISTS `excerpts` (
+                    `id` TEXT NOT NULL,
+                    `text` TEXT NOT NULL,
+                    `note` TEXT,
+                    `dedupeKey` TEXT NOT NULL,
+                    `conversationId` TEXT,
+                    `messageId` TEXT,
+                    `sourceTitle` TEXT NOT NULL,
+                    `sourceRole` TEXT,
+                    `createdAt` INTEGER NOT NULL,
+                    `updatedAt` INTEGER NOT NULL,
+                    PRIMARY KEY(`id`)
+                )
+                """.trimIndent(),
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_excerpts_createdAt` ON `excerpts` (`createdAt`)",
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_excerpts_conversationId` " +
+                    "ON `excerpts` (`conversationId`)",
+            )
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_excerpts_messageId` ON `excerpts` (`messageId`)",
+            )
+            db.execSQL(
+                "CREATE UNIQUE INDEX IF NOT EXISTS `index_excerpts_dedupeKey` " +
+                    "ON `excerpts` (`dedupeKey`)",
+            )
+        }
+    }
+
     val ALL = arrayOf(
         MIGRATION_1_2,
         MIGRATION_2_3,
@@ -412,5 +448,6 @@ object DatabaseMigrations {
         MIGRATION_14_15,
         MIGRATION_15_16,
         MIGRATION_16_17,
+        MIGRATION_17_18,
     )
 }

@@ -106,11 +106,24 @@ fun MessageItem(
     usage: MessageUsage? = null,
     focusCitationIdx: Int? = null,
     onFocusConsumed: () -> Unit = {},
+    focusHighlight: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val content = streamingContent ?: message.content
     val reasoning = streamingReasoning ?: message.reasoning
-    Column(modifier = modifier.fillMaxWidth()) {
+    val colors = PaperTheme.colors
+    // 从摘抄本跳回来时给整条消息铺一层淡墨；1.4 秒后由 ChatPage 撤掉，颜色过渡沿用来源高亮的 240ms。
+    val highlightColor by animateColorAsState(
+        targetValue = if (focusHighlight) colors.washHighlight else Color.Transparent,
+        animationSpec = tween(240),
+        label = "messageFocusHighlight",
+    )
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(highlightColor),
+    ) {
         if (branchInfo != null) {
             BranchSwitcher(
                 info = branchInfo,

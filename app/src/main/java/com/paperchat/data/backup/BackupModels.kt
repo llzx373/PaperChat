@@ -94,6 +94,7 @@ data class BackupData(
     val contextCapsules: List<ContextCapsuleEntity> = emptyList(),
     val usageRecords: List<com.paperchat.data.usage.UsageRecordEntity> = emptyList(),
     val clarifications: List<ClarificationEntity> = emptyList(),
+    val excerpts: List<com.paperchat.data.ExcerptEntity> = emptyList(),
     val settings: BackupSettings = BackupSettings(),
 )
 
@@ -115,6 +116,7 @@ data class BackupManifest(
     val attachmentCount: Int,
     val files: List<BackupFileManifest>,
     val clarificationCount: Int = 0,
+    val excerptCount: Int = 0,
 )
 
 data class BackupPreview(

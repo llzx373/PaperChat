@@ -1891,20 +1891,60 @@ class ChatViewModel(
         val raw = message.content.trim()
         if (raw.isBlank()) return
 
+        val quote = buildQuoteBlock(raw).first
+        val current = _state.value.input
+        val next = if (current.isBlank()) "$quote\n\n" else "$quote\n\n$current"
+        _state.update { it.copy(input = next, editingMessageId = null, error = null) }
+    }
+
+    /** 摘抄本的「引用到输入框」：与消息级引用同一套追加规则，超出上限时行内提示。 */
+    fun quoteExcerpt(text: String) {
+        if (_state.value.clarifyPhase != ClarifyPhase.IDLE) {
+            _state.update { it.copy(excerptNotice = "正在等待确认，暂时无法引用") }
+            return
+        }
+        val raw = text.trim()
+        if (raw.isBlank()) return
+
+        val (quote, truncated) = buildQuoteBlock(raw)
+        val current = _state.value.input
+        val next = if (current.isBlank()) "$quote\n\n" else "$quote\n\n$current"
+        _state.update {
+            it.copy(
+                input = next,
+                editingMessageId = null,
+                error = null,
+                excerptNotice = if (truncated) {
+                    "摘抄较长，已截取前 $QUOTE_MAX_CHARS 字 / $QUOTE_MAX_LINES 行"
+                } else {
+                    it.excerptNotice
+                },
+            )
+        }
+    }
+
+    fun showExcerptNotice(message: String) {
+        _state.update { it.copy(excerptNotice = message) }
+    }
+
+    fun clearExcerptNotice() {
+        _state.update { it.copy(excerptNotice = null) }
+    }
+
+    private fun buildQuoteBlock(raw: String): Pair<String, Boolean> {
         val clipped = if (raw.length > QUOTE_MAX_CHARS) {
             raw.take(QUOTE_MAX_CHARS) + "…"
         } else {
             raw
         }
         val lines = clipped.lines()
+        val truncated = raw.length > QUOTE_MAX_CHARS || lines.size > QUOTE_MAX_LINES
         val quote = if (lines.size > QUOTE_MAX_LINES) {
             lines.take(QUOTE_MAX_LINES).joinToString("\n") { "> $it" } + "\n> …"
         } else {
             lines.joinToString("\n") { "> $it" }
         }
-        val current = _state.value.input
-        val next = if (current.isBlank()) "$quote\n\n" else "$quote\n\n$current"
-        _state.update { it.copy(input = next, editingMessageId = null, error = null) }
+        return quote to truncated
     }
 
     fun startEdit(messageId: String) {

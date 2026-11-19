@@ -188,6 +188,7 @@ data class ChatUiState(
     val clarificationRecords: Map<String, List<ClarificationEntity>> = emptyMap(),
     val error: String? = null,
     val searchNotice: String? = null,
+    val excerptNotice: String? = null,
 ) {
     val allowsSearch: Boolean
         get() = activeExpert?.let {

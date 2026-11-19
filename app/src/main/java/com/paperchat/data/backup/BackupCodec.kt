@@ -19,7 +19,7 @@ internal const val CHAT_BACKGROUND_ENTRY = "appearance/chat-background"
 class BackupException(message: String, cause: Throwable? = null) : IOException(message, cause)
 
 internal object BackupCodec {
-    const val FORMAT_VERSION = 2
+    const val FORMAT_VERSION = 3
     private const val MANIFEST_ENTRY = "manifest.json"
     private const val DATA_ENTRY = "data.json"
     private const val MAX_METADATA_BYTES = 64L * 1024 * 1024
@@ -72,6 +72,7 @@ internal object BackupCodec {
                     attachmentCount = data.attachments.size,
                     files = fileManifest,
                     clarificationCount = data.clarifications.size,
+                    excerptCount = data.excerpts.size,
                 )
                 validate(manifest, data)
                 if (files.keys != fileManifest.map { it.entry }.toSet()) {
@@ -177,7 +178,8 @@ internal object BackupCodec {
         if (manifest.conversationCount != data.conversations.size ||
             manifest.messageCount != data.messages.size ||
             manifest.attachmentCount != data.attachments.size ||
-            manifest.clarificationCount != data.clarifications.size
+            manifest.clarificationCount != data.clarifications.size ||
+            manifest.excerptCount != data.excerpts.size
         ) {
             throw BackupException("备份条目计数不一致")
         }
@@ -191,6 +193,8 @@ internal object BackupCodec {
         data.contextCapsules.uniqueIds("摘要")
         data.usageRecords.uniqueIds("统计记录")
         data.clarifications.uniqueIds("澄清")
+        data.excerpts.uniqueIds("摘抄")
+        validateExcerpts(data.excerpts)
         if (data.providers.count { it.isLocked } > 1) {
             throw BackupException("备份包含多个锁定供应商")
         }
@@ -316,6 +320,7 @@ internal object BackupCodec {
                 is com.paperchat.data.ContextCapsuleEntity -> item.id
                 is com.paperchat.data.usage.UsageRecordEntity -> item.id
                 is com.paperchat.data.ClarificationEntity -> item.id
+                is com.paperchat.data.ExcerptEntity -> item.id
                 else -> error("Unsupported backup entity")
             }
             if (id.isBlank()) throw BackupException("$label ID 为空")
@@ -323,6 +328,32 @@ internal object BackupCodec {
         }
         if (ids.toSet().size != ids.size) throw BackupException("备份包含重复$label ID")
         return ids.toSet()
+    }
+
+    private fun validateExcerpts(excerpts: List<com.paperchat.data.ExcerptEntity>) {
+        if (excerpts.isEmpty()) return
+        val keys = mutableSetOf<String>()
+        excerpts.forEach { excerpt ->
+            if (excerpt.text.isBlank() ||
+                excerpt.text.length > com.paperchat.data.ExcerptRules.MAX_TEXT_LENGTH
+            ) {
+                throw BackupException("备份包含无效的摘抄原文")
+            }
+            if (excerpt.note != null &&
+                excerpt.note.length > com.paperchat.data.ExcerptRules.MAX_NOTE_LENGTH
+            ) {
+                throw BackupException("备份包含过长的摘抄批注")
+            }
+            if (excerpt.sourceTitle.isBlank() ||
+                excerpt.sourceTitle.length > com.paperchat.data.ExcerptRules.MAX_SOURCE_TITLE_LENGTH
+            ) {
+                throw BackupException("备份包含无效的摘抄来源标题")
+            }
+            if (excerpt.createdAt <= 0) throw BackupException("备份摘抄缺少创建时间")
+            if (excerpt.dedupeKey.isBlank() || !keys.add(excerpt.dedupeKey)) {
+                throw BackupException("备份包含重复的摘抄去重键")
+            }
+        }
     }
 
     private fun requireSafeEntry(entry: String) {

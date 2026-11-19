@@ -80,8 +80,10 @@ fun ConversationsPage(
     currentId: String?,
     query: String,
     searchHistory: List<String>,
+    excerptCount: Int,
     onQueryChange: (String) -> Unit,
     onClearSearchHistory: () -> Unit,
+    onOpenExcerpts: () -> Unit,
     onSelect: (String) -> Unit,
     onNew: () -> Unit,
     onDelete: (String) -> Unit,
@@ -214,12 +216,16 @@ fun ConversationsPage(
         }
 
         if (conversations.isEmpty() && !showArchivedSection) {
-            Text(
-                text = if (query.isBlank()) "还没有纸页" else "没有匹配的会话",
-                style = MaterialTheme.typography.bodyMedium,
-                color = colors.inkTertiary,
-                modifier = Modifier.padding(horizontal = 22.dp, vertical = 28.dp),
-            )
+            Column(Modifier.padding(horizontal = 22.dp)) {
+                Text(
+                    text = if (query.isBlank()) "还没有纸页" else "没有匹配的会话",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.inkTertiary,
+                    modifier = Modifier.padding(vertical = 28.dp),
+                )
+                ExcerptsEntry(count = excerptCount, onClick = onOpenExcerpts)
+                Spacer(Modifier.height(16.dp))
+            }
         } else {
             LazyColumn(
                 modifier = Modifier
@@ -329,6 +335,13 @@ fun ConversationsPage(
                 }
 
                 if (query.isBlank()) {
+                    item(key = "excerpts") {
+                        ExcerptsEntry(
+                            count = excerptCount,
+                            onClick = onOpenExcerpts,
+                            modifier = Modifier.padding(top = 14.dp),
+                        )
+                    }
                     item(key = "clear-all") {
                         Box(
                             modifier = Modifier
@@ -451,6 +464,20 @@ fun ConversationsPage(
             },
         )
     }
+}
+
+@Composable
+private fun ExcerptsEntry(
+    count: Int,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    NavigationRow(
+        title = "摘抄本 · $count",
+        subtitle = "摘抄不参与对话检索",
+        onClick = onClick,
+        modifier = modifier,
+    )
 }
 
 @OptIn(ExperimentalFoundationApi::class)

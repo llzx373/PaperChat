@@ -11,8 +11,8 @@
 | 当前版本 | `0.4.0-25`（仅 Debug） |
 | 目标版本 | `1.0.0` |
 | SDK | minSdk 35 / targetSdk 36 / compileSdk 37 |
-| 数据库 | Room v17 |
-| 备份格式 | `.paperchat` v2 |
+| 数据库 | Room v18 |
+| 备份格式 | `.paperchat` v3 |
 
 状态标记：`[x]` 当前已实现；`[~]` 已实现但仍有后续收尾；`[ ]` 当前版本未包含。
 
@@ -144,6 +144,9 @@ v1.0 明确不做：
 | 服务商 | 连接测试、Ollama / LM Studio、HTTP / 跳过证书校验 | `[x]` |
 | 会话 | 列表、新建、搜索、置顶、重命名、删除、清空 | `[x]` |
 | 会话 | 导出 Markdown（活动分支、来源、澄清记录） | `[x]` |
+| 摘抄 | 摘抄本页面：按天浏览、搜索、批注、复制、引用、删除、清空、导出 Markdown | `[x]` |
+| 摘抄 | 摘抄写入 API（去重 / 截断 / 来源快照），入口待 R-01 划词动作接入 | `[~]` |
+| 摘抄 | 随 `.paperchat` 备份导出与恢复，删除会话不删除摘抄 | `[x]` |
 | 设置 | 外观、搜索、生成参数、对话、数据、关于 | `[x]` |
 | 数据 | Room 本地持久化、Keystore 加密 | `[x]` |
 | 数据 | `.paperchat` 备份、预览、合并 / 替换恢复 | `[x]` |
@@ -758,18 +761,18 @@ C-8（FR-MAP-16 会话包导出地图图片）已交付，见上文「FR-MAP-16 
 
 ### 3.11 本地备份与恢复
 
-#### FR-BACKUP-01 `.paperchat` v2 `[x]`
+#### FR-BACKUP-01 `.paperchat` v3 `[x]`
 
 - 通过 SAF 导出版本化 ZIP，包含 `manifest.json`、`data.json` 与附件条目。
-- 清单记录应用 / 数据库 / 格式版本、数量、附件大小与 SHA-256。
-- 数据包含会话、消息、分支、引用、附件、自定义对话背景、供应商、模型、专家、上下文摘要、澄清记录、使用统计、全局及会话级生成参数、地理参照（城市 / 可选经纬度）和其他非敏感设置。
+- 清单记录应用 / 数据库 / 格式版本、数量（会话 / 消息 / 附件 / 澄清 / 摘抄）、附件大小与 SHA-256。
+- 数据包含会话、消息、分支、引用、附件、自定义对话背景、供应商、模型、专家、上下文摘要、澄清记录、摘抄、使用统计、全局及会话级生成参数、地理参照（城市 / 可选经纬度）和其他非敏感设置。
 - 不保存原设备绝对路径；不包含 API Key、搜索 Key 或 Keystore 密文。
-- 导入校验格式版本、JSON、实体引用、消息树循环、ZIP 路径、重复条目、附件数量与校验值。
+- 导入校验格式版本、JSON、实体引用、消息树循环、ZIP 路径、重复条目、附件数量与校验值；摘抄另外校验 `id` 唯一、`text` 非空且 ≤ 2,000、`note` ≤ 500、`sourceTitle` 非空且 ≤ 200、`createdAt > 0`、去重键不重复与清单计数一致。
 - 限制：元数据 64MB、解压总量 2GB、条目数 20,000。
-- 合并恢复：为会话、消息与附件生成新 ID；复用已有供应商 / 模型 / 专家；统计按请求 ID 去重。
-- 替换恢复：二次确认，先写暂存附件，再在 Room 事务中替换；成功后清理旧附件与旧密钥，失败回滚。
+- 合并恢复：为会话、消息与附件生成新 ID；复用已有供应商 / 模型 / 专家；统计按请求 ID 去重；摘抄的 `conversationId` / `messageId` 按映射重写、映射不到置空，`sourceTitle` 保留快照，按新消息 ID 重算去重键，与已有摘抄相同则跳过。
+- 替换恢复：二次确认，先写暂存附件，再在 Room 事务中替换（含清空 `excerpts`，摘抄按原 ID 与原去重键写回）；成功后清理旧附件与旧密钥，失败回滚。
 - 恢复后校正默认供应商 / 模型、预览、设置与存储占用。
-- v1 备份兼容；专家规则恢复时补齐 `CLARIFY`。
+- 兼容 v1 / v2 备份：缺失的 `excerpts` / `excerptCount` 取默认值（空 / 0），不影响其他数据；专家规则恢复时补齐 `CLARIFY`。
 
 ### 3.12 隐私与安全
 
@@ -801,6 +804,44 @@ C-8（FR-MAP-16 会话包导出地图图片）已交付，见上文「FR-MAP-16 
 - 流式 UI 合并 50ms；Markdown 解析后台执行并复用已完成块；流式内容每 5 秒落库。
 - 启动纸面展开、顶栏渐隐、来源高亮与页面转场均使用静态缓存或图层动画，避免逐帧重组。
 - Baseline Profile 与 Macrobenchmark 覆盖启动、设置页滚动与长回答流式 Markdown。
+
+### 3.14 摘抄本（R-02）
+
+详细行为、边界与验收见 [R-02 摘抄本](./roadmap/R-02-excerpt-book.md)。本节记录当前实现口径。
+
+#### FR-EXCERPT-01 数据与写入 `[x]`
+
+- 表 `excerpts`：`text`（≤ 2,000 字）、`note`（≤ 500 字）、`dedupeKey`（唯一）、`conversationId` / `messageId`（可空、**不设外键**）、`sourceTitle`（≤ 200 字快照）、`sourceRole`、`createdAt` / `updatedAt`；索引 `createdAt` / `conversationId` / `messageId` / 唯一 `dedupeKey`。
+- 仓库 `ExcerptRepository.create(conversationId, messageId, text)` 负责生成 ID、trim 与截断、`sha256(messageId + "\u0000" + text)` 去重、会话标题与消息角色快照；文本为空返回 `Empty`，重复返回 `Duplicate`，达到 10,000 条返回 `LimitReached`，并给出与 R-01 约定的提示文案（已摘入摘抄本 / 已在摘抄本 / 摘抄本已满，请先清理）。
+- 截断把 `…` 计入上限，落库文本恒 ≤ 2,000 字，与备份校验的 `text ≤ 2,000` 保持一致。
+- 创建入口由 R-01 划词动作提供，本期未接入；仓库 API 与单测已就绪。
+
+#### FR-EXCERPT-02 摘抄本页面 `[x]`
+
+- `PaperPage.Excerpts`，入口在会话列表底部、归档区之后：「摘抄本 · N」（`NavigationRow`，与设置页同一组件），无摘抄时计数为 0 仍显示；进入 `COVER_FROM_RIGHT`，返回 `EXIT_TO_RIGHT` 回到会话列表。
+- 页面放在 `PaperAdaptivePage` 760dp 阅读列内：顶栏（返回 / 「摘抄本」+「N 条」/「导出」）+ 搜索框 + 列表。
+- 搜索：防抖 250ms，序号丢弃过期结果，在 `Dispatchers.Default` 执行；匹配 `text`、`note`、`sourceTitle`，`%` / `_` / `\` 转义；命中片段用 `washSelected` 淡墨底高亮；空查询显示全部。
+- 列表按 `createdAt` 倒序、按天插入「今天 / 昨天 / `YYYY年M月D日`」分隔（`inkTertiary` 小字，不吸顶）；单条之间 1px 淡墨分隔线，不使用圆角卡片。
+- 单条：原文最多 6 行，超出显示「展开 / 收起」；批注以次级墨色显示在原文下方，前缀「批注 ·」；来源行 `会话标题 · HH:mm`，来源已删除时显示 `会话标题 · 来源已删除`，点击只给行内提示；右上角「更多」菜单：复制、引用到输入框、编辑批注、删除。
+- 点击来源行（来源有效）：退出摘抄本、切换到该会话并激活命中消息所在分支，滚动到消息并高亮 1.4 秒；目标消息已被历史裁剪时行内提示「消息已不在当前分支」。
+- 引用：回到对话页后按 Markdown 引用块追加到输入框（上限 600 字 / 12 行，超出提示「摘抄较长，已截取前 600 字 / 12 行」），不自动发送。
+- 删除单条与「清空摘抄本」均二次确认；不提供批量删除。
+- 空状态「还没有摘抄。在回答里选中一段，点「摘抄」。」；搜索无结果「没有匹配的摘抄」+「清除搜索」。
+
+#### FR-EXCERPT-03 批注 `[x]`
+
+- 「编辑批注」对话框：多行输入、最多 500 字、实时「N / 500」计数、取消 / 保存；保存后只更新 `updatedAt`，列表不重新排序；清空保存视为删除批注。
+
+#### FR-EXCERPT-04 导出 `[x]`
+
+- 右上角「导出」走 SAF `CreateDocument("text/markdown")`，默认文件名 `摘抄-YYYYMMDD.md`；导出期间按钮显示「正在导出…」并禁用，取消不提示错误，失败显示行内错误。
+- 格式：`# 摘抄本` → `导出于 YYYY-MM-DD HH:mm` → 按天 `## YYYY-MM-DD` → 每条 `> ` 引用原文（多行逐行加前缀，原文里的 `>` 不转义）→ 可选 `批注：…` → `—— 会话标题 · YYYY-MM-DD HH:mm`（来源已删除时写「来源已删除」）。
+- 不包含 ID、封面、附件与任何 Key。
+
+#### FR-EXCERPT-05 删除语义 `[x]`
+
+- 删除摘抄只删记录；删除会话 / 清空全部会话**不删除摘抄**，来源显示失效但保留 `sourceTitle` 快照；「清空摘抄本」只删摘抄，不影响会话与消息。
+- 摘抄没有文件，`cleanupOrphans` 与清理缓存不会触碰摘抄数据。
 
 ---
 
@@ -951,6 +992,7 @@ InkPageTransition(
 - 当前阶段仅开放 `MotionScale.REDUCED` + `PageTransitionStyle.PAGE_COVER`，运行层强制使用。
 - 导航事件必须显式指定 `PageTransitionMotion`：左 / 右覆盖进入、左 / 右退出显露或淡化；不得按页面层级自动推断方向。
 - 会话列表从左侧覆盖并向左退出；选择其他会话或新建会话从右侧进入；选择当前会话只关闭列表。设置与详情页从右侧覆盖并向右退出。
+- 摘抄本与设置页一致：从会话列表 `COVER_FROM_RIGHT` 进入，`EXIT_TO_RIGHT` 回到会话列表。
 - 时长、淡出比例、延迟、空间错相、模糊、位移、覆盖接缝阴影与种子集中在 `InkTransitionDefaults`。
 - `PaperSurface` 只画一次；页面内容不再自带纸张背景、阴影或圆角。
 - 单个元素进出使用 `Modifier.inkDissolve`，不要套整页转场。
@@ -1016,6 +1058,7 @@ InkPageTransition(
 - 搜索框「搜索会话或消息…」；为空时显示最近搜索词与「清除」。
 - 条目：标题、摘要（搜索时优先显示命中片段）、时间与置顶标记；长按或更多操作打开重命名 / 置顶 / 归档 / 导出 / 删除。
 - 归档会话从主列表隐藏，列表底部「已归档（N）」展开查看；搜索仍覆盖归档会话并显示「已归档」标记。
+- 归档区之后是「摘抄本 · N」入口（`NavigationRow`，与设置页同一组件），无摘抄时计数为 0 仍显示。
 - 底部「清空全部会话」。
 
 #### 4.5.5 设置与详情页
@@ -1040,6 +1083,16 @@ InkPageTransition(
 - 顶栏保持纸面左右顶格；内容共享居中边界。
 - 宽屏只改变内容居中与留白，不缩小字体、不减少功能入口。
 
+#### 4.5.8 摘抄本
+
+- 顶栏：返回、「摘抄本」+「N 条」、右侧「导出」（导出中显示「正在导出…」）。
+- 搜索框「搜索摘抄、批注或会话…」，有输入时右侧出现「清除」；防抖 250ms。
+- 列表：日期分隔用 `inkTertiary` 小字且不吸顶；单条之间 1px 淡墨分隔线，不使用圆角卡片；原文最多 6 行，超出有「展开 / 收起」；批注次级墨色「批注 · …」；来源行 `会话标题 · HH:mm`，失效时 `会话标题 · 来源已删除`。
+- 单条右上角「更多」菜单：复制、引用到输入框、编辑批注、删除；删除与「清空摘抄本」二次确认。
+- 空状态与搜索无结果都是纸色行内文案，不放插画、不带按钮卡片。
+- 从摘抄本跳回消息时沿用来源高亮机制：背景 wash 约 240ms 过渡，1.4 秒后渐隐。
+- 页面宽度与其他页面一致，放在 `PaperAdaptivePage` 的 760dp 阅读列内。
+
 ### 4.6 无障碍
 
 - 所有交互元素 ≥ 48dp。
@@ -1049,6 +1102,7 @@ InkPageTransition(
 - TalkBack：消息朗读顺序正确；代码块读作「代码块，Python，N 行」；发送按钮描述随状态变化。`0.4.0-21` 未验证完整朗读顺序，仅保留上述语义覆盖。
 - 不依赖颜色单独传达状态。
 - 澄清卡片使用 `liveRegion` 播报，离屏题页从语义树移除，多选 chip 使用 checkbox 语义。
+- 摘抄本单条朗读原文、批注与来源；「更多」与展开 / 收起都有文字标签；字体 200% 时来源行与日期分隔可换行。
 
 ---
 
@@ -1124,7 +1178,7 @@ R8：`proguard-rules.pro` 保留 `com.amap.api.**` 与 `com.autonavi.**` 并 `-d
 
 ### 5.3 数据模型
 
-#### Room 表（version 17）
+#### Room 表（version 18）
 
 ```sql
 conversations(
@@ -1293,9 +1347,25 @@ usage_records(
   errorKind TEXT,
   firstTokenAt INTEGER
 )
+
+excerpts(
+  id TEXT PRIMARY KEY,
+  text TEXT NOT NULL,
+  note TEXT,
+  dedupeKey TEXT NOT NULL,           -- sha256(messageId + "\u0000" + text)，唯一索引
+  conversationId TEXT,               -- 来源快照，不设外键；会话删除后保留
+  messageId TEXT,                    -- 来源快照，不设外键
+  sourceTitle TEXT NOT NULL,
+  sourceRole TEXT,                   -- user / assistant
+  createdAt INTEGER NOT NULL,
+  updatedAt INTEGER NOT NULL,
+  UNIQUE(dedupeKey)
+)
 ```
 
 `usage_records` 不设置级联外键；供应商 / 模型名称使用请求时快照，删除业务数据后仍保留统计。
+
+`excerpts` 同样不设外键：删除会话只让来源失效（读取时用 `EXISTS` 判断会话与消息是否还在），摘抄与 `sourceTitle` 快照继续保留。
 
 #### 迁移清单
 
@@ -1317,6 +1387,7 @@ usage_records(
 | `14→15` | experts.rules 回填 `MAP`（继承原搜索状态） |
 | `15→16` | citations 增加 `kind` / `latitude` / `longitude` / `address` / `distanceMeters` |
 | `16→17` | citations 增加 `routeJson` |
+| `17→18` | 新建 excerpts 及 `createdAt` / `conversationId` / `messageId` / 唯一 `dedupeKey` 索引 |
 
 迁移原则：
 
@@ -1623,7 +1694,7 @@ class AmapWebClient(
 
 ### 5.11 测试现状
 
-当前共有 51 个单元测试文件（347 个用例）与 28 个仪器测试文件，覆盖：
+当前共有 56 个单元测试文件（380 个用例）与 30 个仪器测试文件，覆盖：
 
 #### 单元测试（JVM）
 
@@ -1633,15 +1704,17 @@ class AmapWebClient(
 - 上下文与附件：`ContextBudgetTest`、`ContextComposerTest`、`ContextOverflowTest`、`AttachmentBudgetTest`。
 - 对话数据：`ConversationMarkdownTest`（含 `map` 围栏导出为「名称 · 地址」、有 / 无 `mapImageEntries` 的来源行差异）、`ConversationBundleTest`（含 `maps/…jpg` 写入 zip 与题注引用）、`GenerationOverridesTest`、`ModelDefaults2026Test`、`ModelFallbackTest`、`ClarifyProtocolTest`、`SystemPromptBuilderTest`。
 - 备份：`BackupCodecTest`、`UsageBackupCodecTest`。
+- 摘抄：`ExcerptRulesTest`（去重键、长度截断、LIKE 转义、命中区间、来源快照回退）、`ExcerptDatesTest`（今天 / 昨天 / 绝对日期与本地时刻）、`ExcerptMarkdownTest`（按天分节、引用块、批注与来源行、无 ID）、`ExcerptRestoreTest`（MERGE 去重与 ID 重写、REPLACE 保留原 ID、悬空来源置空）。
 - 渲染：`MarkdownParserTest`（含 `map` 围栏：合法数组 / 单对象、缺 name、坐标越界或只给一半、非数字坐标、非法 JSON、空数组、非对象条目、超过 5 个截断、未闭合围栏、逐字符流式不抛异常、`inlinePlaceUri` 与导出文本）、`MarkdownParserPerformanceTest`、`CodeHighlighterTest`、`TableColumnWidthTest`、`PaperColorContrastTest`、`PaperToneTest`、`PaperPageInsetTest`、`EmptyChatLayoutTest`。
 - 设置 / 动效：`MotionPolicyTest`、`PageTransitionStyleTest`、`UsageHeatmapTest`。
 
 #### 仪器测试（Room / Compose）
 
-- 数据库：`DatabaseMigrationTest`（1→17，含 `16→17`）、`ChatDaoTest`（含归档过滤）、`ConversationBranchTest`、`ProviderRepositoryTest`、`ExpertRepositoryTest`、`UsageRepositoryTest`。
-- 备份：`BackupServiceTest`、`BackupRestoreDialogTest`。
+- 数据库：`DatabaseMigrationTest`（1→18，含 `16→17`、`17→18` 与迁移后的摘抄读写）、`ChatDaoTest`（含归档过滤）、`ExcerptDaoTest`（唯一去重键、搜索转义、来源有效性投影、Flow 计数）、`ConversationBranchTest`、`ProviderRepositoryTest`、`ExpertRepositoryTest`、`UsageRepositoryTest`。
+- 备份：`BackupServiceTest`（含摘抄 MERGE 映射与去重、REPLACE、v2 备份导入）、`BackupRestoreDialogTest`。
 - 对话：`ChatViewModelTest`、`PaperComposerTest`、`MessageItemTest`、`ChatHeaderTest`、`ClarificationCardTest`、`ContextCapsuleViewTest`、`GenerationParamsEditorTest`、`SettingsPageTest`、`SearchProvidersPageTest`。
 - 供应商 / 专家：`AddProviderPageTest`、`ExpertDetailPageTest`。
+- 摘抄：`ExcerptsPageTest`（空状态、搜索无结果、来源失效、展开 / 收起、更多菜单与删除确认、编辑批注）。
 - 渲染：`MarkdownViewTest`、`MermaidRenderTest`。
 - 动效 / 布局：`InkPageTransitionTest`、`PageCoverPageTransitionTest`、`InkBlurPageTransitionTest`、`InkBlurShaderTest`、`PaperAdaptivePageTest`。
 - 统计 / 设置：`UsageStatsPageTest`、`SettingsStoreTest`（含搜索历史）。
@@ -1654,7 +1727,7 @@ class AmapWebClient(
 | UI | Compose UI Test | TalkBack 完整朗读顺序（`0.4.0-21` 不验证）；Android 17 + HyperOS 上 Compose 测试类仍可能卡住 |
 | 性能 | Macrobenchmark + Baseline Profile | 定期复跑；Android 17 真机基线已建立（冷启动 / 滚动 / 流式），Baseline Profile 含启动规则 |
 | 真机 | 手动验收 | Android 15 / 16 真机、弱网与证书场景；Android 17 主要路径已验收 |
-| 地图 | Compose / 仪器测试 | 需求文档 §16.4 的 D-1…D-5：`DatabaseMigrationTest` 的 1→17、16→17 已写但在真机未跑；`PlaceCard` / `RouteCard` 无 Compose 测试（长地名、空地址、无坐标、夜纸）；网页 + 地点 + 路线混排只有 `SearchContextTest` 的编号覆盖，缺 UI 验证；`MapView` 生命周期与 `InkPageTransition` 重入未测（会话地图页只有 `ConversationMapLogicTest` 的纯逻辑覆盖，D-2 延迟挂载与 marker 点击跳回没有自动化测试）；ABI 降级路径未测 |
+| 地图 | Compose / 仪器测试 | 需求文档 §16.4 的 D-1…D-5：`DatabaseMigrationTest` 的 1→18、16→17、17→18 已写但在真机未跑；`PlaceCard` / `RouteCard` 无 Compose 测试（长地名、空地址、无坐标、夜纸）；网页 + 地点 + 路线混排只有 `SearchContextTest` 的编号覆盖，缺 UI 验证；`MapView` 生命周期与 `InkPageTransition` 重入未测（会话地图页只有 `ConversationMapLogicTest` 的纯逻辑覆盖，D-2 延迟挂载与 marker 点击跳回没有自动化测试）；ABI 降级路径未测 |
 
 #### 地图验证记录
 
@@ -1670,7 +1743,7 @@ class AmapWebClient(
 | 地图选点（C-4） | `MapPickerLogicTest` 纯函数单测 + `:app:testDebugUnitTest` / `:app:compileDebugKotlin` / `:app:lintDebug` | `resolvePickerCity` 的 `city` → `district` → 兜底三条路径、trim 与空串、坐标格式化、设置页副标题均通过；`TextureMapView` 长按取点、真实反查地址与 ABI 降级只有编译保证，真机未验证 |
 | 正文内联地点卡（C-3） | `MarkdownParserTest` / `ConversationMarkdownTest` + `:app:testDebugUnitTest` / `:app:compileDebugKotlin` / `:app:lintDebug` | 合法数组与单对象解析、缺 name / name 全空白、坐标越界 / 只给一半 / 非数字、非法 JSON、空数组、非对象条目、超过 5 个截断、未闭合围栏、逐字符流式解析不抛异常、`inlinePlaceUri` 仅 https 且需要成对坐标、导出为「名称 · 地址」均通过；`InlinePlaceCard` 的实际排版、缩略图出图与弱网占位未做仪器测试与真机验证 |
 | 会话包地图图片（FR-MAP-16 / C-8） | `ConversationMapImagesTest` + `ConversationMarkdownTest` / `ConversationBundleTest` + `:app:testDebugUnitTest` / `:app:compileDebugKotlin` / `:app:lintDebug` | MockWebServer 断言空 Key 不发请求、缺坐标地点 / 网页来源 / 坏 `routeJson` 跳过、entry 命名 `maps/001-<标题>.jpg` 与清洗、标题截断 40 字、单张失败不占编号、最多 20 张且按 `idx` 排序、路线的 markers / paths / 中点 / 跨度 zoom；zip 内 `maps/…jpg` 条目与 Markdown 题注引用均通过；真机导出与真实 Key 出图未验证 |
-| 未验证 | — | x86_64 降级路径、`MapView` 与转场重入、地点 / 路线卡 Compose 测试、真机迁移 1→17 与 16→17 均未执行 |
+| 未验证 | — | x86_64 降级路径、`MapView` 与转场重入、地点 / 路线卡 Compose 测试、真机迁移 1→18 与 16→17 / 17→18 均未执行；摘抄本的字体 200%、TalkBack 与 10,000 条边界为人工验收项 |
 
 ---
 
@@ -1697,6 +1770,13 @@ app/src/main/java/com/paperchat/
 │   ├── ExpertEntity.kt
 │   ├── ExpertRepository.kt
 │   ├── ExpertSeeds.kt
+│   ├── ExcerptDao.kt
+│   ├── ExcerptDates.kt
+│   ├── ExcerptEntity.kt
+│   ├── ExcerptMarkdown.kt
+│   ├── ExcerptRepository.kt
+│   ├── ExcerptRestore.kt
+│   ├── ExcerptRules.kt
 │   ├── PaperChatDatabase.kt
 │   ├── ProviderDao.kt
 │   ├── ProviderEntity.kt
@@ -1753,6 +1833,7 @@ app/src/main/java/com/paperchat/
 │   │   ├── MessageItem.kt
 │   │   ├── OnboardingPage.kt
 │   │   ├── PaperComposer.kt
+│   │   ├── PaperNavigationRow.kt
 │   │   ├── PaperTopBar.kt
 │   │   ├── PlaceCard.kt
 │   │   ├── RouteCard.kt
@@ -1761,6 +1842,9 @@ app/src/main/java/com/paperchat/
 │   ├── experts/
 │   │   ├── ExpertDetailPage.kt
 │   │   └── ExpertsPage.kt
+│   ├── excerpts/
+│   │   ├── ExcerptsPage.kt
+│   │   └── ExcerptsViewModel.kt
 │   ├── providers/
 │   │   ├── AddProviderPage.kt
 │   │   ├── NetworkSecuritySection.kt
@@ -1876,7 +1960,8 @@ docs/
 - 会话地图页（FR-MAP-09）：对话页顶栏按需出现地图入口，`PaperPage.Map` 承载全部带坐标的地点，标记点击回到对应消息、自动滚到位置并展开来源高亮；同坐标来源合并为「N 处来源」；全幅特例（不套 `PaperAdaptivePage`）+ D-2 350ms 延迟挂载避开转场重入。
 - 图片 / PDF / DOCX / TXT / MD 输入、压缩、附件持久化与孤儿清理。
 - 会话列表、搜索与最近搜索、置顶、归档、重命名、删除、清空、Markdown 导出与会话包导出。
-- 本地使用统计与年度热力图、`.paperchat` v2 备份与恢复。
+- 摘抄本（R-02，开发版）：`excerpts` 表与 `Migration(17→18)`、仓库写入 API（去重 / 截断 / 来源快照）、`PaperPage.Excerpts` 页面（按天列表、搜索高亮、批注、复制、引用、删除、清空、导出 Markdown）、来源跳转与失效提示、`.paperchat` v3（含摘抄，兼容 v1 / v2）；划词创建入口待 R-01。
+- 本地使用统计与年度热力图、`.paperchat` v3 备份与恢复。
 - 首次启动说明、搜索隐私提示、AI 内容标识、Keystore 加密。
 - Android 17 真机（API 37）完成 Release RC 验收：启动、真实模型对话、澄清全流程、搜索与来源、200% 字号、移除动画、冷启动 / 滚动 / 流式 Macrobenchmark。
 - 单元 / 网络 / Room / Compose 测试、R8、Baseline Profile、Macrobenchmark、arm64 Release 构建、Debug 签名 RC 与 Gitea 手动发布流程。
@@ -1909,6 +1994,7 @@ docs/
 - TalkBack 完整朗读顺序不在 `0.4.0-21` 验证范围，仅保留语义覆盖；48dp 触控仍建议真机复核。
 - Android 17 + HyperOS 上 Compose 仪器测试类仍可能卡在测试 Activity 启动；API 36 模拟器 170 项全过，Android 17 真机非 UI 测试通过。
 - 先澄清后回答已完成 Android 17 真机 + 真实模型的触发、选项、提交与后续回答验收。
+- 摘抄本（R-02）的划词创建入口随 R-01 交付，当前版本只能查看 / 搜索 / 导出既有摘抄；字体 200%、TalkBack、10,000 条边界与真机迁移 17→18 属人工验收项，尚未在真机执行。
 
 ### 7.3 后续候选（未排期）
 
@@ -2026,6 +2112,9 @@ docs/
 | D-39 | 纸色地图（FR-MAP-10）等待控制台样式文件，当前用 `RenderEffect` + `ColorMatrix` 降饱和过渡 |
 | D-40 | x86_64 保留在 Debug ABI 中，运行期按 ABI 降级，不为地图单独拆包或移除 ABI |
 | D-41 | 会话地图页保留为 `PaperPage.Map` 并进返回栈；全幅只对地图页开例外（不套 `PaperAdaptivePage`），`MapView` 按 D-2 延迟 350ms 挂载，不把 `PaperAdaptivePage` 下移到全部页面分支 |
+| D-42 | 摘抄不设外键、保留来源快照：删除会话只让来源失效，列表用一次 JOIN 投影算 `sourceValid` 并随 Room Flow 自动刷新 |
+| D-43 | 摘抄原文上限把 `…` 计入 2,000 字（落库恒 ≤ 2,000），与备份校验的 `text ≤ 2,000` 保持一致；创建入口与提示文案由 R-01 复用 `ExcerptRepository` 与 `noticeText()` |
+| D-44 | 摘抄随 `.paperchat` 升到 v3：MERGE 重算去重键并跳过重复、REPLACE 按原 ID 写回；v1 / v2 缺省 `excerpts` 为空 |
 
 ### 10.2 仍需确认
 
@@ -2057,6 +2146,12 @@ docs/
 | 地图来源标记 | 高德地图 |
 | 首次搜索提示 | 你的问题会发送给所选的搜索服务商 |
 | 非安全连接 | 非安全连接 |
+| 摘抄成功 | 已摘入摘抄本 |
+| 摘抄重复 | 已在摘抄本 |
+| 摘抄上限 | 摘抄本已满，请先清理 |
+| 摘抄本空状态 | 还没有摘抄。在回答里选中一段，点「摘抄」。 |
+| 摘抄来源失效 | 来源已删除 |
+| 摘抄本入口 | 摘抄本 · N |
 | AI 标识 | 内容由 AI 生成，请自行核实 |
 | 澄清标题 | 先确认几件事 |
 | 澄清等待 | 等待你确认 |
