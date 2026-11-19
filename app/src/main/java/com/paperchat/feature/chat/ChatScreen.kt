@@ -138,6 +138,20 @@ private sealed interface PaperPage {
     data class Experts(val fromChat: Boolean = false) : PaperPage
     data class ExpertDetail(val expertId: String?, val fromChat: Boolean = false) : PaperPage
     data class Library(val fromChat: Boolean = false) : PaperPage
+
+    /**
+     * R-07：来源阅读页。
+     *
+     * [messageId] / [citationIdx] 记录「从哪条来源进来的」，摘抄时用它们作为来源消息；
+     * [title] / [domain] 是来源行的快照，正文抓到之前顶栏与副标题先用它们。
+     */
+    data class Reader(
+        val url: String,
+        val title: String,
+        val domain: String,
+        val messageId: String,
+        val citationIdx: Int,
+    ) : PaperPage
 }
 
 @Composable
@@ -149,6 +163,7 @@ fun ChatScreen(
     modelPricesViewModel: com.paperchat.feature.usage.ModelPricesViewModel,
     excerptsViewModel: ExcerptsViewModel,
     libraryViewModel: com.paperchat.feature.library.LibraryViewModel,
+    readerViewModel: ReaderViewModel,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val excerptsState by excerptsViewModel.state.collectAsStateWithLifecycle()
@@ -172,6 +187,8 @@ fun ChatScreen(
     val mapPlaces = remember(state.messages, state.citations) {
         placesForMap(state.messages.flatMap { message -> state.citations[message.id].orEmpty() })
     }
+    // R-07：来源区展开状态由页面持有，进阅读页再返回时不会回到「只显示 2 条」。
+    val expandedSourceMessageIds = remember { mutableStateMapOf<String, Unit>() }
 
     fun navigateTo(target: PaperPage, transition: PageTransitionMotion) {
         pageTransition = transition
@@ -293,6 +310,7 @@ fun ChatScreen(
 
                 PaperPage.Conversations -> navigateTo(PaperPage.Chat, PageTransitionMotion.EXIT_TO_LEFT)
                 PaperPage.Map -> navigateTo(PaperPage.Chat, PageTransitionMotion.EXIT_TO_RIGHT)
+                is PaperPage.Reader -> navigateTo(PaperPage.Chat, PageTransitionMotion.EXIT_TO_RIGHT)
                 PaperPage.Onboarding, null -> Unit
                 else -> navigateTo(PaperPage.Chat, PageTransitionMotion.EXIT_TO_RIGHT)
             }
@@ -426,6 +444,27 @@ fun ChatScreen(
                             onOpenLibrary = {
                                 navigateTo(
                                     PaperPage.Library(fromChat = true),
+                                    PageTransitionMotion.COVER_FROM_RIGHT,
+                                )
+                            },
+                            expandedSourceMessageIds = expandedSourceMessageIds.keys,
+                            onSourceExpandedChange = { messageId, expanded ->
+                                if (expanded) {
+                                    expandedSourceMessageIds[messageId] = Unit
+                                } else {
+                                    expandedSourceMessageIds.remove(messageId)
+                                }
+                            },
+                            onOpenWebSource = { citation ->
+                                // R-07：URL 在 SourceRow 里已经校验过；这里只负责跳页。
+                                navigateTo(
+                                    PaperPage.Reader(
+                                        url = citation.url,
+                                        title = citation.title,
+                                        domain = citation.domain.orEmpty(),
+                                        messageId = citation.messageId,
+                                        citationIdx = citation.idx,
+                                    ),
                                     PageTransitionMotion.COVER_FROM_RIGHT,
                                 )
                             },
@@ -834,6 +873,36 @@ fun ChatScreen(
                             }
                         },
                     )
+                    // R-07：来源阅读页。与其他页面一样放在 760dp 阅读列内，不横向出血。
+                    is PaperPage.Reader -> ReaderRoute(
+                        viewModel = readerViewModel,
+                        url = current.url,
+                        title = current.title,
+                        domain = current.domain,
+                        selectionActions = buildSelectionActions { action, text ->
+                            // R-01 动作层直接复用：引用写输入框但不关页，摘抄来源用来源标题 + 来源消息。
+                            if (action == SelectionAction.EXCERPT) {
+                                viewModel.excerptSelection(
+                                    messageId = current.messageId,
+                                    text = text,
+                                    sourceTitle = current.title,
+                                ) { notice ->
+                                    readerViewModel.showNotice(notice ?: "已在摘抄本")
+                                }
+                            } else {
+                                if (action == SelectionAction.QUOTE) {
+                                    viewModel.insertSelectionQuote(text)
+                                } else {
+                                    viewModel.insertSelectionInstruction(action, text)
+                                }
+                                readerViewModel.showNotice("已写入输入框")
+                            }
+                        },
+                        onBack = {
+                            navigateTo(PaperPage.Chat, PageTransitionMotion.EXIT_TO_RIGHT)
+                        },
+                    )
+
                     // 不可达：地图页在上面按全幅特例单独渲染，这里只用于让 when 保持穷尽。
                     PaperPage.Map -> Unit
 
@@ -893,6 +962,10 @@ private fun ChatPage(
     onOpenSettings: () -> Unit,
     onOpenExperts: () -> Unit,
     onOpenLibrary: () -> Unit,
+    /** R-07：已展开来源的消息；状态由 `ChatScreen` 持有，进出阅读页保持不变。 */
+    expandedSourceMessageIds: Set<String> = emptySet(),
+    onSourceExpandedChange: (String, Boolean) -> Unit = { _, _ -> },
+    onOpenWebSource: (CitationEntity) -> Unit = {},
 ) {
     val focusRequester = remember { FocusRequester() }
     val hazeState = rememberHazeState()
@@ -1380,6 +1453,11 @@ private fun ChatPage(
                             }
                         },
                         onOpenPlace = { citation -> viewerPlace = citation },
+                        onOpenWebSource = onOpenWebSource,
+                        sourcesExpanded = message.id in expandedSourceMessageIds,
+                        onSourcesExpandedChange = { expanded ->
+                            onSourceExpandedChange(message.id, expanded)
+                        },
                         branchInfo = state.branchInfos[message.id],
                         branchSwitchEnabled = !state.isStreaming && !clarifyBusy,
                         onSwitchBranch = viewModel::switchBranch,

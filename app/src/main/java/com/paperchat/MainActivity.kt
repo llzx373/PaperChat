@@ -53,6 +53,9 @@ class MainActivity : ComponentActivity() {
             (application as PaperChatApp).container,
         )
     }
+    private val readerViewModel: com.paperchat.feature.chat.ReaderViewModel by viewModels {
+        com.paperchat.feature.chat.ReaderViewModel.factory((application as PaperChatApp).container)
+    }
 
     private val animatorsEnabled = mutableStateOf(true)
     private val lowRamDevice = mutableStateOf(false)
@@ -140,6 +143,7 @@ class MainActivity : ComponentActivity() {
                     modelPricesViewModel,
                     excerptsViewModel,
                     libraryViewModel,
+                    readerViewModel,
                 )
             }
         }

@@ -125,6 +125,7 @@ v1.0 明确不做：
 | 搜索 | 搜索开 / 关、提供商切换、条目数、超时、正文抓取 | `[x]` |
 | 搜索 | 时间 / 时区注入、引用上标与来源列表 | `[x]` |
 | 搜索 | 首次搜索隐私提示、测试搜索 | `[x]` |
+| 搜索 | 来源阅读页（应用内读来源、缓存 7 天、选段引用 / 摘抄、在浏览器打开） | `[x]` |
 | 地图 | 地点检索 `map_search`、地理参照、与网页来源共用 `[n]` 编号 | `[x]` |
 | 地图 | 地点卡（静态缩略图、失败纸色占位）、全屏交互地图、ABI 降级占位 | `[x]` |
 | 地图 | 路线规划 `route_plan`、路线卡（静态缩略图 + 失败纸色占位）、全屏折线 | `[x]` |
@@ -495,6 +496,20 @@ URL: https://...
 5. 工具结果总长度限制：开启正文 12,000 字，关闭正文 6,000 字。
 6. 从最终 Markdown 提取 `[n]`，写入 citations；忽略越界与重复索引。
 7. 全部搜索失败时返回 `search_unavailable`，模型据此声明。
+
+#### FR-SEARCH-05 来源阅读页（R-07）`[x]`
+
+点击回答里网页来源行的标题 / 摘要区域，在应用内打开一张纸读正文；`[n]` 上标仍只展开来源并高亮，不直接打开阅读页。地点卡、路线卡与正文内联地点卡行为不变。
+
+- **页面**：`PaperPage.Reader(url, title, domain, messageId, citationIdx)`，放在 `PaperAdaptivePage` 760dp 阅读列内（不横向出血），转场 `COVER_FROM_RIGHT` / `EXIT_TO_RIGHT`。`PaperTopBar` 左返回、中间标题单行省略、右侧「在浏览器打开」与「更多」（刷新 / 复制链接）；副标题为域名 + `缓存于 YYYY-MM-DD HH:mm` 或 `刚刚读取`，命中缓存时另有一枚淡墨底小字「缓存」/「缓存已过期」。
+- **正文**：`SelectionContainer` + 纵向滚动，段落间距 12dp、行高沿用正文 1.7（`bodyLarge`），只渲染纯文本，不渲染 Markdown、不加载图片与脚本；超过 2,000 段改用 `LazyColumn`。段落上限 100,000 字，截断时底部显示「内容过长，已截断」。
+- **加载顺序**：① `cacheDir/reader/<sha256(normalizedUrl)>.json` 命中且未过期（7 天）直接显示并标「缓存」；② 有 DeepSeek 凭据时 `POST {base}/v1/tools/fetch`（body `{"url": ...}`，超时沿用搜索客户端的 8s / 20s），读 `content`；③ 设备直连：`NetworkSecurity` 共享 OkHttp，仅 https + 443，连接 / 写 15s、读 30s，响应体上限 2MB，只接受 `text/html` / `text/plain` / `application/xhtml+xml`，最多 3 次重定向且每跳重新校验，不发 Cookie / Authorization / Referer，UA 固定 `PaperChat/<version>`；④ 失败给出具体原因（超时、HTTP 状态、正文为空、类型不支持、网络不可用）+「重试」+「在浏览器打开」。
+- **HTML 提取**：纯 JVM `data/reader/HtmlReader.kt`，按标签边界扫描并维护忽略深度（`script` / `style` / `noscript` / `svg` / `iframe` / `object` / `embed` / `form` / `template` 与注释整体丢弃），`br` 与块级结束标签转换行、`li` 前缀 `· `，空白折叠、最多两个连续空行，解码常见命名与数字实体；标题优先 `<title>`，为空回退来源标题；字符集 HTTP → meta → UTF-8，严格解码失败回退 GB18030。无正文即失败、不写缓存。
+- **URL 安全**：只允许 http / https，拒绝带用户名密码、`file:` / `content:` / `intent:` / `javascript:` / `data:`；解析后的 IP 也校验（`127/8`、`10/8`、`172.16/12`、`192.168/16`、`169.254/16`、`0.0.0.0`、`::1`、`fc00::/7`、`fe80::/10`、`localhost`、`*.local`），每个重定向重新校验，直连客户端另挂一个防 DNS 重绑定的 `Dns`。「在浏览器打开」仍走 `isSafeWebUrl`。
+- **缓存**：字段 `url` / `title` / `domain` / `text` / `fetchedAt` / `method`（`deepseek` / `direct`）/ `truncated`；规范化去掉 fragment、保留查询、不改路径大小写；上限 200 条 / 20MB，按 `fetchedAt` LRU 淘汰；写入走临时文件 + 原子重命名。过期缓存离线仍可显示（标「缓存已过期」），联网优先刷新；刷新失败保留旧内容并提示「刷新失败，仍显示上次内容」。设置页「清理缓存」整目录删除，不动附件、图片与资料架；不进入 `.paperchat`、备份、统计或模型上下文。
+- **动作与选段**：复用 R-01 的 `MarkdownSelectionAction`（引用 / 摘抄 / 解释 / 翻译 / 接着写）；引用写当前会话输入框但不关闭阅读页，摘抄的 `sourceTitle` 用来源标题、`conversationId` / `messageId` 用打开时的来源消息。不做「问整篇」。
+- **并发与失败**：抓取在 `Dispatchers.IO`，返回即取消；同一 URL 的并发请求合并在同一个任务；重试 / 刷新换请求序号，旧响应丢弃。首次打开阅读页行内提示一次「将联网读取该页面」（`SettingsStore.readerNetworkNoticeShown`）。
+- **不新增**权限、Room 表、备份格式与 WebView / 第三方 HTML 解析库；缓存不参与统计与模型上下文。
 
 #### FR-MAP-01 地图数据层 `[x]`
 
@@ -1973,6 +1988,7 @@ class AmapWebClient(
 - 设置 / 动效：`MotionPolicyTest`、`PageTransitionStyleTest`、`UsageHeatmapTest`。
 - 使用成本估算（R-08）：`CostCalculatorTest`（公式、空 Token、缺失单价、零价 / 免费、混合币种、四档金额格式、部分 / 全部未设置、全部未回报、历史模型匹配、改名不迁移、同名不同供应商、行内金额与 TalkBack 文案、单价摘要与 6 位小数）、`ModelPricesTest`（归一化、JSON 往返、单条非法丢弃、整体非法为空、MERGE 本地优先、REPLACE 替换、输入清洗与解析）、`ModelPricesBackupTest`（v6 往返、v5 缺省空列表、REPLACE / MERGE、非法 JSON 不阻断、空列表）。
 - 长期记忆（R-09）：`MemoryPromptTest`（无专家 / 有专家的注入顺序、专家规则不门控、开关关闭与空文本不产生字符与空行、`</user_profile>` 转义、换行与 Markdown 原样保留、4,000 字按码点截断、内部请求不携带画像、设置入口副标题）、`MemoryUsageTest`（记忆 Token 只在开启且非空时 > 0、已含在 `systemTokens` 内不重复计入 `usedTokens`）、`MemoryBackupTest`（v6 往返、v5 缺省 `false` / 空、MERGE 本地优先与 OR 开关、REPLACE、超长文本截断、原文逐字导出）。
+- 来源阅读页（R-07）：`HtmlReaderTest`（脚本 / 样式 / 注释 / 模板 / SVG 移除、命名与数字实体、`li` 前缀、空白与连续空行折叠、`br` 与块级结束标签换行、标题与回退标题、HTTP charset 优先 / meta / GB18030 回退、100,000 字截断、无正文返回 null、约 2MB 页面提取耗时）、`ReaderUrlsTest`（协议、用户信息、私有与回环地址、`https` + 443、每一跳重定向、规范化与缓存键）、`ReaderCacheTest`（键、7 天 TTL、条数与字节 LRU、损坏文件清理、只清阅读缓存）、`ReaderRepositoryTest`（MockWebServer：供应商成功 / 超时 / 非 2xx / 空正文回退直连、两者都失败的原因、新鲜缓存跳过网络、过期缓存刷新失败保留旧内容、离线直接给过期缓存、并发合并成一次抓取、刷新忽略缓存）、`DirectPageFetcherTest`（MockWebServer：200、404、重定向链与超过 3 次、2MB 上限、错误 Content-Type、GB18030、无 Cookie / Authorization / Referer 与固定 UA）、`ReaderPageStateTest`（副标题时间与段落切分）、`ExcerptRulesTest`（来源标题优先于会话标题）。
 
 #### 仪器测试（Room / Compose）
 
@@ -1989,6 +2005,7 @@ class AmapWebClient(
 - 划词动作：`SelectionActionMenuTest`（注入自定义项后正文照常渲染、长按选区手势可用、`SelectionState.selectedTexts` 携带选区原文）；系统 `ActionMode` 里的菜单项本身查不到，需真机人工验收。
 - 会话内查找与大纲：`ConversationFindTest`（顶栏入口显隐与位置、查找栏开关、计数 / 无匹配 / 未加载提示、上一个 / 下一个 / 关闭回调、128 字输入截断、目录展开与收起、短回答与流式回答无目录）；本机无设备，仅编译未运行。
 - 动效 / 布局：`InkPageTransitionTest`、`PageCoverPageTransitionTest`、`InkBlurPageTransitionTest`、`InkBlurShaderTest`、`PaperAdaptivePageTest`。
+- 来源阅读页（R-07，本机无设备，仅编译未运行）：`ReaderPageTest`（加载态、成功态的标题 / 域名 / 段落 / 时间、缓存与过期缓存标记、失败原因与重试、在浏览器打开、更多菜单里的复制链接与刷新、截断提示、行内提示）。
 - 统计 / 设置：`UsageStatsPageTest`、`SettingsStoreTest`（含搜索历史）。
 
 #### 仍需补强
@@ -2075,6 +2092,13 @@ app/src/main/java/com/paperchat/
 │   │   └── ModelFallback.kt
 │   ├── prompt/
 │   │   └── SystemPromptBuilder.kt
+│   ├── reader/
+│   │   ├── DirectPageFetcher.kt
+│   │   ├── HtmlReader.kt
+│   │   ├── ReaderCache.kt
+│   │   ├── ReaderRepository.kt
+│   │   ├── ReaderText.kt
+│   │   └── ReaderUrls.kt
 │   ├── settings/
 │   │   ├── Appearance.kt
 │   │   ├── GenerationOverrides.kt
@@ -2108,6 +2132,8 @@ app/src/main/java/com/paperchat/
 │   │   ├── PaperNavigationRow.kt
 │   │   ├── PaperTopBar.kt
 │   │   ├── PlaceCard.kt
+│   │   ├── ReaderPage.kt
+│   │   ├── ReaderViewModel.kt
 │   │   ├── RouteCard.kt
 │   │   ├── SearchProvidersPage.kt
 │   │   └── SettingsPage.kt

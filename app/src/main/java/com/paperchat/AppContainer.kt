@@ -15,6 +15,10 @@ import com.paperchat.data.attachments.AttachmentStore
 import com.paperchat.data.attachments.DocumentTextExtractor
 import com.paperchat.data.library.LibraryRepository
 import com.paperchat.data.library.LibraryStore
+import com.paperchat.data.reader.DirectPageFetcher
+import com.paperchat.data.reader.ReaderCache
+import com.paperchat.data.reader.ReaderRemoteFetch
+import com.paperchat.data.reader.ReaderRepository
 import com.paperchat.data.settings.SecretStore
 import com.paperchat.data.settings.SettingsStore
 import com.paperchat.data.usage.UsageRecorder
@@ -25,6 +29,7 @@ import com.paperchat.network.LlmClientFactory
 import com.paperchat.network.NetworkStatus
 import com.paperchat.network.models.ModelListClient
 import com.paperchat.network.map.AmapWebClient
+import com.paperchat.network.search.DeepSeekSearchClient
 import com.paperchat.network.search.SearchService
 
 class AppContainer(context: Context) {
@@ -88,6 +93,21 @@ class AppContainer(context: Context) {
     val usageRecorder: UsageRecorder = UsageRecorder(database.usageDao())
     val llmClientFactory: LlmClientFactory = LlmClientFactory()
     val networkStatus: NetworkStatus = AndroidNetworkStatus(appContext)
+
+    /**
+     * R-07：来源阅读页。缓存落在 `cacheDir/reader/`（「清理缓存」整目录删除，不进备份）；
+     * 抓取顺序为缓存 → DeepSeek `/v1/tools/fetch` → 设备直连。
+     */
+    private val readerDeepSeekClient: DeepSeekSearchClient = DeepSeekSearchClient()
+    val readerRepository: ReaderRepository = ReaderRepository(
+        cache = ReaderCache.forContextCacheDir(appContext.cacheDir),
+        direct = DirectPageFetcher(userAgent = "PaperChat/${BuildConfig.VERSION_NAME}"),
+        remote = ReaderRemoteFetch { apiKey, baseUrl, url ->
+            readerDeepSeekClient.fetchContent(apiKey, baseUrl, url)
+        },
+        credentials = { providerRepository.deepSeekSearchCredentials() },
+        online = { networkStatus.isOnline() },
+    )
     val connectionTester: ConnectionTester = ConnectionTester(llmClientFactory, usageRecorder)
     val modelListClient: ModelListClient = ModelListClient()
     val searchService: SearchService = SearchService()

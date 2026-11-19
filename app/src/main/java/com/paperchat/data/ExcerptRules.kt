@@ -83,19 +83,24 @@ object ExcerptRules {
      *
      * [conversationTitle] / [messageRole] 是写入时的快照：会话或消息已经查不到时分别回退为
      * 「未命名会话」与 `null`，不阻止写入。
+     *
+     * R-07：来源阅读页传入 [sourceTitle] 时用它作为来源快照（例如来源标题），
+     * 为空才回退会话标题，保证摘抄本里看到的是「从哪篇文章摘的」。
      */
     fun draft(
         selectedText: String,
         messageId: String?,
         conversationTitle: String?,
         messageRole: String?,
+        sourceTitle: String? = null,
     ): ExcerptDraft? {
         val text = normalizeText(selectedText)
         if (text.isEmpty()) return null
+        val title = sourceTitle?.trim().orEmpty().ifEmpty { conversationTitle }
         return ExcerptDraft(
             text = text,
             dedupeKey = dedupeKey(messageId, text),
-            sourceTitle = normalizeSourceTitle(conversationTitle),
+            sourceTitle = normalizeSourceTitle(title),
             sourceRole = normalizeSourceRole(messageRole),
         )
     }

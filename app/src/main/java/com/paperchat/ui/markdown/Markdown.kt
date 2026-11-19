@@ -816,8 +816,11 @@ private const val SYNC_PARSE_MAX_CHARS = 2_000
  * 通过 `Modifier.appendTextContextMenuComponents` 挂到 [SelectionContainer] 的外层：
  * 菜单数据由 `SelectionManager` 所在节点向上遍历祖先收集，因此这里的节点必须在其外层。
  * 选区为空或全为空白时不注入任何项，菜单只剩系统动作。
+ *
+ * R-07 起改为 `internal`：来源阅读页的 `SelectionContainer` 复用同一套动作层，
+ * 不另写一份「引用 / 摘抄 / 解释 / 翻译 / 接着写」。
  */
-private fun Modifier.markdownSelectionMenu(
+internal fun Modifier.markdownSelectionMenu(
     actions: List<MarkdownSelectionAction>,
     selectionState: SelectionState,
 ): Modifier {

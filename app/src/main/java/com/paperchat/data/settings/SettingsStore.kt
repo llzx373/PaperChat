@@ -327,6 +327,15 @@ class SettingsStore(
         prefs.edit().remove(KEY_SEARCH_HISTORY).apply()
     }
 
+    /**
+     * R-07：来源阅读页「将联网读取该页面」的行内提示只出现一次。
+     *
+     * 只是一条本地开关，不进 `.paperchat`、不进统计，与搜索隐私提示同一类偏好。
+     */
+    var readerNetworkNoticeShown: Boolean
+        get() = prefs.getBoolean(KEY_READER_NOTICE_SHOWN, false)
+        set(value) = prefs.edit().putBoolean(KEY_READER_NOTICE_SHOWN, value).apply()
+
     fun saveAppearance(
         paperTone: String,
         darkMode: String,
@@ -607,6 +616,7 @@ class SettingsStore(
         private const val KEY_STREAMING = "streaming_enabled"
         private const val KEY_ONBOARDING_DONE = "onboarding_done"
         private const val KEY_SEARCH_PRIVACY_ACK = "search_privacy_acknowledged"
+        private const val KEY_READER_NOTICE_SHOWN = "reader_network_notice_shown"
         private const val KEY_EXPERT_DEFAULT_ID = "expert_default_id"
         private const val KEY_MAP_CITY = "map_city"
         private const val KEY_MAP_LAT = "map_latitude"

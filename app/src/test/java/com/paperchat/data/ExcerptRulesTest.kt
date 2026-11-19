@@ -124,4 +124,27 @@ class ExcerptRulesTest {
         assertThat(draft.dedupeKey)
             .isEqualTo(ExcerptRules.dedupeKey("m1", "注意力是稀缺资源"))
     }
+
+    @Test
+    fun sourceTitleFromReaderWinsOverConversationTitle() {
+        // R-07：从来源阅读页摘抄时，来源快照用来源标题，而不是会话标题。
+        val draft = ExcerptRules.draft(
+            selectedText = "正文里的一个句子",
+            messageId = "m1",
+            conversationTitle = "会话标题",
+            messageRole = MessageRole.ASSISTANT,
+            sourceTitle = "来源标题",
+        )
+
+        assertThat(draft!!.sourceTitle).isEqualTo("来源标题")
+
+        val fallback = ExcerptRules.draft(
+            selectedText = "正文里的一个句子",
+            messageId = "m1",
+            conversationTitle = "会话标题",
+            messageRole = MessageRole.ASSISTANT,
+            sourceTitle = "   ",
+        )
+        assertThat(fallback!!.sourceTitle).isEqualTo("会话标题")
+    }
 }

@@ -69,7 +69,9 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
@@ -81,6 +83,7 @@ import com.paperchat.data.MessageBranchInfo
 import com.paperchat.data.MessageEntity
 import com.paperchat.data.MessageRole
 import com.paperchat.data.MessageStatus
+import com.paperchat.data.reader.ReaderUrls
 import com.paperchat.data.usage.CostCalculator
 import com.paperchat.data.usage.MessageUsage
 import com.paperchat.ui.component.ThinkingDots
@@ -88,6 +91,7 @@ import com.paperchat.ui.component.TokenFormat
 import com.paperchat.ui.markdown.MarkdownSelectionAction
 import com.paperchat.ui.markdown.MarkdownView
 import com.paperchat.ui.markdown.MdBlock
+import com.paperchat.ui.markdown.isSafeWebUrl
 import com.paperchat.ui.markdown.rememberParsedBlocks
 import com.paperchat.ui.motion.LocalMotionScale
 import com.paperchat.ui.motion.PaperEase
@@ -113,6 +117,11 @@ fun MessageItem(
     onEdit: () -> Unit,
     onOpenAttachment: (AttachmentEntity) -> Unit,
     onOpenPlace: (CitationEntity) -> Unit = {},
+    /** R-07：点击网页来源行进入来源阅读页；地点 / 路线卡仍走 [onOpenPlace]。 */
+    onOpenWebSource: (CitationEntity) -> Unit = {},
+    /** R-07：来源区的展开状态由 `ChatScreen` 持有，返回阅读页后仍保持。 */
+    sourcesExpanded: Boolean = false,
+    onSourcesExpandedChange: (Boolean) -> Unit = {},
     branchInfo: MessageBranchInfo? = null,
     branchSwitchEnabled: Boolean = true,
     onSwitchBranch: (String) -> Unit = {},
@@ -166,6 +175,9 @@ fun MessageItem(
                 onContinue = onContinue,
                 onQuote = onQuote,
                 onOpenPlace = onOpenPlace,
+                onOpenWebSource = onOpenWebSource,
+                sourcesExpanded = sourcesExpanded,
+                onSourcesExpandedChange = onSourcesExpandedChange,
                 animateEntrance = animateEntrance,
                 actionsEnabled = actionsEnabled,
                 usage = usage,
@@ -327,6 +339,9 @@ private fun AssistantMessage(
     onContinue: () -> Unit,
     onQuote: () -> Unit,
     onOpenPlace: (CitationEntity) -> Unit,
+    onOpenWebSource: (CitationEntity) -> Unit = {},
+    sourcesExpanded: Boolean = false,
+    onSourcesExpandedChange: (Boolean) -> Unit = {},
     animateEntrance: Boolean,
     actionsEnabled: Boolean,
     usage: MessageUsage? = null,
@@ -341,7 +356,6 @@ private fun AssistantMessage(
 ) {
     val colors = PaperTheme.colors
     var highlighted by remember(message.id) { mutableStateOf<Int?>(null) }
-    var sourcesExpanded by remember(message.id) { mutableStateOf(false) }
     var reasoningExpanded by remember(message.id) { mutableStateOf(false) }
     val sourceRequester = remember { BringIntoViewRequester() }
     val statusHeight = with(LocalDensity.current) {
@@ -423,7 +437,7 @@ private fun AssistantMessage(
     LaunchedEffect(focusCitationIdx) {
         val index = focusCitationIdx ?: return@LaunchedEffect
         if (citations.any { it.idx == index }) {
-            sourcesExpanded = true
+            onSourcesExpandedChange(true)
             highlighted = index
         }
         onFocusConsumed()
@@ -440,7 +454,7 @@ private fun AssistantMessage(
     val citationClickState = rememberUpdatedState(
         newValue = { index: Int ->
             if (citations.any { it.idx == index }) {
-                sourcesExpanded = true
+                onSourcesExpandedChange(true)
                 highlighted = index
             }
         },
@@ -576,8 +590,9 @@ private fun AssistantMessage(
                         highlighted = highlighted,
                         expanded = sourcesExpanded,
                         requester = sourceRequester,
-                        onToggle = { sourcesExpanded = !sourcesExpanded },
+                        onToggle = { onSourcesExpandedChange(!sourcesExpanded) },
                         onOpenPlace = onOpenPlace,
+                        onOpenWebSource = onOpenWebSource,
                     )
                 }
 
@@ -745,9 +760,19 @@ private fun SourcesSection(
     requester: BringIntoViewRequester,
     onToggle: () -> Unit,
     onOpenPlace: (CitationEntity) -> Unit,
+    onOpenWebSource: (CitationEntity) -> Unit,
 ) {
     val colors = PaperTheme.colors
     val visible = if (expanded) citations else citations.take(2)
+    val uriHandler = LocalUriHandler.current
+    // R-07：不可读的来源不跳页，只在这里给一次行内提示（失败不弹窗）。
+    var notice by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(notice) {
+        if (notice == null) return@LaunchedEffect
+        delay(4_000)
+        notice = null
+    }
 
     Column(
         modifier = Modifier
@@ -784,8 +809,32 @@ private fun SourcesSection(
                     citation = citation,
                     highlighted = highlighted == citation.idx,
                     requester = requester,
+                    onOpen = {
+                        val reason = ReaderUrls.rejectionForReader(citation.url)
+                        if (reason == null) {
+                            onOpenWebSource(citation)
+                        } else {
+                            notice = reason
+                            // 保留浏览器入口：HTTP / HTTPS 的来源仍可从系统浏览器打开。
+                            if (isSafeWebUrl(citation.url)) {
+                                runCatching { uriHandler.openUri(citation.url) }
+                            }
+                        }
+                    },
                 )
             }
+        }
+
+        notice?.let { message ->
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.inkTertiary,
+                modifier = Modifier
+                    .padding(top = 4.dp)
+                    .semantics { liveRegion = LiveRegionMode.Polite }
+                    .testTag("source-notice"),
+            )
         }
 
         if (citations.size > 2) {
@@ -811,9 +860,9 @@ private fun SourceRow(
     citation: CitationEntity,
     highlighted: Boolean,
     requester: BringIntoViewRequester,
+    onOpen: () -> Unit,
 ) {
     val colors = PaperTheme.colors
-    val uriHandler = LocalUriHandler.current
     val background by animateColorAsState(
         targetValue = if (highlighted) colors.washHighlight else Color.Transparent,
         animationSpec = tween(240),
@@ -833,12 +882,8 @@ private fun SourceRow(
             .minimumInteractiveComponentSize()
             .clip(RoundedCornerShape(10.dp))
             .background(background)
-            .clickable(role = Role.Button) {
-                val url = citation.url
-                if (url.startsWith("http://") || url.startsWith("https://")) {
-                    uriHandler.openUri(url)
-                }
-            }
+            // R-07：网页来源改为进入应用内阅读页，不再直接跳浏览器。
+            .clickable(role = Role.Button, onClick = onOpen)
             .padding(horizontal = 7.dp, vertical = 7.dp),
         verticalAlignment = Alignment.Top,
     ) {

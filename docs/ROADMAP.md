@@ -52,7 +52,7 @@
 | R-04 | 草稿持久化 | 近期 | 进程回收不丢输入与草稿附件 | 小 | [R-04](./roadmap/R-04-draft-persistence.md) | `[x]` |
 | R-05 | 表格与图表动作 | 近期 | 表格可复制、图表可存图 | 小 | [R-05](./roadmap/R-05-table-and-figure-actions.md) | `[x]` |
 | R-06 | 资料架 | 中期 | 文档一次导入、跨会话复用 | 中 | [R-06](./roadmap/R-06-document-library.md) | `[x]` |
-| R-07 | 来源阅读页 | 中期 | 不离开应用就能读来源并追问 | 中 | [R-07](./roadmap/R-07-source-reader.md) | `[ ]` |
+| R-07 | 来源阅读页 | 中期 | 不离开应用就能读来源并追问 | 中 | [R-07](./roadmap/R-07-source-reader.md) | `[x]` |
 | R-08 | 使用成本估算 | 中期 | BYOK 用户看得到每条回答花了多少 | 中 | [R-08](./roadmap/R-08-cost-estimate.md) | `[x]` |
 | R-09 | 长期记忆页 | 中期 | 跨会话的稳定偏好，可看可改可删 | 小–中 | [R-09](./roadmap/R-09-memory-page.md) | `[x]` |
 | R-10 | CSV / XLSX / PPTX 附件 | 中期 | 表格与演示文稿直接丢进来问 | 小–中 | [R-10](./roadmap/R-10-office-formats.md) | `[x]` |
@@ -120,13 +120,14 @@
 - **依赖**：Room 迁移、附件文件管理、备份格式、`AttachmentProcessor`。
 - **交付**（开发版）：Room v20 + `library_documents`；`LibraryStore`（`filesDir/library/`）；`DocumentTextExtractor` 与聊天附件共用解析；备份格式 v4；页面 `PaperPage.Library(fromChat)`；扫描版 PDF 拒绝入库；导入 500 份 / 1GB 配额与取消回滚。
 
-### R-07 来源阅读页 `[ ]`
+### R-07 来源阅读页 `[x]`
 
 - **痛点**：点 `[n]` 直接跳浏览器，阅读与追问被打断，回来还要重新找位置。
 - **方案**：点来源先进入纸面阅读页：标题、域名、正文纯文本、原文链接；支持选中文本提问与摘抄（复用 R-01 / R-02）；按 URL 缓存提取结果，可手动刷新。
 - **边界**：不引入 WebView、不执行页面脚本、不保存完整 HTML；只保留提取后的纯文本与标题，单篇有长度上限；不绕过付费墙或登录；外链仍只允许 HTTP / HTTPS。
 - **验收**：断网时显示缓存正文或明确失败态，不白屏；正文提取失败可一键回退浏览器；阅读页可返回原消息位置；缓存可清理且计入存储占用。
 - **依赖**：现有网页正文抓取、一套 HTML → 文本的纯 JVM 提取器、`PaperPage` 新增分支与统一转场。
+- **交付**（开发版）：`data/reader/`（`ReaderUrls` 规范化与安全校验、纯 JVM `HtmlReader`、`ReaderCache`（`cacheDir/reader/`，7 天 / 200 条 / 20 MB / LRU）、`DirectPageFetcher`（https + 443、2MB、3 跳、无 Cookie / Authorization / Referer、防 DNS 重绑定）、`ReaderRepository`（缓存 → DeepSeek `/v1/tools/fetch` → 直连，并发合并））；页面 `PaperPage.Reader(url, title, domain, messageId, citationIdx)` + `ReaderViewModel` + `ReaderPage`（760dp、覆盖进入 / 向右退出、顶栏「在浏览器打开」与「更多」、缓存标记、选中复用 `MarkdownSelectionAction`）；`SourceRow` 点击进入阅读页、非法 URL 行内提示并保留浏览器入口，`[n]` 上标与地点 / 路线卡行为不变；来源区展开状态提升到 `ChatScreen`，返回后保持；摘抄 `sourceTitle` 用来源标题。无新增权限、无 Room / 备份变更。实施口径见 [R-07 文档](./roadmap/R-07-source-reader.md) 与 `PRD-and-Design.md` §3.5 FR-SEARCH-05；JVM 单测 `HtmlReaderTest` / `ReaderUrlsTest` / `ReaderCacheTest` / `ReaderRepositoryTest` / `DirectPageFetcherTest` / `ReaderPageStateTest`，Compose 仪器测试 `ReaderPageTest` 已编译，设备侧运行未执行。
 
 ### R-08 使用成本估算 `[x]`
 

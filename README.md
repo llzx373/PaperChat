@@ -14,6 +14,7 @@
 - **草稿持久化**：输入文字与草稿附件按会话保存在本机，切走会话、按 Home 键、进程被系统回收或冷启动后都还在；切回来自动恢复，光标落在末尾、不弹键盘。草稿不进入 `.paperchat`、搜索与统计。
 - **资料架**：设置 → 数据 → 资料架，或输入区附件菜单「从资料架选择」。把 PDF（文本层）、DOCX、TXT / Markdown、CSV、XLSX、PPTX 导入本机资料库，按内容哈希去重，之后在任意会话一键挂载：复用已提取文本，不重复解析。可预览、重命名（1–120 字）、删除；扫描版 PDF 与无文字文档拒绝入库（提示直接在会话中发送）。最多 500 份 / 1GB，单文件 ≤ 20MB；导入进度可取消并回滚本次新增。资料随 `.paperchat` 导出恢复，删除资料不影响历史消息附件，删除会话也不影响资料。
 - **网页搜索**：DeepSeek Search（默认）与 Bocha；搜索开 / 关两态，首次开启有隐私提示，回答带来源列表与可点击引用。
+- **来源阅读页**：点网页来源行即在应用内读纯文本正文（不加载图片、不执行脚本），标题、域名与抓取时间都在顶栏；抓取按「本地缓存 → DeepSeek 正文抓取 → 设备直连」回退，失败给出具体原因与「重试 / 在浏览器打开」。缓存 7 天、200 条 / 20 MB，断网可回看并标「缓存」/「缓存已过期」；正文可选中，复用划词动作（引用写回输入框但不关页、摘抄来源用文章标题）。只读 http / https，拒绝带用户名密码与本机 / 内网地址。
 - **地图与地点**：`map_search` 工具按关键词或周边检索真实地点，与网页结果共用同一套 `[n]` 引用；设置「地理参照」城市后，「附近」才有确定含义。不申请定位权限。
 - **专家系统**：内置写作、翻译、编程、学习、总结、旅行规划 6 位专家；专家由系统提示词与排版 / 事实 / 附件 / 搜索 / 地图 / 澄清规则组成，规则可门控对应入口。
 - **先澄清后回答**：发送前识别矛盾、歧义与缺失前提，用一题一屏的多 tab 卡片收集答案；可跳过、取消、恢复，失败时静默降级为直接回答。
@@ -84,6 +85,7 @@ $env:JAVA_HOME='F:\SDK\jdk-21'
 - 模型单价（`model_prices`）与估算成本是本地派生数据：不新增 Room 表、不改 `UsageRecordEntity`、不新增权限或网络请求；价格按 `(providerName, modelApiName)` 名称快照匹配，成本只用输入 / 输出 Token 线性估算，不参与 `totalTokens`，展示必须带「≈」并标注「估算」。改价后全部历史重算，不缓存结果；不把成本写入 Markdown 导出或会话内容。
 - 长期记忆（`memory_enabled` / `memory_text`）是设置数据：上限 4,000 字、不建 Room 表、不进日志 / 统计 / 搜索 / Markdown 导出；注入统一走 `SystemPromptBuilder.build(memory = ...)`，只有对话请求传值，澄清判定、压缩、连接测试等内部请求一律不传。用户原文必须经 `SystemPromptBuilder.memoryBlock` 包 `<user_profile>` 并转义 `</user_profile>`，开关关闭或空文本不产生任何字符与空行；备份字段随 `FORMAT_VERSION` 演进（当前 v6）。
 - 换模型重答（R-12）的判定只有一个来源：`feature/chat/ModelSwitch.kt` 的 `ModelSwitchRules`（入口门控、错误可重试分类、不兼容 / 上下文 / 工具提示）。不要在 `MessageItem`、`ErrorBanner` 或 `ChatScreen` 里另写 `if`。模型是**会话级**设置：切换后顶栏立即更新、不同步全局默认模型、不回填历史统计；`ChatViewModel.confirmModelSwitch` 先复用 `applyModelSelection`（`selectModel` 的校验写库）再走 `regenerate` 的同级分支，失败不回滚。不做静默故障转移。
+- 来源阅读页（R-07）的抓取与缓存只走 `data/reader/`：URL 安全与规范化在 `ReaderUrls`、HTML → 文本在纯 JVM 的 `HtmlReader`、缓存在 `ReaderCache`（`cacheDir/reader/`）、顺序与回退在 `ReaderRepository`、直连传输规则在 `DirectPageFetcher`。不要在页面里另写一套 URL 判断或正文提取；阅读页不引入 WebView、不加载图片 / 脚本，缓存不进入 `.paperchat`、备份、统计与模型上下文。来源行点击只走 `MessageItem(onOpenWebSource)`，`[n]` 上标仍只展开来源。
 
 ## 测试与发布
 

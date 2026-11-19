@@ -4,7 +4,7 @@
 | --- | --- |
 | 文档版本 | v1.0 |
 | 日期 | 2026-11-19 |
-| 状态 | `[ ]` 需求已细化，未实施 |
+| 状态 | `[x]` 已交付（开发版） |
 | 路线图 | [R-07](../ROADMAP.md) |
 | 阶段 | 中期 |
 | 依赖 | R-01（选段动作，可选）；无数据迁移 |
@@ -166,15 +166,17 @@
 
 ## 10. 验收标准
 
-- [ ] 点击网页来源进入阅读页，不再直接跳浏览器；地点 / 路线行为不变。
-- [ ] DeepSeek 抓取失败时能回退直连并提取正文；两者都失败时给出明确原因与浏览器入口。
-- [ ] 正文纯文本可读、可选中；不执行脚本、不加载图片。
-- [ ] 缓存 7 天、200 条 / 20MB 上限、LRU 淘汰、清理缓存生效。
-- [ ] 断网时可显示缓存并标记；刷新失败保留旧内容。
-- [ ] 私有地址、非 HTTP(S)、带用户信息的 URL 被拒绝。
-- [ ] R-01 交付后，选段可引用 / 摘抄；摘抄来源正确。
-- [ ] 无 Room / 备份变更；无新增权限；`PRIVACY.md` 已披露抓取范围。
+- [x] 点击网页来源进入阅读页，不再直接跳浏览器；地点 / 路线行为不变。
+- [x] DeepSeek 抓取失败时能回退直连并提取正文；两者都失败时给出明确原因与浏览器入口。
+- [x] 正文纯文本可读、可选中；不执行脚本、不加载图片。
+- [x] 缓存 7 天、200 条 / 20MB 上限、LRU 淘汰、清理缓存生效。
+- [x] 断网时可显示缓存并标记；刷新失败保留旧内容。
+- [x] 私有地址、非 HTTP(S)、带用户信息的 URL 被拒绝。
+- [x] R-01 交付后，选段可引用 / 摘抄；摘抄来源正确。
+- [x] 无 Room / 备份变更；无新增权限；`PRIVACY.md` 已披露抓取范围。
 - [ ] 单测、MockWebServer、Compose 测试通过；字体 200% 与 TalkBack 手动验收通过。
+  - JVM 单测与 MockWebServer 测试已实际运行通过；`ReaderPageTest` 已编译，本机无设备未运行。
+  - 字体 200%、TalkBack、深色夜纸、小米网络环境与「断网 / 过期缓存 / 刷新失败」的真机手动验收**尚未执行**。
 
 ## 11. 风险与未决问题
 
@@ -190,3 +192,25 @@
 
 - 交付时更新 `FEATURES.md`（来源阅读）、`USER-GUIDE.md`（如何阅读 / 刷新 / 打开浏览器）、`PRD-and-Design.md`（FR-SEARCH 新条目）、`PRIVACY.md`（URL 发送范围与缓存）。
 - 更新 `ROADMAP.md` 与本文档状态；无数据库与备份变更。
+
+## 13. 交付记录（开发版）
+
+| 层 | 落点 |
+| --- | --- |
+| URL 与规范化 | `data/reader/ReaderUrls.kt`：`parse` / `normalize` / `cacheKey`（sha256）/ `rejectionForReader` / `rejectionForDirect` / `isPrivateHost` / `isPrivateAddress` / `resolveRejection` |
+| HTML 提取 | `data/reader/HtmlReader.kt`：按标签边界扫描 + 忽略深度，`decode`（HTTP → meta → UTF-8，失败回退 GB18030）/ `extract` / `decodeEntities` / `MAX_TEXT_LENGTH = 100_000` |
+| 供应商正文归一 | `data/reader/ReaderText.kt`：`content` 是 HTML 时走 `HtmlReader`，纯文本时只归一换行与空行 |
+| 缓存 | `data/reader/ReaderCache.kt` + `ReaderPage`：`cacheDir/reader/<sha256>.json`，临时文件 + 原子重命名，7 天 TTL，200 条 / 20 MB LRU |
+| 直连 | `data/reader/DirectPageFetcher.kt`：共享 OkHttp 派生客户端（15s / 15s / 30s、关自动重定向、`ReaderDns` 防 DNS 重绑定）、2 MB、3 跳、内容类型白名单、固定 UA |
+| 顺序与并发 | `data/reader/ReaderRepository.kt`：缓存 → DeepSeek → 直连，离线直接给过期缓存，刷新失败保留旧内容，同 URL 并发合并（引用计数，最后一个等待者取消时终止抓取） |
+| 状态 | `feature/chat/ReaderViewModel.kt`：`Loading` / `Content(page, fromCache, stale)` / `Error(reason)`，重试与刷新换请求序号 |
+| 页面 | `feature/chat/ReaderPage.kt`：`PaperTopBar` + 副标题 + 三态 + 选段（复用 `MarkdownSelectionAction` 与 `SelectionContainer`） |
+| 入口 | `ChatScreen` 新增 `PaperPage.Reader`、`ReaderViewModel`、来源区展开状态提升；`MessageItem` 新增 `onOpenWebSource` / `sourcesExpanded` / `onSourcesExpandedChange`，`SourceRow` 点击前先过 `ReaderUrls.rejectionForReader` |
+| 摘抄 | `ExcerptRules.draft(sourceTitle = ...)` 与 `ExcerptRepository.create(sourceTitle = ...)`：来源标题优先于会话标题 |
+| 偏好 | `SettingsStore.readerNetworkNoticeShown`（首次打开的行内提示，不进备份） |
+
+验证口径：
+
+- `.\gradlew.bat :app:testDebugUnitTest --console=plain`：84 个测试类 / 665 个测试全部通过（含新增 `HtmlReaderTest`、`ReaderUrlsTest`、`ReaderCacheTest`、`DirectPageFetcherTest`、`ReaderRepositoryTest`、`ReaderPageStateTest` 与 `ExcerptRulesTest` 新增用例）。
+- `.\gradlew.bat :app:assembleDebug --console=plain`：通过。
+- `.\gradlew.bat :app:compileDebugAndroidTestKotlin --console=plain`：通过（`ReaderPageTest` 已编译，本机无设备未运行）。

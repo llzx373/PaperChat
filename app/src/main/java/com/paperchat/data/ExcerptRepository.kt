@@ -55,11 +55,14 @@ class ExcerptRepository(
     /**
      * 写入一条摘抄。文本 trim 后为空返回 [ExcerptCreateResult.Empty]；
      * 同一消息同样文本返回 [ExcerptCreateResult.Duplicate]；达到上限返回 [ExcerptCreateResult.LimitReached]。
+     *
+     * R-07：来源阅读页用 [sourceTitle] 顶替会话标题作为来源快照（为空时仍按会话标题回退）。
      */
     suspend fun create(
         conversationId: String?,
         messageId: String?,
         selectedText: String,
+        sourceTitle: String? = null,
     ): ExcerptCreateResult = withContext(Dispatchers.IO) {
         val conversation = conversationId?.let { chatDao.getConversation(it) }
         val message = messageId?.let { chatDao.getMessage(it) }
@@ -68,6 +71,7 @@ class ExcerptRepository(
             messageId = messageId,
             conversationTitle = conversation?.title,
             messageRole = message?.role,
+            sourceTitle = sourceTitle,
         ) ?: return@withContext ExcerptCreateResult.Empty
         if (dao.count() >= ExcerptRules.MAX_EXCERPTS) {
             return@withContext ExcerptCreateResult.LimitReached

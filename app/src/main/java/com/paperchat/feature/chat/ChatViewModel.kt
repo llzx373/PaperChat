@@ -2470,8 +2470,16 @@ class ChatViewModel(
      *
      * 结果用 R-02 的行内提示通道（[ChatUiState.excerptNotice]）显示，不弹窗；
      * 2,000 字截断与去重都在 [ExcerptRepository.create] 内完成。
+     *
+     * R-07：来源阅读页复用这个动作 —— [sourceTitle] 用来源标题（为空回退会话标题），
+     * [onResult] 让阅读页把结果显示在自己的行内提示里。
      */
-    fun excerptSelection(messageId: String, text: String) {
+    fun excerptSelection(
+        messageId: String,
+        text: String,
+        sourceTitle: String? = null,
+        onResult: ((String?) -> Unit)? = null,
+    ) {
         val selected = text.trim()
         if (selected.isEmpty()) return
         val repository = excerptRepository
@@ -2484,10 +2492,12 @@ class ChatViewModel(
                     conversationId = conversationId,
                     messageId = messageId,
                     selectedText = selected,
+                    sourceTitle = sourceTitle,
                 )
             }
             val notice = result.noticeText() ?: return@launch
             _state.update { it.copy(excerptNotice = notice) }
+            onResult?.invoke(notice)
         }
     }
 
