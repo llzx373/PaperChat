@@ -297,6 +297,4 @@ class HistorySourceContext {
 
     fun cited(markdown: String): List<IndexedHistoryHit> = HistorySearch.citedIndexes(markdown)
         .mapNotNull { index -> items.getOrNull(index - 1)?.let { IndexedHistoryHit(index, it) } }
-
-    fun size(): Int = items.size
 }

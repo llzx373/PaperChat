@@ -59,12 +59,6 @@ class ReaderRepository(
     private val lock = Mutex()
     private val inFlight = mutableMapOf<String, SharedLoad>()
 
-    /** 只读缓存（不联网）；阅读页重进时可以先亮出上次的正文。 */
-    suspend fun cached(url: String): ReaderPage? {
-        val normalized = ReaderUrls.normalize(url) ?: return null
-        return withContext(Dispatchers.IO) { cache.read(normalized) }
-    }
-
     /**
      * 加载一页。调用方取消（返回上一页）时，如果这是最后一个等待者，抓取任务一起取消。
      */
@@ -77,7 +71,10 @@ class ReaderRepository(
             ?: return ReaderLoad.Failure("链接无效，无法在应用内读取")
 
         val shared = lock.withLock {
-            val existing = inFlight[normalized]
+            // 刷新必须拿到新正文：不能并入正在进行的普通加载（那会带着缓存结果返回，
+            // 看起来「点了刷新却没变」）；新任务替换 map 里的旧条目，旧任务的 finally
+            // 会因为身份不符而不清理新条目。
+            val existing = if (forceRefresh) null else inFlight[normalized]
             if (existing != null) {
                 existing.waiters++
                 existing
@@ -115,9 +112,6 @@ class ReaderRepository(
             }
         }
     }
-
-    /** 清理阅读缓存（设置页「清理缓存」会整目录删除，这里给阅读页自己用）。 */
-    suspend fun clearCache() = withContext(Dispatchers.IO) { cache.clear() }
 
     private suspend fun runLoad(
         normalizedUrl: String,

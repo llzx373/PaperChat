@@ -1269,6 +1269,9 @@ private fun ChatPage(
             headerCount = headerCount,
         )
         if (index == null) {
+            // R-14：历史来源可能在默认窗口外，切换会话与扩窗都还没跑完。只要目标会话
+            // 还有更早消息没加载，就先等下一批，别把「还没到」当成「已不在分支」。
+            if (excerptTarget != null && state.historyOmittedMessages > 0) return@LaunchedEffect
             // 目标消息被历史裁剪或不属于当前会话：直接消费，免得下次进来又触发一次跳转。
             if (excerptTarget != null) viewModel.showExcerptNotice("消息已不在当前分支")
             onFocusConsumed()

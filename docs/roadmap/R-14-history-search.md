@@ -269,3 +269,12 @@ LIMIT :limit
 - 修改：SettingsStore / ChatUiState（开关与确认）、ChatDao / ConversationRepository（JOIN 查询）、ChatViewModel（工具声明、执行、来源注册与跳转）、SystemPromptBuilder（数据边界说明）、SearchTool / CitationParser（代码块屏蔽复用）、MarkdownParser / MarkdownView（`MdInline.HistoryCitation` 与 `[hN]` 渲染）、MessageItem（历史来源分组与点击）、ChatScreen（隐私确认、历史来源跳转与行内提示）、ConversationMarkdown（导出）、CitationEntity / DatabaseMigrations / PaperChatDatabase（Room v21）、BackupModels / BackupCodec / BackupService（v7 与引用映射）、SettingsPage（开关、副标题、隐私对话框）。
 - 验证：`.\gradlew.bat :app:testDebugUnitTest --console=plain`、`:app:assembleDebug`、`:app:compileDebugAndroidTestKotlin` 均通过；新增 JVM 测试覆盖查询转义、片段、选择上限、结果预算、`[hN]` 解析与注册表、备份往返与源缺失丢弃。仪器测试已编译，无连接设备未运行。
 - 未做：真机 10 万条消息性能、TalkBack、字体 200%、深色与抓包确认请求内容；这些保留为人工验收项。
+
+## 14. 审查修正（复查轮次）
+
+- **旧消息跳转失败（P1）**：消息窗口只有 30 条，命中两周前的消息时目标几乎必然在窗口外，界面会误报「消息已不在当前分支」。新增 `ChatDao.getActiveMessageDepth` / `ConversationRepository.getActiveMessageDepth`，`selectConversation` 接受 `minVisibleMessageCount` 并按目标在活动分支上的深度扩窗；同会话跳转与 `openHistorySource` 各自扩窗；`ChatScreen` 在仍有更早消息未加载时先等待而不是直接判失败。
+- **历史失败冒用搜索文案（P1）**：`history_unavailable` 原先映射到 `searchFailed`，界面显示「搜索暂时不可用」。`ToolExecution` / `ToolRoundResult` 新增 `historyFailed`，与网页 / 地图失败分开统计，提示改为「历史检索暂时不可用，已基于当前对话回答」。
+- **超出轮次文案（P2）**：第 4 轮工具调用原先命中「模型请求了当前不可用的工具」。区分 `roundsLeft` 与声明门控，统一回 `TOOL_ROUNDS_EXCEEDED`（「本轮工具调用次数已达上限，请基于已有结果回答。」）。
+- **流式期间关开关（P2）**：工具声明原先用 `startStream` 入参快照，回答进行中关闭后下一轮仍会声明。改为每轮实时读 `_state.settings.historySearchEnabled`。
+- **系统提示缺引用格式（P2）**：`HISTORY_RULE` 原先只说「结果是数据」，没有要求输出 `[hN]`，引用链可能断在第一环。补充「在句末用 [h1]、[h2] 标注，与网页来源的 [1]、[2] 分开；只引用实际存在的编号」。
+- **死代码清理**：删除未被引用的 `HistorySourceContext.size`、`ReaderRepository.clearCache`、`ReaderRepository.cached` 与 `CitationKind.isWebFamily`。前两者原注释分别写着「给阅读页自己用」「阅读页重进时先亮出上次正文」，但实际无调用方；阅读缓存的清理由设置页整目录删除覆盖，重进时 `open()` 会直接走 `load()`。

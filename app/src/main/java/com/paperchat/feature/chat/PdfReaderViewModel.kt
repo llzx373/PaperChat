@@ -10,6 +10,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.paperchat.AppContainer
+import com.paperchat.data.pdf.PdfAskAction
 import com.paperchat.data.pdf.PdfAskPayload
 import com.paperchat.data.pdf.PdfDocumentException
 import com.paperchat.data.pdf.PdfDocumentSource
@@ -202,18 +203,24 @@ class PdfReaderViewModel(
         }
     }
 
-    /** 翻到指定 0 基页；越界夹取，同一页不重复渲染。 */
+    /**
+     * 翻到指定 0 基页；越界夹取，已就绪的同一页不重复渲染。
+     *
+     * 页码偏好只在渲染成功后写入（见 [renderPage]）；渲染失败时页码回退到仍然显示的那一页，
+     * 避免出现「顶栏显示第 N 页、画的却是第 N-1 页」，也避免把打不开的页记成上次位置。
+     */
     fun goToPage(pageIndex: Int) {
         val ready = _state.value.ready ?: return
         val target = pageIndex.coerceIn(0, ready.pageCount - 1)
-        if (target == ready.pageIndex && _state.value.imagePageIndex == target) return
+        val shown = _state.value.imagePageIndex
+        // 已经显示的就是这一页：不重复渲染；但上次渲染失败（图像不是这一页）时允许重试。
+        if (target == ready.pageIndex && shown == target) return
         _state.update {
             it.copy(
                 status = ready.copy(pageIndex = target),
                 notice = null,
             )
         }
-        schedulePageSave(target)
         renderPage(target)
     }
 
@@ -284,13 +291,30 @@ class PdfReaderViewModel(
             }
             if (seq != renderSeq) return@launch
             if (rendered == null) {
-                _state.update { it.copy(notice = "第 ${index + 1} 页渲染失败") }
+                val shown = _state.value.imagePageIndex
+                if (shown < 0) {
+                    // 还没有任何页面图可显示：进错误态，而不是让「正在打开 PDF…」转下去。
+                    fail(reason = "第 ${index + 1} 页渲染失败", fileMissing = false)
+                    return@launch
+                }
+                // 页码回退到仍然显示的那一页，避免「顶栏第 N 页、画面第 N-1 页」，
+                // 也避免把打不开的页记成上次位置；再次点击该页会重新渲染。
+                _state.update { current ->
+                    val ready = current.ready
+                    current.copy(
+                        status = ready?.copy(
+                            pageIndex = shown.coerceIn(0, ready.pageCount - 1),
+                        ) ?: current.status,
+                        notice = "第 ${index + 1} 页渲染失败",
+                    )
+                }
                 return@launch
             }
             lastRenderedWidthPx = widthPx
             bitmapCache.put(index, rendered)
             trimBitmapCache(index)
             applyImage(index, rendered, seq)
+            schedulePageSave(index)
             prefetchNeighbours(index, seq)
         }
     }
@@ -417,8 +441,16 @@ class PdfReaderViewModel(
     /**
      * 「问这一页」：取本页文字（最多 4,000 字）；没有文本层时按视觉能力渲染当前页 JPEG。
      * 阅读页不直接发消息，只把结果交给界面去写输入框或加入草稿。
+     *
+     * 「有没有会话 / 有没有文本层 / 有没有视觉能力」的判定集中在
+     * [PdfReaderRules.decideAsk]，这里只按判定结果执行，避免两处各写一遍 `if`。
      */
-    fun requestAsk(pageIndex: Int, supportsVision: Boolean, onResult: (PdfAskPayload) -> Unit) {
+    fun requestAsk(
+        pageIndex: Int,
+        hasConversation: Boolean,
+        supportsVision: Boolean,
+        onResult: (PdfAskPayload) -> Unit,
+    ) {
         val resolved = document
         if (resolved == null) {
             onResult(PdfAskPayload.Failed(PdfPageRenderer.ERROR_MISSING))
@@ -426,19 +458,28 @@ class PdfReaderViewModel(
         }
         viewModelScope.launch {
             val text = pageTextForAsk(pageIndex, resolved)
-            if (!text.isNullOrBlank()) {
-                onResult(PdfAskPayload.Text(text))
-                return@launch
-            }
-            if (!supportsVision) {
-                onResult(PdfAskPayload.Failed("扫描页需要图片能力，请切换支持视觉的模型"))
-                return@launch
-            }
-            val jpeg = renderPageJpeg(pageIndex)
-            if (jpeg == null) {
-                onResult(PdfAskPayload.Failed("本页图片生成失败"))
-            } else {
-                onResult(PdfAskPayload.Image(jpeg))
+            val action = PdfReaderRules.decideAsk(
+                hasConversation = hasConversation,
+                hasTextLayer = !text.isNullOrBlank(),
+                supportsVision = supportsVision,
+            )
+            when (action) {
+                PdfAskAction.NO_CONVERSATION ->
+                    onResult(PdfAskPayload.Failed("请先打开一个会话"))
+
+                PdfAskAction.QUOTE_TEXT -> onResult(PdfAskPayload.Text(text.orEmpty()))
+
+                PdfAskAction.NEED_VISION ->
+                    onResult(PdfAskPayload.Failed("扫描页需要图片能力，请切换支持视觉的模型"))
+
+                PdfAskAction.ATTACH_IMAGE -> {
+                    val jpeg = renderPageJpeg(pageIndex)
+                    if (jpeg == null) {
+                        onResult(PdfAskPayload.Failed("本页图片生成失败"))
+                    } else {
+                        onResult(PdfAskPayload.Image(jpeg))
+                    }
+                }
             }
         }
     }

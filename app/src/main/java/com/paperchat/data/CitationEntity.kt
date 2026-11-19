@@ -55,7 +55,4 @@ object CitationKind {
     const val PLACE = "place"
     const val ROUTE = "route"
     const val HISTORY = "history"
-
-    /** 除历史来源外的来源共用 [CitationEntity.idx] 的 1..n 编号。 */
-    fun isWebFamily(kind: String): Boolean = kind != HISTORY
 }

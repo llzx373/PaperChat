@@ -547,12 +547,36 @@ class ChatViewModel(
     private fun expertAllowsMap(expert: ExpertEntity?): Boolean =
         expert == null || ExpertRule.isEnabled(expert.rules, ExpertRule.MAP)
 
-    fun selectConversation(conversationId: String, branchMessageId: String? = null) {
+    fun selectConversation(
+        conversationId: String,
+        branchMessageId: String? = null,
+        /**
+         * R-14：跳转历史来源时至少要加载到这条消息所在的深度。
+         *
+         * 消息窗口默认只有 [INITIAL_MESSAGE_LIMIT] 条，命中两周前的消息时目标几乎必然在窗口外；
+         * 按分支深度扩窗后再滚动，才不会被误判成「消息已不在当前分支」。
+         */
+        minVisibleMessageCount: Int? = null,
+    ) {
         if (_state.value.clarifyPhase != ClarifyPhase.IDLE) return
         if (branchMessageId != null) {
             viewModelScope.launch {
-                repository.activateBranch(conversationId, branchMessageId)
-                selectConversation(conversationId)
+                val activated = repository.activateBranch(conversationId, branchMessageId)
+                val depth = if (activated) {
+                    repository.getActiveMessageDepth(conversationId, branchMessageId)
+                } else {
+                    null
+                }
+                val minVisible = depth?.let { it + 1 }
+                if (currentConversationId == conversationId) {
+                    // 同会话跳转：分支已激活，只需把窗口扩到目标消息所在深度。
+                    if (minVisible != null) ensureMessageWindow(conversationId, minVisible)
+                } else {
+                    selectConversation(
+                        conversationId = conversationId,
+                        minVisibleMessageCount = minVisible,
+                    )
+                }
             }
             return
         }
@@ -566,7 +590,7 @@ class ChatViewModel(
         draftRestoreJob?.cancel()
         draftSaver.cancel()
         currentConversationId = conversationId
-        messageLimit = INITIAL_MESSAGE_LIMIT
+        messageLimit = maxOf(INITIAL_MESSAGE_LIMIT, minVisibleMessageCount ?: 0)
 
         messagesJob?.cancel()
         citationsJob?.cancel()
@@ -792,6 +816,18 @@ class ChatViewModel(
         if (_state.value.historyOmittedMessages <= 0) return
         val conversationId = currentConversationId ?: return
         messageLimit += MESSAGE_PAGE_SIZE
+        observeMessagesWindow(conversationId)
+    }
+
+    /**
+     * R-14：把消息窗口扩到至少 [minVisible] 条，用于跳转到不在默认窗口内的旧消息。
+     *
+     * 只在确实需要扩窗时重建消息流；已经在窗口内或不是当前会话时什么都不做。
+     */
+    private fun ensureMessageWindow(conversationId: String, minVisible: Int) {
+        if (currentConversationId != conversationId) return
+        if (minVisible <= messageLimit) return
+        messageLimit = minVisible
         observeMessagesWindow(conversationId)
     }
 
@@ -2637,9 +2673,16 @@ class ChatViewModel(
                 return@launch
             }
             val message = withContext(Dispatchers.IO) { repository.getMessage(messageId) }
-            if (message == null) {
+            if (message == null || message.conversationId != conversationId) {
                 showHistoryNotice(HISTORY_MESSAGE_MISSING)
                 return@launch
+            }
+            // 命中消息可能在 30 条窗口之外：同一会话先扩窗，跨会话交给 selectConversation。
+            if (currentConversationId == conversationId) {
+                val depth = withContext(Dispatchers.IO) {
+                    repository.getActiveMessageDepth(conversationId, messageId)
+                }
+                if (depth != null) ensureMessageWindow(conversationId, depth + 1)
             }
             onOpen(conversationId, messageId)
         }
@@ -3197,6 +3240,7 @@ class ChatViewModel(
                 var apiMessages = built.messages
                 var failure: String? = null
                 var searchFailed = false
+                var historySearchFailed = false
                 var toolRounds = 0
                 var overflowRetried = false
 
@@ -3217,8 +3261,9 @@ class ChatViewModel(
                         active.model.supportsTools &&
                         roundsLeft
                     // R-14：历史检索只受设置开关与模型能力约束，与网页 / 地图开关、专家规则无关；
-                    // 轮次与其它工具共享 MAX_TOOL_ROUNDS。
-                    val allowHistory = settings.historySearchEnabled &&
+                    // 轮次与其它工具共享 MAX_TOOL_ROUNDS。开关实时读取，回答进行中关闭后
+                    // 下一轮就不再声明该工具（见 FR-R14 §6）。
+                    val allowHistory = _state.value.settings.historySearchEnabled &&
                         active.model.supportsTools &&
                         roundsLeft
                     val tools = buildList {
@@ -3370,13 +3415,23 @@ class ChatViewModel(
                         break
                     }
                     if (calls.isEmpty()) break
-                    // 声明了哪些工具就只能用哪些：网页 / 地图仍按原有门控判断，历史工具单独判断。
+                    // 声明了哪些工具就只能用哪些：[roundsLeft] 只用来停止继续声明工具，
+                    // 不参与「是否合法」判定 —— 否则第 4 轮会误报「模型请求了当前不可用的工具」，
+                    // 而这里的约定文案是「本轮工具调用次数已达上限」。
                     if (calls.any { it.name != HISTORY_SEARCH_NAME } && !allowTools) {
-                        failure = "模型请求了当前不可用的工具"
+                        failure = if (!roundsLeft) {
+                            TOOL_ROUNDS_EXCEEDED
+                        } else {
+                            "模型请求了当前不可用的工具"
+                        }
                         break
                     }
                     if (calls.any { it.name == HISTORY_SEARCH_NAME } && !allowHistory) {
-                        failure = "模型请求了当前不可用的工具"
+                        failure = if (!roundsLeft) {
+                            TOOL_ROUNDS_EXCEEDED
+                        } else {
+                            "模型请求了当前不可用的工具"
+                        }
                         break
                     }
 
@@ -3401,6 +3456,7 @@ class ChatViewModel(
                     if (isVisibleStream()) _state.update { it.copy(isSearching = false) }
 
                     if (execution.searchFailed) searchFailed = true
+                    if (execution.historyFailed) historySearchFailed = true
                     apiMessages += execution.messages
                     toolRounds++
                 }
@@ -3443,6 +3499,13 @@ class ChatViewModel(
                     if (searchFailed) {
                         _state.update {
                             it.copy(searchNotice = "搜索暂时不可用，已基于已有知识回答")
+                        }
+                    }
+                    // R-14：历史检索是本地查询，失败时给「无法检索历史」的说明，
+                    // 不能借用网页搜索的文案（否则用户会以为搜索服务商出了问题）。
+                    if (historySearchFailed) {
+                        _state.update {
+                            it.copy(searchNotice = "历史检索暂时不可用，已基于当前对话回答")
                         }
                     }
                 }
@@ -3542,6 +3605,9 @@ class ChatViewModel(
         val bodiesByCallId = mutableMapOf<String, String>()
         var anySuccess = false
         var anyAttempted = false
+        // R-14：网页 / 地图与历史检索的失败分开统计，前端提示与文案互不串台。
+        var remoteFailed = false
+        var historyFailed = false
 
         val webCalls = supported
             .filter { it.name == WEB_SEARCH_NAME }
@@ -3551,6 +3617,7 @@ class ChatViewModel(
             val webResult = executeWebSearch(webCalls, userQuestion, settings, credentials, context)
             bodiesByCallId += webResult.bodies
             anySuccess = anySuccess || webResult.anySuccess
+            remoteFailed = remoteFailed || !webResult.anySuccess
         }
 
         val mapCalls = supported
@@ -3561,6 +3628,7 @@ class ChatViewModel(
             val mapResult = executeMapSearch(mapCalls, userQuestion, mapKey, mapReference, context)
             bodiesByCallId += mapResult.bodies
             anySuccess = anySuccess || mapResult.anySuccess
+            remoteFailed = remoteFailed || !mapResult.anySuccess
         }
 
         val routeCalls = supported
@@ -3571,6 +3639,7 @@ class ChatViewModel(
             val routeResult = executeRoutePlan(routeCalls, mapKey, context)
             bodiesByCallId += routeResult.bodies
             anySuccess = anySuccess || routeResult.anySuccess
+            remoteFailed = remoteFailed || !routeResult.anySuccess
         }
 
         val geocodeCalls = supported
@@ -3581,6 +3650,7 @@ class ChatViewModel(
             val geocodeResult = executeGeocode(geocodeCalls, mapKey, context)
             bodiesByCallId += geocodeResult.bodies
             anySuccess = anySuccess || geocodeResult.anySuccess
+            remoteFailed = remoteFailed || !geocodeResult.anySuccess
         }
 
         // R-14：每轮最多 2 条历史查询，与其它工具共享轮次计数。
@@ -3592,12 +3662,13 @@ class ChatViewModel(
             val historyResult = executeHistorySearch(historyCalls, conversationId, historyContext)
             bodiesByCallId += historyResult.bodies
             anySuccess = anySuccess || historyResult.anySuccess
+            historyFailed = historyFailed || historyResult.historyFailed
         }
 
         if (!anyAttempted) {
             return ToolExecution(
                 messages = calls.map {
-                    ChatApiMessage.Tool(it.id, it.name, "本轮工具调用次数已达上限，请基于已有结果回答。")
+                    ChatApiMessage.Tool(it.id, it.name, TOOL_ROUNDS_EXCEEDED)
                 },
                 searchFailed = false,
             )
@@ -3606,7 +3677,7 @@ class ChatViewModel(
         val executedIds = supported.map { it.id }.toSet()
         val messages = calls.map { call ->
             val fallback = if (call.id in executedIds) {
-                "本轮工具调用次数已达上限，请基于已有结果回答。"
+                TOOL_ROUNDS_EXCEEDED
             } else {
                 "不支持的工具：${call.name}"
             }
@@ -3617,12 +3688,18 @@ class ChatViewModel(
             )
         }
 
-        return ToolExecution(messages, !anySuccess)
+        return ToolExecution(
+            messages = messages,
+            searchFailed = remoteFailed,
+            historyFailed = historyFailed,
+        )
     }
 
     private data class ToolRoundResult(
         val bodies: Map<String, String>,
         val anySuccess: Boolean,
+        /** R-14：只有历史检索会置位，供上层单独提示。 */
+        val historyFailed: Boolean = false,
     )
 
     private suspend fun executeWebSearch(
@@ -3885,9 +3962,11 @@ class ChatViewModel(
         context: HistorySourceContext,
     ): ToolRoundResult {
         var anySuccess = false
+        var anyFailure = false
         val bodies = calls.associate { call ->
             val request = parseHistorySearchRequest(call.arguments)
             if (request == null) {
+                anyFailure = true
                 return@associate call.id to "history_invalid: 参数不完整"
             }
             val outcome = HistorySearch.query {
@@ -3896,7 +3975,11 @@ class ChatViewModel(
                 }
             }
             val body = when (outcome) {
-                is HistoryQueryResult.Unavailable -> "history_unavailable: 历史检索暂时不可用"
+                is HistoryQueryResult.Unavailable -> {
+                    anyFailure = true
+                    "history_unavailable: 历史检索暂时不可用"
+                }
+
                 is HistoryQueryResult.Hit -> {
                     val hits = HistorySearch.select(outcome.value, request.query, request.limit)
                     if (hits.isEmpty()) {
@@ -3911,7 +3994,7 @@ class ChatViewModel(
             }
             call.id to body
         }
-        return ToolRoundResult(bodies, anySuccess)
+        return ToolRoundResult(bodies, anySuccess, historyFailed = anyFailure && !anySuccess)
     }
 
     private fun parseRouteRequest(arguments: String): RouteRequest? {
@@ -4966,6 +5049,8 @@ class ChatViewModel(
     private data class ToolExecution(
         val messages: List<ChatApiMessage.Tool>,
         val searchFailed: Boolean,
+        /** R-14：历史检索超时 / 失败；与网页搜索失败分开提示，别冒用搜索文案。 */
+        val historyFailed: Boolean = false,
     )
 
     private data class MapRequest(
@@ -5040,6 +5125,7 @@ class ChatViewModel(
         private const val HISTORY_PROVIDER = "history"
         private const val HISTORY_MESSAGE_MISSING = "原消息已删除"
         private const val HISTORY_CONVERSATION_MISSING = "原会话已删除"
+        private const val TOOL_ROUNDS_EXCEEDED = "本轮工具调用次数已达上限，请基于已有结果回答。"
 
         fun factory(container: AppContainer): ViewModelProvider.Factory = viewModelFactory {
             initializer {

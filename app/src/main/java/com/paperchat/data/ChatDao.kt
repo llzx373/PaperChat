@@ -104,6 +104,23 @@ interface ChatDao {
     )
     fun observeActiveMessageCount(conversationId: String): Flow<Int>
 
+    /**
+     * R-14：目标消息在活动分支上的深度（叶消息为 0，向前递加）；不在活动分支时返回 null。
+     *
+     * 历史来源跳转要先按这个深度扩窗，否则 30 条窗口外的旧消息会被当成「不在当前分支」。
+     */
+    @Query(
+        "WITH RECURSIVE active_path(id, parentId, depth) AS (" +
+            "SELECT id, parentId, 0 FROM messages WHERE id = (" +
+            "SELECT activeLeafMessageId FROM conversations WHERE id = :conversationId" +
+            ") " +
+            "UNION ALL " +
+            "SELECT parent.id, parent.parentId, active_path.depth + 1 FROM messages AS parent " +
+            "JOIN active_path ON parent.id = active_path.parentId" +
+            ") SELECT depth FROM active_path WHERE id = :messageId",
+    )
+    suspend fun getActiveMessageDepth(conversationId: String, messageId: String): Int?
+
     @Query(
         "WITH RECURSIVE active_path(id, parentId, depth) AS (" +
             "SELECT id, parentId, 0 FROM messages WHERE id = (" +

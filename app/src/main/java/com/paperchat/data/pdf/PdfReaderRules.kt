@@ -47,7 +47,9 @@ enum class PdfAskAction {
 /** 单条消息 / 草稿总量的图片配额判定结果。 */
 enum class PdfPageImageLimit {
     OK,
+    /** 已达单条消息上限（4 张）。 */
     PER_MESSAGE,
+    /** 已达草稿总量上限（10 张）；草稿里只有当前消息的附件，通常先命中 PER_MESSAGE。 */
     TOTAL,
 }
 
@@ -140,11 +142,22 @@ object PdfReaderRules {
     /** 跳页输入：只接受纯数字且落在 1..pageCount；失败提示带当前总页数。 */
     fun parseJump(input: String, pageCount: Int): PdfJumpResult {
         val number = input.trim().toIntOrNull()
-        return if (number != null && pageCount > 0 && number in 1..pageCount) {
+        val lastPage = jumpablePageCount(pageCount)
+        return if (number != null && lastPage > 0 && number in 1..lastPage) {
             PdfJumpResult.Jump(number)
         } else {
-            PdfJumpResult.Invalid("请输入 1–${pageCount.coerceAtLeast(1)}")
+            PdfJumpResult.Invalid("请输入 1–${lastPage.coerceAtLeast(1)}")
         }
+    }
+
+    /**
+     * 跳页允许的最大页码：正常就是总页数；超过 [LARGE_DOCUMENT_PAGES] 的超大文档
+     * 仍可翻页浏览，但跳页输入限制在该范围内（FR-R13-04）。
+     */
+    fun jumpablePageCount(pageCount: Int): Int = when {
+        pageCount <= 0 -> 0
+        pageCount > LARGE_DOCUMENT_PAGES -> LARGE_DOCUMENT_PAGES
+        else -> pageCount
     }
 
     /** 问这一页的图片附件文件名：「文件名 · 第 N 页」。 */

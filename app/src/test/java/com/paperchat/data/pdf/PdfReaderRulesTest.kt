@@ -66,6 +66,19 @@ class PdfReaderRulesTest {
     }
 
     @Test
+    fun jumpRangeIsCappedForOversizedDocuments() {
+        // FR-R13-04：> 5,000 页仍允许打开，但跳页输入收敛到前 5,000 页。
+        assertThat(PdfReaderRules.jumpablePageCount(12)).isEqualTo(12)
+        assertThat(PdfReaderRules.jumpablePageCount(0)).isEqualTo(0)
+        assertThat(PdfReaderRules.jumpablePageCount(PdfReaderRules.LARGE_DOCUMENT_PAGES + 200))
+            .isEqualTo(PdfReaderRules.LARGE_DOCUMENT_PAGES)
+        assertThat(PdfReaderRules.parseJump("6000", 8_000))
+            .isEqualTo(PdfJumpResult.Invalid("请输入 1–5000"))
+        assertThat(PdfReaderRules.parseJump("5000", 8_000))
+            .isEqualTo(PdfJumpResult.Jump(5_000))
+    }
+
+    @Test
     fun pageFileNameJoinsNameAndPageNumber() {
         assertThat(PdfReaderRules.pageFileName("report.pdf", 3)).isEqualTo("report.pdf · 第 3 页")
         assertThat(PdfReaderRules.pageFileName("  paper.pdf  ", 1)).isEqualTo("paper.pdf · 第 1 页")

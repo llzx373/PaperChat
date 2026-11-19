@@ -54,8 +54,8 @@ android {
         applicationId = "com.paperchat"
         minSdk = 35
         targetSdk = 36
-        versionCode = 29
-        versionName = "0.4.0-25"
+        versionCode = 30
+        versionName = "0.4.0-26"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         manifestPlaceholders["markdownBenchmarkExported"] = "false"
         manifestPlaceholders["amapApiKey"] = ""

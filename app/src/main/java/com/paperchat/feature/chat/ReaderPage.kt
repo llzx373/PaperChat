@@ -218,6 +218,18 @@ fun ReaderScreen(
             stale = content?.stale == true,
         )
 
+        // R-07：刷新时保留正文，只在顶部显示细进度线（不换成整页加载态）。
+        if (state.refreshing) {
+            LinearProgressIndicator(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(2.dp)
+                    .testTag("reader-refreshing"),
+                color = colors.accent,
+                trackColor = colors.rule,
+            )
+        }
+
         state.notice?.let { notice ->
             ReaderNotice(message = notice, onDismiss = onConsumeNotice)
         }

@@ -149,36 +149,37 @@ fun PdfReaderRoute(
             val pageIndex = state.pageIndex
             val pageNumber = pageIndex + 1
             val fileName = state.title
-            if (!hasConversation) {
-                viewModel.showNotice("请先打开一个会话")
-            } else {
-                viewModel.requestAsk(pageIndex, supportsVision) { payload ->
-                    when (payload) {
-                        is PdfAskPayload.Text -> {
-                            onQuotePage(fileName, pageNumber, payload.text, true)
-                            onReturnToChat()
-                        }
-
-                        is PdfAskPayload.Image -> onAttachPageImage(
-                            fileName,
-                            pageNumber,
-                            payload.jpeg,
-                        ) { result ->
-                            when (result) {
-                                PdfPageAttachResult.ADDED,
-                                PdfPageAttachResult.LIMIT_REACHED,
-                                -> onReturnToChat()
-
-                                PdfPageAttachResult.UNAVAILABLE -> viewModel.showNotice(
-                                    "当前无法加入图片，请检查会话与模型",
-                                )
-
-                                PdfPageAttachResult.FAILED -> viewModel.showNotice("本页图片加入失败")
-                            }
-                        }
-
-                        is PdfAskPayload.Failed -> viewModel.showNotice(payload.reason)
+            // 会话 / 文本层 / 视觉能力的判定统一在 PdfReaderRules.decideAsk；
+            // 无会话的提示也由它给出的原因统一显示。
+            viewModel.requestAsk(pageIndex, hasConversation, supportsVision) { payload ->
+                when (payload) {
+                    is PdfAskPayload.Text -> {
+                        onQuotePage(fileName, pageNumber, payload.text, true)
+                        onReturnToChat()
                     }
+
+                    is PdfAskPayload.Image -> onAttachPageImage(
+                        fileName,
+                        pageNumber,
+                        payload.jpeg,
+                    ) { result ->
+                        when (result) {
+                            // 只有真的加入了草稿才离开阅读页；超限 / 失败都留在原地给行内提示。
+                            PdfPageAttachResult.ADDED -> onReturnToChat()
+
+                            PdfPageAttachResult.LIMIT_REACHED -> viewModel.showNotice(
+                                "图片数量已达上限，本页未加入",
+                            )
+
+                            PdfPageAttachResult.UNAVAILABLE -> viewModel.showNotice(
+                                "当前无法加入图片，请检查会话与模型",
+                            )
+
+                            PdfPageAttachResult.FAILED -> viewModel.showNotice("本页图片加入失败")
+                        }
+                    }
+
+                    is PdfAskPayload.Failed -> viewModel.showNotice(payload.reason)
                 }
             }
         },
@@ -386,7 +387,8 @@ fun PdfReaderScreen(
 
     if (jumpOpen && ready != null) {
         JumpDialog(
-            pageCount = pageCount,
+            // R-13：超过 5,000 页的超大文档仍可翻页，但跳页输入收敛到前 5,000 页。
+            pageCount = PdfReaderRules.jumpablePageCount(pageCount),
             currentPage = pageNumber,
             onDismiss = { jumpOpen = false },
             onJump = { page ->

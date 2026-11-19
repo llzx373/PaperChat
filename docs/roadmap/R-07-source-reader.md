@@ -214,3 +214,9 @@
 - `.\gradlew.bat :app:testDebugUnitTest --console=plain`：84 个测试类 / 665 个测试全部通过（含新增 `HtmlReaderTest`、`ReaderUrlsTest`、`ReaderCacheTest`、`DirectPageFetcherTest`、`ReaderRepositoryTest`、`ReaderPageStateTest` 与 `ExcerptRulesTest` 新增用例）。
 - `.\gradlew.bat :app:assembleDebug --console=plain`：通过。
 - `.\gradlew.bat :app:compileDebugAndroidTestKotlin --console=plain`：通过（`ReaderPageTest` 已编译，本机无设备未运行）。
+
+## 14. 审查修正（复查轮次）
+
+- **刷新被旧加载吞掉**：`ReaderRepository.load` 对同一 URL 的并发请求合并成同一任务，`forceRefresh` 的调用可能并入正在进行的普通加载、拿到缓存结果，表现成「点了刷新但没变化」。现在 `forceRefresh = true` 不并入 `inFlight`，总是新建任务；新增 `refreshDoesNotJoinInFlightPlainLoad` 回归测试。
+- **刷新加载态**：`ReaderUiState.refreshing` 原先只有赋值、界面未使用。刷新期间保留正文，在副标题下显示一条细进度线（`reader-refreshing`），符合 FR-R07 的加载态要求。
+- **死代码清理**：删除未被引用的 `ReaderRepository.cached`（重进阅读页由 `open()` → `load()` 覆盖）与 `ReaderRepository.clearCache`（设置页「清理缓存」整目录删除已覆盖）。

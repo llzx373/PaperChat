@@ -232,3 +232,11 @@ PDF 阅读页补上阅读闭环：逐页看原文，取本页文字提问，扫�
 - **状态与并发**：翻页用递增序号丢弃过期渲染；文本提取任务可取消；渲染器与 PDFBox 文档各自单线程使用并在关闭时加锁；`onTrimMemory` 只保留当前页位图。
 - **测试**：JVM 单测 `PdfReaderRulesTest`（sourceKey、页码边界、跳页校验、文本截断、文件名拼接、页码偏好读写、问这一页草稿拼接、图片配额、文字缓存上限、入口可读性、页面宽度）；仪器测试 `PdfReaderInstrumentedTest`（真实 PDF：打开 / 翻页 / 跳页 / 记住页码 / 本页文字 / 问这一页文字与图片 / 扫描件保留原文 / 加密 · 损坏 · 丢失错误态 / trimMemory）与 `PdfReaderPageTest`（页面状态、跳页校验、文本弹层、入口按钮）已编译；本机无设备，仪器测试未实际运行。
 - **未完成 / 风险**：20MB / 500 页性能、翻页耗时、深色夜纸、字体 200%、旋转、低内存、TalkBack 与真实论文排版属人工验收项；扫描版 PDF 同时保留源文件与最多 10 张页面图，附件目录体积约翻倍；删除附件 / 资料后 `pdf_reader` 的页码键按约定惰性忽略，不做主动清理。
+
+## 14. 审查修正（复查轮次）
+
+- **页码与图像错位**：`goToPage` 原先在渲染前就写 `pageIndex` 并落偏好，渲染失败后顶栏显示第 N 页、画面仍是第 N-1 页，且失败页会被记成上次位置。现改为渲染成功后才 `schedulePageSave`；失败时页码回退到仍显示的那一页并提示「第 N 页渲染失败」，再次点击该页可重试；首次打开即渲染失败进入错误态，不再停在「正在打开 PDF…」。`goToPage` 的早退条件改用「图像是否已是该页」，修掉同页重试不可达。
+- **图片配额超限不再退出阅读页**：`PdfReaderRoute` 原先把 `ADDED` 与 `LIMIT_REACHED` 都接到返回聊天；现只有 `ADDED` 退出，超限显示「图片数量已达上限，本页未加入」并留在原页。
+- **5,000 页保护落地**：`LARGE_DOCUMENT_PAGES` 原先只有常量没有使用。新增 `PdfReaderRules.jumpablePageCount`，`parseJump` 与跳页弹层按它收敛输入范围（> 5,000 页仍可翻页浏览）。
+- **`decideAsk` 接入**：「问这一页」的三条分支原在 `PdfReaderViewModel` 与界面各写一遍 `if`，现统一由 `PdfReaderRules.decideAsk` 判定（`requestAsk` 增加 `hasConversation` 入参）。
+- **死代码清理**：删除未被引用的 `PdfPagePreferences.storedPageNumber` 与 `CitationKind.isWebFamily`。

@@ -21,10 +21,6 @@ interface PdfPagePreferenceStore {
 
 class PdfPagePreferences(private val store: PdfPagePreferenceStore) {
 
-    /** 已记录的页码（可能超出当前文档页数，由 [resolvedPageNumber] 收敛）。 */
-    fun storedPageNumber(sourceKey: String): Int? =
-        store.readPage(sourceKey)?.takeIf { it >= 1 }
-
     /** 打开时定位的页码：记录有效（1..pageCount）就用它，否则第 1 页。 */
     fun resolvedPageNumber(sourceKey: String, pageCount: Int): Int =
         PdfReaderRules.initialPageNumber(store.readPage(sourceKey), pageCount)

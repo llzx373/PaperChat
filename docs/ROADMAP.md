@@ -5,7 +5,7 @@
 | 文档版本 | v1.0 |
 | 日期 | 2026-11-19 |
 | 状态 | 候选池；只表达优先级，不代表排期承诺 |
-| 基线版本 | `0.4.0-25` |
+| 基线版本 | `0.4.0-26` |
 | 目标版本 | `1.0.0` |
 | 关联文档 | [README](../README.md)、[功能介绍](./FEATURES.md)、[需求与设计](./PRD-and-Design.md) |
 
@@ -69,7 +69,7 @@
 
 ### R-01 划词动作层 `[x]`
 
-- **交付**：0.4.0-25 开发版。自定义项并入系统文本菜单（不新造动作条 / 悬浮球），实现口径见 [`PRD §3.15`](./PRD-and-Design.md) 与 [R-01 文档](./roadmap/R-01-selection-actions.md)，纯逻辑单测见 `SelectionActionsTest`。
+- **交付**：0.4.0-26 开发版。自定义项并入系统文本菜单（不新造动作条 / 悬浮球），实现口径见 [`PRD §3.15`](./PRD-and-Design.md) 与 [R-01 文档](./roadmap/R-01-selection-actions.md)，纯逻辑单测见 `SelectionActionsTest`。
 - **痛点**：回答里的好句子只能复制；「引用」是整条消息级，想就一句话追问要先手动复制、回到输入框、再粘贴。
 - **方案**：正文文本选中后，在系统文本菜单（复制 / 全选）之后追加自定义项：摘抄、引用到输入框、解释、翻译、接着写。动作复用现有引用与发送管道，不新造编辑器，也不画独立动作条。
 - **边界**：不引入悬浮球、长按菜单改版或富文本编辑；不自动执行动作，所有结果都先落进输入框，由用户确认发送。
@@ -86,7 +86,7 @@
 
 ### R-03 会话内查找与长回答大纲 `[x]`
 
-- **交付**：0.4.0-25 开发版。查找栏与长回答目录的实现口径见 [`PRD §3.16`](./PRD-and-Design.md)，纯逻辑单测见 `ConversationFindTest`；标题锚点复用 `BringIntoViewRequester` 并带「滚不到就退回消息顶部」的自检与降级。
+- **交付**：0.4.0-26 开发版。查找栏与长回答目录的实现口径见 [`PRD §3.16`](./PRD-and-Design.md)，纯逻辑单测见 `ConversationFindTest`；标题锚点复用 `BringIntoViewRequester` 并带「滚不到就退回消息顶部」的自检与降级。
 - **痛点**：全局搜索能找会话，但找不着「当前这段长回答里的那句话」。顶栏现有放大镜是搜索开关，不是查找。
 - **方案**：会话页新增「本会话内查找」：输入即高亮，显示第 N / 共 M 个命中，上一个 / 下一个跳转并滚动定位。长回答按已有标题块生成一份页边目录，点击跳转。两者共用现有滚动定位与高亮机制。
 - **边界**：不替换全局会话搜索，不建 FTS 索引（`Fts-Spike.md` 已评估不实施）；大纲只取标题，不解析正文语义。
@@ -104,7 +104,7 @@
 
 ### R-05 表格与图表动作 `[x]`
 
-- **交付**：0.4.0-25 开发版。表格上方 40dp 工具条提供「复制为 Markdown / CSV」；Mermaid 与块级公式的复制按钮改为「更多」菜单并新增「存为图片」（纸色背景 + 24dp 留白，写入 `Pictures/PaperChat/`）。相册写入统一收敛到 `ui/component/GallerySaver.kt`。纯逻辑单测见 `TableExportTest`，Compose 仪器测试见 `TableActionsTest`，实现口径见 [`PRD §3.4 FR-RENDER-07`](./PRD-and-Design.md)。
+- **交付**：0.4.0-26 开发版。表格上方 40dp 工具条提供「复制为 Markdown / CSV」；Mermaid 与块级公式的复制按钮改为「更多」菜单并新增「存为图片」（纸色背景 + 24dp 留白，写入 `Pictures/PaperChat/`）。相册写入统一收敛到 `ui/component/GallerySaver.kt`。纯逻辑单测见 `TableExportTest`，Compose 仪器测试见 `TableActionsTest`，实现口径见 [`PRD §3.4 FR-RENDER-07`](./PRD-and-Design.md)。
 - **痛点**：代码块、Mermaid、公式都有「复制」，表格没有；图表只能看，带不走。
 - **方案**：表格块补「复制为 Markdown / CSV」；Mermaid 与块级公式补「存为图片」，走现有保存到相册能力；流式未闭合时动作不出现。
 - **边界**：不做表格内编辑、排序与筛选；不做图表缩放交互；不改变现有渲染布局。
@@ -149,7 +149,7 @@
 
 ### R-10 CSV / XLSX / PPTX 附件 `[x]`
 
-- **交付**：0.4.0-25 开发版。三种格式都走 `AttachmentKind.DOCUMENT`，解析器位于 `data/attachments/office/`（纯 JVM，可单测）；CSV 用 RFC 4180 状态机，XLSX / PPTX 用 `ZipFile` + 自写 XML 扫描器（不引入依赖、不解析 DTD 与外部实体）。限制与回归口径见 [`FEATURES §3.2 / §3.3`](./FEATURES.md)、[`PRD FR-INPUT-03`](./PRD-and-Design.md) 与 [R-10 文档](./roadmap/R-10-office-formats.md)；JVM 单测 `CsvParserTest` / `XlsxParserTest` / `PptxParserTest` / `OfficeZipSecurityTest`，仪器测试已编译，设备侧运行未执行。
+- **交付**：0.4.0-26 开发版。三种格式都走 `AttachmentKind.DOCUMENT`，解析器位于 `data/attachments/office/`（纯 JVM，可单测）；CSV 用 RFC 4180 状态机，XLSX / PPTX 用 `ZipFile` + 自写 XML 扫描器（不引入依赖、不解析 DTD 与外部实体）。限制与回归口径见 [`FEATURES §3.2 / §3.3`](./FEATURES.md)、[`PRD FR-INPUT-03`](./PRD-and-Design.md) 与 [R-10 文档](./roadmap/R-10-office-formats.md)；JVM 单测 `CsvParserTest` / `XlsxParserTest` / `PptxParserTest` / `OfficeZipSecurityTest`，仪器测试已编译，设备侧运行未执行。
 - **痛点**：附件只到 PDF / DOCX / TXT / Markdown。表格与演示文稿是学生和知识工作者的高频输入。
 - **方案**：CSV 按 RFC 4180 解析，自动识别逗号 / 制表符 / 分号与 UTF-8 / UTF-16 / GB18030；XLSX 读取共享字符串与单元格文本；PPTX 读取每页文本。统一转为文本或 Markdown 表格，套用现有 20MB / 40,000 字符限制。
 - **边界**：不计算公式、不渲染图表、不提取嵌入图片与批注；扫描件仍走 PDF 渲染为图片的现有路径；不新增第三方重型解析库，优先复用现有 ZIP / XML 能力。
@@ -158,7 +158,7 @@
 
 ### R-11 平板与横屏双栏 `[x]`
 
-- **交付**：0.4.0-25 开发版。聊天页改走 `feature/chat/AdaptiveChatScaffold`，断点与尺寸集中在 `ChatPaneLayout.kt`（`ChatPaneTokens` / `chatPaneFrame`）：≥ 840dp 双栏（左栏 280dp、字体 ≥ 150% 时 320dp；1px `rule` 分隔线 + 24dp 间距；右栏 480–760dp；整体 ≤ 1,120dp 居中），< 840dp 与 `PaperAdaptivePage` 完全一致；其余页面仍单列居中，地图保持全幅。会话列表内容抽成 `ConversationListContent`，手机页 `ConversationsPage` 与左栏 `ConversationPane` 共用；左栏切换会话只换右栏内容（`inkDissolve`，`InkTransitionDefaults.PaneSwapDurationMillis` = 180ms），不调用 `navigateTo`、不触发页面转场。验证：JVM 单测 `ChatPaneLayoutTest`；仪器测试 `AdaptiveTwoPaneTest`（839 / 840dp、左栏选中态、搜索、新建、切换会话、断点切换保持输入，已编译、无设备未运行）；`testDebugUnitTest` / `assembleDebug` / `compileDebugAndroidTestKotlin` 通过。详见 [`FEATURES §2.9`](./FEATURES.md)、[`PRD §4.5.7`](./PRD-and-Design.md) 与 [R-11 文档](./roadmap/R-11-adaptive-two-pane.md)。
+- **交付**：0.4.0-26 开发版。聊天页改走 `feature/chat/AdaptiveChatScaffold`，断点与尺寸集中在 `ChatPaneLayout.kt`（`ChatPaneTokens` / `chatPaneFrame`）：≥ 840dp 双栏（左栏 280dp、字体 ≥ 150% 时 320dp；1px `rule` 分隔线 + 24dp 间距；右栏 480–760dp；整体 ≤ 1,120dp 居中），< 840dp 与 `PaperAdaptivePage` 完全一致；其余页面仍单列居中，地图保持全幅。会话列表内容抽成 `ConversationListContent`，手机页 `ConversationsPage` 与左栏 `ConversationPane` 共用；左栏切换会话只换右栏内容（`inkDissolve`，`InkTransitionDefaults.PaneSwapDurationMillis` = 180ms），不调用 `navigateTo`、不触发页面转场。验证：JVM 单测 `ChatPaneLayoutTest`；仪器测试 `AdaptiveTwoPaneTest`（839 / 840dp、左栏选中态、搜索、新建、切换会话、断点切换保持输入，已编译、无设备未运行）；`testDebugUnitTest` / `assembleDebug` / `compileDebugAndroidTestKotlin` 通过。详见 [`FEATURES §2.9`](./FEATURES.md)、[`PRD §4.5.7`](./PRD-and-Design.md) 与 [R-11 文档](./roadmap/R-11-adaptive-two-pane.md)。
 - **痛点**：平板与横屏下正文仍是一条窄列，左侧空间被浪费；阅读长回答时缺少上下文导航。
 - **方案**：按窗口宽度分级：≥ 840dp 时左侧常驻会话列表、右侧保持最多 760dp 阅读列；窄屏行为完全不变。左栏不放大纲，长回答目录仍由 R-03 在消息内提供。
 - **边界**：不引入底部 Tab、三栏、拖拽分栏或新导航栈；不引入 Material3 Adaptive 或新导航库；不改变页面转场模块；其他页面不显示左栏，地图仍全幅。
@@ -172,11 +172,11 @@
 - **边界**：**不做静默故障转移**——不允许在用户不知情时切换模型或供应商；不在流式中途切换；不改写已有分支。
 - **验收**：重答生成同级分支，原回答完整保留；分支切换器显示正确；统计按实际模型记录；未配置其它模型时入口不出现。
 - **依赖**：消息分支、`ProviderRepository`、`ChatViewModel.rewrite` 路径。
-- **交付**：0.4.0-25 开发版。判定集中在 `feature/chat/ModelSwitch.kt`（`ModelSwitchRules` 纯逻辑：入口门控、错误可重试分类 `ModelSwitchErrorKind`、不兼容 / 上下文 / 工具提示的列表计划）；对话框 `ModelSwitchDialog`（独立 `Dialog`、纸色圆角 20dp、最高 70% 屏、内部 `LazyColumn`）；`ChatViewModel.openModelSwitch` / `confirmModelSwitch` / `dismissModelSwitch` 复用 `selectModel` 的校验写库与 `regenerate` 的同级分支重写。验证：JVM 单测 `ModelSwitchRulesTest`；仪器测试 `ChatViewModelTest`（R-12 四例）、`ModelSwitchDialogTest`、`MessageSwitchModelEntryTest`、`ErrorBannerSwitchModelTest`（已编译、无设备未运行）；`testDebugUnitTest` / `assembleDebug` / `compileDebugAndroidTestKotlin` 通过。详见 [`FEATURES §2.1`](./FEATURES.md)、[`PRD FR-CHAT-12`](./PRD-and-Design.md) 与 [R-12 文档](./roadmap/R-12-explicit-model-switch.md)。
+- **交付**：0.4.0-26 开发版。判定集中在 `feature/chat/ModelSwitch.kt`（`ModelSwitchRules` 纯逻辑：入口门控、错误可重试分类 `ModelSwitchErrorKind`、不兼容 / 上下文 / 工具提示的列表计划）；对话框 `ModelSwitchDialog`（独立 `Dialog`、纸色圆角 20dp、最高 70% 屏、内部 `LazyColumn`）；`ChatViewModel.openModelSwitch` / `confirmModelSwitch` / `dismissModelSwitch` 复用 `selectModel` 的校验写库与 `regenerate` 的同级分支重写。验证：JVM 单测 `ModelSwitchRulesTest`；仪器测试 `ChatViewModelTest`（R-12 四例）、`ModelSwitchDialogTest`、`MessageSwitchModelEntryTest`、`ErrorBannerSwitchModelTest`（已编译、无设备未运行）；`testDebugUnitTest` / `assembleDebug` / `compileDebugAndroidTestKotlin` 通过。详见 [`FEATURES §2.1`](./FEATURES.md)、[`PRD FR-CHAT-12`](./PRD-and-Design.md) 与 [R-12 文档](./roadmap/R-12-explicit-model-switch.md)。
 
 ### R-13 PDF 阅读页 `[x]`
 
-- **交付**（开发版，0.4.0-25 代码线）：`data/pdf/` 纯规则 + `PdfRenderer` 单页渲染 + PDFBox 单页文本 + `pdf_reader` 页码偏好；`PaperPage.PdfReader` 全幅阅读页（翻页 / 跳页 / 1×–4× 缩放 / 本页文字弹层 / 问这一页）；扫描版 PDF 导入保留源文件并额外生成 `DOCUMENT` 附件；附件预览「阅读原文」与资料架「阅读」入口。无新增权限、Room 表、备份字段与第三方库。限制与回归口径见 [`FEATURES §3.5`](./FEATURES.md)、[`PRD FR-INPUT-06`](./PRD-and-Design.md) 与 [R-13 文档](./roadmap/R-13-pdf-reader.md)。
+- **交付**（开发版，0.4.0-26 代码线）：`data/pdf/` 纯规则 + `PdfRenderer` 单页渲染 + PDFBox 单页文本 + `pdf_reader` 页码偏好；`PaperPage.PdfReader` 全幅阅读页（翻页 / 跳页 / 1×–4× 缩放 / 本页文字弹层 / 问这一页）；扫描版 PDF 导入保留源文件并额外生成 `DOCUMENT` 附件；附件预览「阅读原文」与资料架「阅读」入口。无新增权限、Room 表、备份字段与第三方库。限制与回归口径见 [`FEATURES §3.5`](./FEATURES.md)、[`PRD FR-INPUT-06`](./PRD-and-Design.md) 与 [R-13 文档](./roadmap/R-13-pdf-reader.md)。
 
 - **痛点**：现在 PDF 只提取前 10 页、最多 40,000 字符，扫描件按页转图。用户看不到原文，也无法就某一页追问。
 - **方案**：新增 PDF 阅读页：`PdfRenderer` 逐页渲染、页码跳转、缩放；有文本层时支持选段提问 / 摘抄，扫描页支持「问这一页」（按现有图片上限发送）；记住上次阅读页。
@@ -186,7 +186,7 @@
 
 ### R-14 历史会话检索工具 `[x]`
 
-- **交付**：0.4.0-25 开发版。`history_search` 默认关闭，首次开启需隐私确认；仅在开关开启且模型支持工具时声明，与网页 / 地图工具共享轮次上限。查询只读本机 Room（排除当前与归档会话，同会话最多 2 条、总数最多 5 条、2 秒超时降级），结果以 `<history_results>` 数据块注入；回答使用独立 `[hN]` 编号，来源区新增「历史会话」分组，点击可切换会话、激活命中分支并高亮。Room v21 增加历史引用字段，`.paperchat` v7 支持引用映射与源缺失丢弃。纯逻辑见 `data/history/HistorySearch.kt`，测试见 `HistorySearchTest` / `HistoryBackupCodecTest`，实现口径见 [`PRD FR-CHAT-13`](./PRD-and-Design.md) 与 [R-14 文档](./roadmap/R-14-history-search.md)。
+- **交付**：0.4.0-26 开发版。`history_search` 默认关闭，首次开启需隐私确认；仅在开关开启且模型支持工具时声明，与网页 / 地图工具共享轮次上限。查询只读本机 Room（排除当前与归档会话，同会话最多 2 条、总数最多 5 条、2 秒超时降级），结果以 `<history_results>` 数据块注入；回答使用独立 `[hN]` 编号，来源区新增「历史会话」分组，点击可切换会话、激活命中分支并高亮。Room v21 增加历史引用字段，`.paperchat` v7 支持引用映射与源缺失丢弃。纯逻辑见 `data/history/HistorySearch.kt`，测试见 `HistorySearchTest` / `HistoryBackupCodecTest`，实现口径见 [`PRD FR-CHAT-13`](./PRD-and-Design.md) 与 [R-14 文档](./roadmap/R-14-history-search.md)。
 
 - **痛点**：过去问过的结论找不回来；全局搜索是给人看的，模型无法在自己的历史里取证。
 - **方案**：新增本地工具 `history_search`：按关键词检索会话标题与消息正文，返回带会话标题、时间、消息 ID 的片段；模型在回答中以 `[h1]` 引用，点击跳回原消息并激活分支。默认关闭，开启时明确告知「检索结果会随请求发送给当前供应商」。

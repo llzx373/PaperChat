@@ -291,6 +291,35 @@ class ReaderRepositoryTest {
         assertThat(deepSeekServer.requestCount).isEqualTo(1)
     }
 
+    @Test
+    fun refreshDoesNotJoinInFlightPlainLoad() = runBlocking {
+        // 复用同一个仓库：第一次普通加载先拿到缓存，随后刷新必须自己发新请求，
+        // 不能因为 map 里还有条目就并入旧任务、返回同一份缓存结果。
+        cache.write(
+            ReaderPage(
+                url = ReaderUrls.normalize(siteUrl("/join"))!!,
+                title = "旧",
+                domain = siteServer.hostName,
+                text = "旧正文",
+                fetchedAt = NOW - 1_000,
+                method = ReaderMethod.DIRECT,
+            ),
+        )
+        deepSeekServer.enqueue(
+            MockResponse.Builder().body("""{"content":"<p>新正文</p>"}""").build(),
+        )
+
+        val repository = repository()
+        val plain = repository.load(siteUrl("/join"))
+        val refreshed = repository.load(siteUrl("/join"), forceRefresh = true)
+
+        assertThat((plain as ReaderLoad.Success).page.text).isEqualTo("旧正文")
+        val success = refreshed as ReaderLoad.Success
+        assertThat(success.page.text).isEqualTo("新正文")
+        assertThat(success.fromCache).isFalse()
+        assertThat(deepSeekServer.requestCount).isEqualTo(1)
+    }
+
     private companion object {
         const val NOW = 1_700_000_000_000L
     }

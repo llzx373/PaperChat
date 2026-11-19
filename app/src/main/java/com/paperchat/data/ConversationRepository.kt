@@ -46,6 +46,10 @@ class ConversationRepository(
 
     fun observeMessageCount(conversationId: String) = dao.observeActiveMessageCount(conversationId)
 
+    /** R-14：目标消息在活动分支上的深度；不在分支（或已删除）时为 null。 */
+    suspend fun getActiveMessageDepth(conversationId: String, messageId: String): Int? =
+        dao.getActiveMessageDepth(conversationId, messageId)
+
     fun observeCitations(conversationId: String) = dao.observeCitations(conversationId)
 
     fun observeAttachments(conversationId: String) = dao.observeAttachments(conversationId)

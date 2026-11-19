@@ -291,9 +291,10 @@ class PdfReaderInstrumentedTest {
         viewModel: PdfReaderViewModel,
         pageIndex: Int,
         supportsVision: Boolean,
+        hasConversation: Boolean = true,
     ): PdfAskPayload {
         val deferred = CompletableDeferred<PdfAskPayload>()
-        viewModel.requestAsk(pageIndex, supportsVision) { deferred.complete(it) }
+        viewModel.requestAsk(pageIndex, hasConversation, supportsVision) { deferred.complete(it) }
         return runBlocking { withTimeout(20_000) { deferred.await() } }
     }
 
