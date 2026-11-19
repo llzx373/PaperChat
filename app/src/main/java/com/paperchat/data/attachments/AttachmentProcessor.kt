@@ -13,6 +13,11 @@ import android.os.ParcelFileDescriptor
 import android.provider.OpenableColumns
 import android.webkit.MimeTypeMap
 import com.paperchat.data.AttachmentKind
+import com.paperchat.data.attachments.office.CsvParser
+import com.paperchat.data.attachments.office.OfficeTextDecoder
+import com.paperchat.data.attachments.office.ParsedOfficeDocument
+import com.paperchat.data.attachments.office.PptxParser
+import com.paperchat.data.attachments.office.XlsxParser
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.io.MemoryUsageSetting
 import com.tom_roush.pdfbox.pdmodel.PDDocument
@@ -21,10 +26,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.File
-import java.nio.ByteBuffer
-import java.nio.charset.CharacterCodingException
-import java.nio.charset.Charset
-import java.nio.charset.CodingErrorAction
 import java.util.UUID
 import java.util.zip.ZipInputStream
 import kotlin.math.max
@@ -220,6 +221,27 @@ class AttachmentProcessor(
                     importDocx(file, displayName),
                 )
 
+                // CSV 必须在 text/* 之前：text/csv 也以 text/ 开头，先判纯文本会丢表格结构。
+                extension == "csv" || mime in AttachmentMimeTypes.CSV_MIME_TYPES -> {
+                    val parsed = file.inputStream().use { input ->
+                        CsvParser.parse(input.readBytes())
+                    }
+                    notices += parsed.notices
+                    listOf(officeDraft(file, displayName, mime, extension, parsed))
+                }
+
+                extension == "xlsx" || mime == XLSX_MIME -> {
+                    val parsed = XlsxParser.parse(file)
+                    notices += parsed.notices
+                    listOf(officeDraft(file, displayName, mime, extension, parsed))
+                }
+
+                extension == "pptx" || mime == PPTX_MIME -> {
+                    val parsed = PptxParser.parse(file)
+                    notices += parsed.notices
+                    listOf(officeDraft(file, displayName, mime, extension, parsed))
+                }
+
                 extension in TEXT_EXTENSIONS || mime.startsWith("text/") ->
                     listOf(importPlainText(file, displayName))
 
@@ -262,6 +284,36 @@ class AttachmentProcessor(
             localPath = file.absolutePath,
             extractedText = limited,
             textTruncated = truncated,
+        )
+    }
+
+    /**
+     * R-10：CSV / XLSX / PPTX 统一产出文档附件。
+     *
+     * `fileName` / `mimeType` / `sizeBytes` 取原文件，`localPath` 指向导入时复制的副本，
+     * `sendPath` 为空（发送走提取文本），`width` / `height` 为空；截断标记由解析结果与
+     * 40,000 字上限共同决定。
+     */
+    private fun officeDraft(
+        file: File,
+        displayName: String,
+        mime: String?,
+        extension: String,
+        parsed: ParsedOfficeDocument,
+    ): DraftAttachment {
+        val (limited, limitedByLimit) = limitText(parsed.text)
+        return DraftAttachment(
+            id = UUID.randomUUID().toString(),
+            kind = AttachmentKind.DOCUMENT,
+            fileName = displayName,
+            mimeType = AttachmentMimeTypes.canonicalMime(extension, mime) ?: "text/plain",
+            sizeBytes = file.length(),
+            localPath = file.absolutePath,
+            sendPath = null,
+            width = null,
+            height = null,
+            extractedText = limited,
+            textTruncated = parsed.truncated || limitedByLimit,
         )
     }
 
@@ -424,31 +476,7 @@ class AttachmentProcessor(
         val height: Int,
     )
 
-    private fun decodeText(bytes: ByteArray): String {
-        if (bytes.size >= 3 &&
-            bytes[0] == 0xEF.toByte() &&
-            bytes[1] == 0xBB.toByte() &&
-            bytes[2] == 0xBF.toByte()
-        ) {
-            return String(bytes, 3, bytes.size - 3, Charsets.UTF_8)
-        }
-        if (bytes.size >= 2 && bytes[0] == 0xFF.toByte() && bytes[1] == 0xFE.toByte()) {
-            return String(bytes, 2, bytes.size - 2, Charsets.UTF_16LE)
-        }
-        if (bytes.size >= 2 && bytes[0] == 0xFE.toByte() && bytes[1] == 0xFF.toByte()) {
-            return String(bytes, 2, bytes.size - 2, Charsets.UTF_16BE)
-        }
-
-        return try {
-            Charsets.UTF_8.newDecoder()
-                .onMalformedInput(CodingErrorAction.REPORT)
-                .onUnmappableCharacter(CodingErrorAction.REPORT)
-                .decode(ByteBuffer.wrap(bytes))
-                .toString()
-        } catch (_: CharacterCodingException) {
-            String(bytes, Charset.forName("GB18030"))
-        }
-    }
+    private fun decodeText(bytes: ByteArray): String = OfficeTextDecoder.decode(bytes)
 
     private fun extractDocxText(xml: String): String {
         val paragraphRegex = Regex("<w:p(?:\\s[^>]*)?>(.*?)</w:p>", RegexOption.DOT_MATCHES_ALL)
@@ -519,16 +547,23 @@ class AttachmentProcessor(
         }
     }.getOrNull()
 
-    private fun fileNameOf(uri: Uri): String? = runCatching {
-        resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
-            if (cursor.moveToFirst()) {
-                val index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                if (index >= 0) cursor.getString(index)?.takeIf { it.isNotBlank() } else null
-            } else {
-                null
+    private fun fileNameOf(uri: Uri): String? {
+        val queried = runCatching {
+            resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (index >= 0) cursor.getString(index)?.takeIf { it.isNotBlank() } else null
+                } else {
+                    null
+                }
             }
-        }
-    }.getOrNull()
+        }.getOrNull()
+        // 部分提供方（含 file:// 测试路径）没有 DISPLAY_NAME 行，退回 URI 末段，
+        // 否则 .csv / .xlsx / .pptx 会丢掉扩展名、无法按扩展名兜底识别。
+        return queried ?: uri.lastPathSegment
+            ?.substringAfterLast('/')
+            ?.takeIf { it.isNotBlank() }
+    }
 
     private fun extensionOf(mime: String, fileName: String): String {
         val fromName = fileName.substringAfterLast('.', "")
@@ -539,18 +574,10 @@ class AttachmentProcessor(
     }
 
     private fun mimeFromName(fileName: String): String {
+        AttachmentMimeTypes.fromFileName(fileName)?.let { return it }
         val extension = fileName.substringAfterLast('.', "").lowercase()
-        return when (extension) {
-            "pdf" -> PDF_MIME
-            "docx" -> DOCX_MIME
-            "txt" -> "text/plain"
-            "md", "markdown" -> "text/markdown"
-            "png" -> "image/png"
-            "webp" -> "image/webp"
-            "gif" -> "image/gif"
-            else -> MimeTypeMap.getSingleton()
-                .getMimeTypeFromExtension(extension) ?: "application/octet-stream"
-        }
+        return MimeTypeMap.getSingleton()
+            .getMimeTypeFromExtension(extension) ?: "application/octet-stream"
     }
 
     private fun unescapeXml(text: String): String {
@@ -585,9 +612,11 @@ class AttachmentProcessor(
         const val PDF_TEXT_CHARS_PER_PAGE = 30
 
         const val SEND_IMAGE_MIME = "image/jpeg"
-        const val PDF_MIME = "application/pdf"
-        const val DOCX_MIME =
-            "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        const val PDF_MIME = AttachmentMimeTypes.PDF
+        const val DOCX_MIME = AttachmentMimeTypes.DOCX
+        const val CSV_MIME = AttachmentMimeTypes.CSV
+        const val XLSX_MIME = AttachmentMimeTypes.XLSX
+        const val PPTX_MIME = AttachmentMimeTypes.PPTX
 
         private const val MAX_DOCX_XML_BYTES = 12 * 1024 * 1024
 

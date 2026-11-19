@@ -165,9 +165,14 @@ private fun DraftAttachmentCard(
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
-                    text = formatFileSize(draft.sizeBytes),
+                    text = buildString {
+                        append(formatFileSize(draft.sizeBytes))
+                        if (draft.textTruncated) append(" · 内容已截断")
+                    },
                     style = MaterialTheme.typography.labelMedium.copy(fontSize = 10.sp),
                     color = colors.inkTertiary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
             IconButton(onClick = onRemove) {

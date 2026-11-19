@@ -55,7 +55,7 @@
 | R-07 | 来源阅读页 | 中期 | 不离开应用就能读来源并追问 | 中 | [R-07](./roadmap/R-07-source-reader.md) | `[ ]` |
 | R-08 | 使用成本估算 | 中期 | BYOK 用户看得到每条回答花了多少 | 中 | [R-08](./roadmap/R-08-cost-estimate.md) | `[ ]` |
 | R-09 | 长期记忆页 | 中期 | 跨会话的稳定偏好，可看可改可删 | 小–中 | [R-09](./roadmap/R-09-memory-page.md) | `[ ]` |
-| R-10 | CSV / XLSX / PPTX 附件 | 中期 | 表格与演示文稿直接丢进来问 | 小–中 | [R-10](./roadmap/R-10-office-formats.md) | `[ ]` |
+| R-10 | CSV / XLSX / PPTX 附件 | 中期 | 表格与演示文稿直接丢进来问 | 小–中 | [R-10](./roadmap/R-10-office-formats.md) | `[x]` |
 | R-11 | 平板与横屏双栏 | 中期 | 大屏阅读时列表与正文并存 | 中 | [R-11](./roadmap/R-11-adaptive-two-pane.md) | `[ ]` |
 | R-12 | 显式换模型重答 | 中期 | 失败或不满意的回答可换模型重来 | 小 | [R-12](./roadmap/R-12-explicit-model-switch.md) | `[ ]` |
 | R-13 | PDF 阅读页 | 远期 | 论文逐页阅读、选段提问 | 大 | [R-13](./roadmap/R-13-pdf-reader.md) | `[ ]` |
@@ -143,8 +143,9 @@
 - **验收**：开启 / 关闭后新请求的系统提示正确；内容变化实时生效但不重写历史消息；超长时有字数上限与提示；导出的 Markdown 不含记忆内容（除非用户主动勾选）。
 - **依赖**：`SystemPromptBuilder`、`SettingsStore`、上下文预算展示。
 
-### R-10 CSV / XLSX / PPTX 附件 `[ ]`
+### R-10 CSV / XLSX / PPTX 附件 `[x]`
 
+- **交付**：0.4.0-25 开发版。三种格式都走 `AttachmentKind.DOCUMENT`，解析器位于 `data/attachments/office/`（纯 JVM，可单测）；CSV 用 RFC 4180 状态机，XLSX / PPTX 用 `ZipFile` + 自写 XML 扫描器（不引入依赖、不解析 DTD 与外部实体）。限制与回归口径见 [`FEATURES §3.2 / §3.3`](./FEATURES.md)、[`PRD FR-INPUT-03`](./PRD-and-Design.md) 与 [R-10 文档](./roadmap/R-10-office-formats.md)；JVM 单测 `CsvParserTest` / `XlsxParserTest` / `PptxParserTest` / `OfficeZipSecurityTest`，仪器测试已编译，设备侧运行未执行。
 - **痛点**：附件只到 PDF / DOCX / TXT / Markdown。表格与演示文稿是学生和知识工作者的高频输入。
 - **方案**：CSV 按 RFC 4180 解析，自动识别逗号 / 制表符 / 分号与 UTF-8 / UTF-16 / GB18030；XLSX 读取共享字符串与单元格文本；PPTX 读取每页文本。统一转为文本或 Markdown 表格，套用现有 20MB / 40,000 字符限制。
 - **边界**：不计算公式、不渲染图表、不提取嵌入图片与批注；扫描件仍走 PDF 渲染为图片的现有路径；不新增第三方重型解析库，优先复用现有 ZIP / XML 能力。

@@ -120,7 +120,7 @@ v1.0 明确不做：
 | 对话 | 长回答目录（H1–H3、20 项上限、点击滚到标题块并高亮） | `[x]` |
 | 输入 | 多行文字、粘贴、外接键盘 | `[x]` |
 | 输入 | 图片（相册 / 相机）与压缩 | `[x]` |
-| 输入 | PDF / DOCX / TXT / Markdown | `[x]` |
+| 输入 | PDF / DOCX / CSV / XLSX / PPTX / TXT / Markdown | `[x]` |
 | 搜索 | DeepSeek Search（默认）与 Bocha | `[x]` |
 | 搜索 | 搜索开 / 关、提供商切换、条目数、超时、正文抓取 | `[x]` |
 | 搜索 | 时间 / 时区注入、引用上标与来源列表 | `[x]` |
@@ -299,6 +299,9 @@ v1.0 明确不做：
 | `.txt` / `.md` | 读取 UTF-8 / UTF-16；非法 UTF-8 回退 GB18030 |
 | `.pdf` | 优先提取文本层（PdfBox），最多前 10 页；文本过少时用 PdfRenderer 渲染前 10 页为图片 |
 | `.docx` | 解压读取 `word/document.xml` 段落文本 |
+| `.csv` | RFC 4180 状态机（引号 / 字段内换行 / `""` 转义 / CRLF-LF-CR）；前 10 行检测逗号 / 制表符 / 分号（平票按逗号）；首行表头、空行跳过、列按最大补齐，输出 Markdown 表格 |
+| `.xlsx` | `ZipFile` 读 `xl/workbook.xml` + `workbook.xml.rels` + `sharedStrings.xml` + `xl/worksheets/sheetN.xml`；按工作簿顺序输出每表 Markdown，隐藏表跳过（全隐藏回退第一张并提示） |
+| `.pptx` | 按数字顺序读 `ppt/slides/slideN.xml` 的 `<a:p>` / `<a:t>`，每页输出「### 第 N 页」，空页占位「（本页无文字）」 |
 | 图片文件 | 走图片流程 |
 
 限制：
@@ -307,7 +310,12 @@ v1.0 明确不做：
 - 提取文本 ≤ 40,000 字符，超出截断并提示。
 - 文档以 `<document name="...">` 包裹后作为文本 part 发送。
 - 扫描版 PDF 需要视觉模型；最多 10 页。
+- CSV 最多 200 数据行 × 30 列；XLSX 最多 5 张工作表、每表 200 行 × 30 列；PPTX 最多 100 页；超出追加截断说明并置 `textTruncated`。
+- XLSX 数值保留原始字符串（不格式化），布尔 `TRUE` / `FALSE`，公式取 `<v>` 缓存值、无缓存输出公式文本，错误值 `#ERROR`；合并单元格只保留左上角。
+- 已知限制：不读 `styles.xml`，日期序列值按原始数字输出，不猜测日期格式；不计算公式、图表、批注、宏与外部链接。
 - 统一使用本地文本提取，不依赖服务商原生 PDF 能力。
+- OOXML 安全：只读白名单条目，拒绝 `..` / 绝对路径 / 反斜杠条目名；单条目 XLSX 工作表 8MB、共享字符串 12MB，PPTX 单页 4MB，总解压 64MB；不跟随外部关系；XML 解析不处理 DTD 与外部实体（无 XXE）。
+- 失败文案：加密「文档已加密，无法读取」、损坏 / 非 OOXML「文件格式无法解析」、无文字「文档中没有可读取的文字」、解压超限「文件内容过大」、部分表 / 页失败「N 个工作表无法读取」；逐文件收集，不中断同批其他文件。
 
 #### FR-INPUT-04 附件展示与存储 `[x]`
 
@@ -1556,7 +1564,7 @@ draft_attachments(                   -- R-04，草稿附件，无 messageId
 
 ```text
 filesDir/
-  attachments/{conversationId}/{uuid}.{ext}   -- 原图 / PDF / DOCX / TXT
+  attachments/{conversationId}/{uuid}.{ext}   -- 原图 / PDF / DOCX / CSV / XLSX / PPTX / TXT
   attachments/{conversationId}/{uuid}.jpg     -- 压缩发送图
 cacheDir/
   camera/{uuid}.jpg                           -- 相机临时输出（FileProvider）
@@ -1867,13 +1875,14 @@ class AmapWebClient(
 - 划词动作：`SelectionActionsTest`（引用块逐行前缀、600 字 / 12 行截断与 `…`、空行追加、已有内容不被覆盖、三句固定指令、连续动作顺序、流式 / 澄清 / 编辑门控、截断提示文案）。
 - 会话内查找与大纲：`ConversationFindTest`（查询归一化与空白折叠、128 字截断不切断代理对、流式与空白消息排除、大小写不敏感与代码块命中、消息级去重、结果顺序、上一个 / 下一个循环、标题展平、40 字截断、H1–H3 与嵌套标题过滤、800 字 / 3 标题准入、20 项上限与隐藏计数）。
 - 草稿：`DraftRulesTest`（200,000 字符截断、代理对不被切断、空草稿判定、附件丢失文案、恢复竞争以输入优先）、`DraftSaverTest`（防抖合并、串行且顺序稳定、立即写、取消、会话未创建时跳过）。
+- 附件格式（R-10）：`CsvParserTest`（引号 / 字段内换行 / 分隔符检测与平票 / GB18030 / UTF-8 BOM / 列补齐 / 200×30 截断 / 空输入）、`XlsxParserTest`（共享与富文本字符串、内联字符串、工作簿顺序、布尔 / 公式缓存 / 错误值 / 日期原值、隐藏与全隐藏回退、合并单元格、文件名回退、部分表失败、加密与损坏）、`PptxParserTest`（页序、段落、空页占位、100 页截断、空文稿）、`OfficeZipSecurityTest`（条目名安全、外部关系、单条目与总解压上限、XXE）、`AttachmentMimeTypesTest`、`DocumentPickerMimeTypesTest`。
 - 设置 / 动效：`MotionPolicyTest`、`PageTransitionStyleTest`、`UsageHeatmapTest`。
 
 #### 仪器测试（Room / Compose）
 
 - 数据库：`DatabaseMigrationTest`（1→19，含 `16→17`、`17→18`、`18→19` 与迁移后的摘抄、草稿读写及级联删除）、`ChatDaoTest`（含归档过滤）、`DraftDaoTest`（upsert、附件顺序、`deleteDraft`、级联删除、`getAllAttachmentPaths`、`clearAll`）、`ExcerptDaoTest`（唯一去重键、搜索转义、来源有效性投影、Flow 计数）、`ConversationBranchTest`、`ProviderRepositoryTest`、`ExpertRepositoryTest`、`UsageRepositoryTest`。
 - 备份：`BackupServiceTest`（含摘抄 MERGE 映射与去重、REPLACE、v2 备份导入）、`BackupRestoreDialogTest`。
-- 对话：`ChatViewModelTest`、`DraftPersistenceTest`（切会话恢复、附件增删、丢失提示、发送成功清空记录但保留文件、发送失败保留、删除会话不恢复草稿）、`PaperComposerTest`、`MessageItemTest`、`ChatHeaderTest`、`ClarificationCardTest`、`ContextCapsuleViewTest`、`GenerationParamsEditorTest`、`SettingsPageTest`、`SearchProvidersPageTest`。
+- 对话：`ChatViewModelTest`、`DraftPersistenceTest`（切会话恢复、附件增删、丢失提示、发送成功清空记录但保留文件、发送失败保留、删除会话不恢复草稿）、`OfficeAttachmentTest`（选择器 MIME、CSV / XLSX / PPTX 导入为文档附件、截断标记、损坏与加密失败列表不中断同批、草稿卡片截断提示、消息附件纯文本预览；本机无设备，仅编译未运行）、`PaperComposerTest`、`MessageItemTest`、`ChatHeaderTest`、`ClarificationCardTest`、`ContextCapsuleViewTest`、`GenerationParamsEditorTest`、`SettingsPageTest`、`SearchProvidersPageTest`。
 - 供应商 / 专家：`AddProviderPageTest`、`ExpertDetailPageTest`。
 - 摘抄：`ExcerptsPageTest`（空状态、搜索无结果、来源失效、展开 / 收起、更多菜单与删除确认、编辑批注）。
 - 渲染：`MarkdownViewTest`、`MermaidRenderTest`、`TableActionsTest`（表格工具条显隐、Markdown / CSV 菜单项、Mermaid 与公式的存图入口；本机无设备，仅编译未运行）。
@@ -2122,11 +2131,12 @@ docs/
 - 正文内联地点卡（FR-MAP-08）：`map` 围栏解析为 `MdBlock.MapPlaces`，正文里渲染为地点卡（最多 5 个，缩略图、纸色滤镜与图钉外链与来源卡同口径）；非法 JSON、字段不合规或未闭合围栏退回代码块；Markdown 导出转成「名称 · 地址」。
 - 会话包导出地图图片（FR-MAP-16）：地点 / 路线来源在 zip 的 `maps/` 下各出一张 480×360 静态图（最多 20 张），Markdown 按 zip 内相对路径引用；Key 未配置或单张失败只跳过图片，导出照常完成，单文件 Markdown 导出不含图。
 - 会话地图页（FR-MAP-09）：对话页顶栏按需出现地图入口，`PaperPage.Map` 承载全部带坐标的地点，标记点击回到对应消息、自动滚到位置并展开来源高亮；同坐标来源合并为「N 处来源」；全幅特例（不套 `PaperAdaptivePage`）+ D-2 350ms 延迟挂载避开转场重入。
-- 图片 / PDF / DOCX / TXT / MD 输入、压缩、附件持久化与孤儿清理。
+- 图片 / PDF / DOCX / CSV / XLSX / PPTX / TXT / MD 输入、压缩、附件持久化与孤儿清理。
 - 会话列表、搜索与最近搜索、置顶、归档、重命名、删除、清空、Markdown 导出与会话包导出。
 - 摘抄本（R-02，开发版）：`excerpts` 表与 `Migration(17→18)`、仓库写入 API（去重 / 截断 / 来源快照）、`PaperPage.Excerpts` 页面（按天列表、搜索高亮、批注、复制、引用、删除、清空、导出 Markdown）、来源跳转与失效提示、`.paperchat` v3（含摘抄，兼容 v1 / v2）；划词创建入口待 R-01。
 - 会话内查找与长回答目录（R-03，开发版）：顶栏 `FindInPage` 入口（消息数 ≥ 8）、固定查找栏（防抖 200ms、128 字上限、`Dispatchers.Default` 计算、过期结果丢弃）、消息级命中与首尾循环跳转 + 1.4 秒整条高亮、未加载历史的明确提示；长回答「目录 · N」内联目录（H1–H3、20 项上限、240dp 可滚动）、`BringIntoViewRequester` 标题锚点与滚动自检降级；无 Room / 备份 / 权限变更。
 - 草稿持久化（R-04，开发版）：`drafts` / `draft_attachments` 表与 `Migration(18→19)`、`DraftDao`、`DraftRules` / `DraftSaver`（500ms 防抖 + `Mutex` 串行 + 关键时刻立即写）、切会话 / 冷启动恢复（输入优先）、草稿附件即时写入与丢失校验、`ON_STOP` 与离开页面落库、发送成功只删记录不删文件、REPLACE 恢复后 `clearAll()`；无备份格式、权限与网络变更。
+- CSV / XLSX / PPTX 附件（R-10，开发版）：`data/attachments/office/` 下的纯 JVM 解析器（`CsvParser` / `XlsxParser` / `PptxParser` / `OfficeZip` / `XmlScanner`）、选择器 MIME 与 `AttachmentMimeTypes` 同步扩展、`AttachmentProcessor` 三个新分支统一产出 `DOCUMENT` 附件；ZIP 白名单与解压上限、DTD / 外部实体不解析；无第三方依赖、无权限、无 Room / 备份格式变更。
 - 本地使用统计与年度热力图、`.paperchat` v3 备份与恢复。
 - 首次启动说明、搜索隐私提示、AI 内容标识、Keystore 加密。
 - Android 17 真机（API 37）完成 Release RC 验收：启动、真实模型对话、澄清全流程、搜索与来源、200% 字号、移除动画、冷启动 / 滚动 / 流式 Macrobenchmark。

@@ -1364,16 +1364,9 @@ private fun ChatPage(
                             },
                             onTakePhoto = takePhoto,
                             onPickDocuments = {
-                                documentPicker.launch(
-                                    arrayOf(
-                                        "application/pdf",
-                                        "application/vnd.openxmlformats-officedocument." +
-                                            "wordprocessingml.document",
-                                        "text/plain",
-                                        "text/markdown",
-                                        "image/*",
-                                    ),
-                                )
+                                // R-10：CSV / XLSX / PPTX 与既有文档共用同一个选择器；
+                                // 列表见 DocumentPickerMimeTypes，必须与解析分支同步。
+                                documentPicker.launch(DocumentPickerMimeTypes.values)
                             },
                             onRemoveAttachment = viewModel::removeDraftAttachment,
                             onSend = {
