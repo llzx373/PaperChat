@@ -76,6 +76,7 @@ import com.paperchat.data.MessageStatus
 import com.paperchat.data.usage.MessageUsage
 import com.paperchat.ui.component.ThinkingDots
 import com.paperchat.ui.component.TokenFormat
+import com.paperchat.ui.markdown.MarkdownSelectionAction
 import com.paperchat.ui.markdown.MarkdownView
 import com.paperchat.ui.motion.LocalMotionScale
 import com.paperchat.ui.motion.PaperEase
@@ -107,6 +108,7 @@ fun MessageItem(
     focusCitationIdx: Int? = null,
     onFocusConsumed: () -> Unit = {},
     focusHighlight: Boolean = false,
+    selectionActions: List<MarkdownSelectionAction> = emptyList(),
     modifier: Modifier = Modifier,
 ) {
     val content = streamingContent ?: message.content
@@ -149,6 +151,7 @@ fun MessageItem(
                 usage = usage,
                 focusCitationIdx = focusCitationIdx,
                 onFocusConsumed = onFocusConsumed,
+                selectionActions = selectionActions,
                 modifier = Modifier,
             )
         } else {
@@ -305,6 +308,7 @@ private fun AssistantMessage(
     usage: MessageUsage? = null,
     focusCitationIdx: Int? = null,
     onFocusConsumed: () -> Unit = {},
+    selectionActions: List<MarkdownSelectionAction> = emptyList(),
     modifier: Modifier = Modifier,
 ) {
     val colors = PaperTheme.colors
@@ -391,6 +395,7 @@ private fun AssistantMessage(
                         streaming = isStreaming,
                         animateEntrance = animateEntrance,
                         onCitationClick = onCitationClick,
+                        selectionActions = selectionActions,
                     )
                 }
 

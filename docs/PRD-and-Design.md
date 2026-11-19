@@ -134,6 +134,7 @@ v1.0 明确不做：
 | 渲染 | LaTeX 公式（离线） | `[x]` |
 | 渲染 | Mermaid 图表（离线） | `[x]` |
 | 渲染 | 引用上标、常见内联 HTML、文本选择 | `[x]` |
+| 渲染 | 划词动作：摘抄 / 引用 / 解释 / 翻译 / 接着写（只写输入框或摘抄本，不自动发送） | `[x]` |
 | 渲染 | 图片磁盘缓存上限 64MB、稳定缓存键（剔除 `key` 参数） | `[x]` |
 | 专家 | 内置 5 位专家、自定义专家、默认专家 | `[x]` |
 | 专家 | 排版 / 事实 / 附件 / 搜索 / 地图 / 澄清规则与入口门控 | `[x]` |
@@ -145,7 +146,7 @@ v1.0 明确不做：
 | 会话 | 列表、新建、搜索、置顶、重命名、删除、清空 | `[x]` |
 | 会话 | 导出 Markdown（活动分支、来源、澄清记录） | `[x]` |
 | 摘抄 | 摘抄本页面：按天浏览、搜索、批注、复制、引用、删除、清空、导出 Markdown | `[x]` |
-| 摘抄 | 摘抄写入 API（去重 / 截断 / 来源快照），入口待 R-01 划词动作接入 | `[~]` |
+| 摘抄 | 摘抄写入 API（去重 / 截断 / 来源快照），入口为助手回答的划词「摘抄」 | `[x]` |
 | 摘抄 | 随 `.paperchat` 备份导出与恢复，删除会话不删除摘抄 | `[x]` |
 | 设置 | 外观、搜索、生成参数、对话、数据、关于 | `[x]` |
 | 数据 | Room 本地持久化、Keystore 加密 | `[x]` |
@@ -814,7 +815,7 @@ C-8（FR-MAP-16 会话包导出地图图片）已交付，见上文「FR-MAP-16 
 - 表 `excerpts`：`text`（≤ 2,000 字）、`note`（≤ 500 字）、`dedupeKey`（唯一）、`conversationId` / `messageId`（可空、**不设外键**）、`sourceTitle`（≤ 200 字快照）、`sourceRole`、`createdAt` / `updatedAt`；索引 `createdAt` / `conversationId` / `messageId` / 唯一 `dedupeKey`。
 - 仓库 `ExcerptRepository.create(conversationId, messageId, text)` 负责生成 ID、trim 与截断、`sha256(messageId + "\u0000" + text)` 去重、会话标题与消息角色快照；文本为空返回 `Empty`，重复返回 `Duplicate`，达到 10,000 条返回 `LimitReached`，并给出与 R-01 约定的提示文案（已摘入摘抄本 / 已在摘抄本 / 摘抄本已满，请先清理）。
 - 截断把 `…` 计入上限，落库文本恒 ≤ 2,000 字，与备份校验的 `text ≤ 2,000` 保持一致。
-- 创建入口由 R-01 划词动作提供，本期未接入；仓库 API 与单测已就绪。
+- 创建入口由 R-01 划词「摘抄」提供（`ChatViewModel.excerptSelection`），写入结果经 `noticeText()` 回到对话页行内提示；仓库 API 与单测同时覆盖直接调用。
 
 #### FR-EXCERPT-02 摘抄本页面 `[x]`
 
@@ -842,6 +843,39 @@ C-8（FR-MAP-16 会话包导出地图图片）已交付，见上文「FR-MAP-16 
 
 - 删除摘抄只删记录；删除会话 / 清空全部会话**不删除摘抄**，来源显示失效但保留 `sourceTitle` 快照；「清空摘抄本」只删摘抄，不影响会话与消息。
 - 摘抄没有文件，`cleanupOrphans` 与清理缓存不会触碰摘抄数据。
+
+### 3.15 划词动作层（R-01）
+
+详细行为、边界与验收见 [R-01 划词动作层](./roadmap/R-01-selection-actions.md)。本节记录当前实现口径。
+
+#### FR-SELECT-01 选区菜单 `[x]`
+
+- `MarkdownView` 外层的 `SelectionContainer` 带上 `SelectionState`，并用 `Modifier.appendTextContextMenuComponents` 注入自定义项；注入节点必须在该 `SelectionContainer` 的 modifier 上——Compose 由菜单宿主节点**向上**遍历祖先收集 `AddTextContextMenuDataComponentsNode`，挂在正文内部的节点收集不到。
+- 菜单项顺序：系统「复制 / 全选 / 剪切」在前，自定义项依次为 **摘抄、引用、解释、翻译、接着写**（`SelectionAction` 枚举声明顺序即菜单顺序，`key = selection.<name>`）。
+- 选区为空或全为空白时不注入任何自定义项，菜单只剩系统动作；选区文本来自 `SelectionState.selectedTexts`，跨段选择按 `\n` 拼接。
+- 点击菜单项先取选区原文、再 `TextContextMenuSession.close()`，保证读到的是关闭前的选区，动作不改变选区高亮的视觉样式。
+- 仅在助手消息的 Markdown 正文生效：用户消息、输入框与代码块横向滚动区仍走系统菜单；消息级「引用」按钮、编辑、分支切换不变。
+
+#### FR-SELECT-02 引用与指令动作 `[x]`
+
+- 纯函数层 `feature/chat/SelectionActions.kt`：`buildQuoteBlock` / `quoteBlock`、`instructionDraft`、`appendWithSpacing`、`selectionActionsEnabled`、`selectionTruncationNotice`，全部无 Compose / Android 依赖。
+- 引用块每行前缀 `> `、行间不插空行；上限 600 字 / 12 行（`SELECTION_QUOTE_MAX_CHARS` / `SELECTION_QUOTE_MAX_LINES`，消息级「引用」复用同一组常量），超出追加 `…`。
+- 指令固定，不随专家变化：解释「请解释这段内容。」、翻译「请翻译这段内容。」、接着写「请顺着这段内容继续写。」。
+- 追加规则 `appendWithSpacing`：输入框为空时块后留一空行（光标落在引用块下方），已有内容时「已有内容 + 空行 + 新增块」；不覆盖、不清空、不 trim 掉用户正文。
+- 写输入框是主线程上的原子 `_state.update`，连续点击按顺序串行追加，不并发覆盖。
+- **不自动发送**：动作后只 `focusRequester.requestFocus()`，并按「保持键盘」开关（`keepKeyboardEnabled`）决定是否 `keyboard.show()`；不滚动消息列表。
+
+#### FR-SELECT-03 摘抄动作 `[x]`
+
+- 菜单项调用 `ExcerptRepository.create(conversationId, messageId, selectedText)`；2,000 字截断、去重、上限都在仓库内完成。
+- 结果走 `ExcerptCreateResult.noticeText()`：已摘入摘抄本 / 已在摘抄本 / 摘抄本已满，请先清理 / 摘抄保存失败，显示在复用 R-02 的行内提示通道 `excerptNotice`（输入框上方，自动消失）。
+- 不改输入框、不写入流式状态，摘抄不会打断正在进行的生成。
+
+#### FR-SELECT-04 门控与提示 `[x]`
+
+- `selectionActionsEnabled(streaming, clarifyActive, editing)`：该条消息流式中、`clarifyPhase != IDLE`、`editingMessageId != null` 三种情况全部隐藏自定义项；`ChatScreen` 在每条消息上计算后传入 `MessageItem.selectionActions`，为空列表即只剩系统菜单。
+- 无网络不参与门控：五个动作都是纯本地文本操作。
+- 截断提示「选段较长，已截取前 600 字」/「…前 12 行」与写入失败提示都走 `SearchNotice` 行内提示（`liveRegion = Polite`，TalkBack 播报），不弹窗。
 
 ---
 
@@ -1706,6 +1740,7 @@ class AmapWebClient(
 - 备份：`BackupCodecTest`、`UsageBackupCodecTest`。
 - 摘抄：`ExcerptRulesTest`（去重键、长度截断、LIKE 转义、命中区间、来源快照回退）、`ExcerptDatesTest`（今天 / 昨天 / 绝对日期与本地时刻）、`ExcerptMarkdownTest`（按天分节、引用块、批注与来源行、无 ID）、`ExcerptRestoreTest`（MERGE 去重与 ID 重写、REPLACE 保留原 ID、悬空来源置空）。
 - 渲染：`MarkdownParserTest`（含 `map` 围栏：合法数组 / 单对象、缺 name、坐标越界或只给一半、非数字坐标、非法 JSON、空数组、非对象条目、超过 5 个截断、未闭合围栏、逐字符流式不抛异常、`inlinePlaceUri` 与导出文本）、`MarkdownParserPerformanceTest`、`CodeHighlighterTest`、`TableColumnWidthTest`、`PaperColorContrastTest`、`PaperToneTest`、`PaperPageInsetTest`、`EmptyChatLayoutTest`。
+- 划词动作：`SelectionActionsTest`（引用块逐行前缀、600 字 / 12 行截断与 `…`、空行追加、已有内容不被覆盖、三句固定指令、连续动作顺序、流式 / 澄清 / 编辑门控、截断提示文案）。
 - 设置 / 动效：`MotionPolicyTest`、`PageTransitionStyleTest`、`UsageHeatmapTest`。
 
 #### 仪器测试（Room / Compose）
@@ -1716,6 +1751,7 @@ class AmapWebClient(
 - 供应商 / 专家：`AddProviderPageTest`、`ExpertDetailPageTest`。
 - 摘抄：`ExcerptsPageTest`（空状态、搜索无结果、来源失效、展开 / 收起、更多菜单与删除确认、编辑批注）。
 - 渲染：`MarkdownViewTest`、`MermaidRenderTest`。
+- 划词动作：`SelectionActionMenuTest`（注入自定义项后正文照常渲染、长按选区手势可用、`SelectionState.selectedTexts` 携带选区原文）；系统 `ActionMode` 里的菜单项本身查不到，需真机人工验收。
 - 动效 / 布局：`InkPageTransitionTest`、`PageCoverPageTransitionTest`、`InkBlurPageTransitionTest`、`InkBlurShaderTest`、`PaperAdaptivePageTest`。
 - 统计 / 设置：`UsageStatsPageTest`、`SettingsStoreTest`（含搜索历史）。
 
@@ -1994,7 +2030,8 @@ docs/
 - TalkBack 完整朗读顺序不在 `0.4.0-21` 验证范围，仅保留语义覆盖；48dp 触控仍建议真机复核。
 - Android 17 + HyperOS 上 Compose 仪器测试类仍可能卡在测试 Activity 启动；API 36 模拟器 170 项全过，Android 17 真机非 UI 测试通过。
 - 先澄清后回答已完成 Android 17 真机 + 真实模型的触发、选项、提交与后续回答验收。
-- 摘抄本（R-02）的划词创建入口随 R-01 交付，当前版本只能查看 / 搜索 / 导出既有摘抄；字体 200%、TalkBack、10,000 条边界与真机迁移 17→18 属人工验收项，尚未在真机执行。
+- 划词动作（R-01）的自定义项合并进系统文本菜单，菜单浮层本身由系统 `ActionMode` 渲染：Compose 测试 API 查不到菜单项，菜单出现、顺序、点击与 OEM 折叠行为只有编译保证，需在小米 HyperOS 与原生 Android 真机人工验收；字体 200%、深色夜纸与 TalkBack 下的菜单可读性同样待人工确认。
+- 摘抄本（R-02）的划词创建入口已随 R-01 交付；字体 200%、TalkBack、10,000 条边界与真机迁移 17→18 属人工验收项，尚未在真机执行。
 
 ### 7.3 后续候选（未排期）
 
@@ -2148,6 +2185,11 @@ docs/
 | 非安全连接 | 非安全连接 |
 | 摘抄成功 | 已摘入摘抄本 |
 | 摘抄重复 | 已在摘抄本 |
+| 摘抄失败 | 摘抄保存失败 |
+| 划词菜单项 | 摘抄 / 引用 / 解释 / 翻译 / 接着写 |
+| 划词指令 | 请解释这段内容。 / 请翻译这段内容。 / 请顺着这段内容继续写。 |
+| 选段截断 | 选段较长，已截取前 600 字（或「…前 12 行」） |
+| 划词动作不可用的行内提示 | 正在等待确认，暂时无法写入输入框 / 正在编辑历史消息，暂时无法写入输入框 |
 | 摘抄上限 | 摘抄本已满，请先清理 |
 | 摘抄本空状态 | 还没有摘抄。在回答里选中一段，点「摘抄」。 |
 | 摘抄来源失效 | 来源已删除 |

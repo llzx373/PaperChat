@@ -24,7 +24,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
+import androidx.compose.foundation.text.contextmenu.builder.item
+import androidx.compose.foundation.text.contextmenu.modifier.appendTextContextMenuComponents
 import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.foundation.text.selection.SelectionState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckBox
 import androidx.compose.material.icons.rounded.CheckBoxOutlineBlank
@@ -696,6 +699,18 @@ internal fun mapFencesToReadableText(content: String): String {
 
 private val LocalMarkdownImageOpener = staticCompositionLocalOf<(MdBlock.Image) -> Unit> { {} }
 
+/**
+ * 一条注入系统文本菜单的自定义选区动作（R-01）。
+ *
+ * [key] 需在同一次组合内稳定，用作 `TextContextMenuItem` 的 key；[label] 就是菜单文案。
+ * [onSelected] 只在选区非空白时回调，参数是当前选区的纯文本。
+ */
+data class MarkdownSelectionAction(
+    val key: String,
+    val label: String,
+    val onSelected: (String) -> Unit,
+)
+
 @Composable
 fun MarkdownView(
     content: String,
@@ -703,13 +718,20 @@ fun MarkdownView(
     streaming: Boolean = false,
     animateEntrance: Boolean = true,
     onCitationClick: (Int) -> Unit = {},
+    selectionActions: List<MarkdownSelectionAction> = emptyList(),
+    selectionState: SelectionState? = null,
 ) {
     val blocks = rememberParsedBlocks(content, streaming)
     var viewerImage by remember { mutableStateOf<MdBlock.Image?>(null) }
+    val ownedSelection = remember { SelectionState() }
+    val selection = selectionState ?: ownedSelection
     CompositionLocalProvider(
         LocalMarkdownImageOpener provides { image -> viewerImage = image },
     ) {
-        SelectionContainer {
+        SelectionContainer(
+            modifier = Modifier.markdownSelectionMenu(selectionActions, selection),
+            state = selection,
+        ) {
             if (blocks.isEmpty() && content.isNotBlank()) {
                 Text(
                     text = content,
@@ -760,6 +782,36 @@ fun MarkdownView(
 }
 
 private const val SYNC_PARSE_MAX_CHARS = 2_000
+
+/**
+ * 把 [actions] 追加到系统文本菜单（复制 / 全选之后），不改动系统项本身。
+ *
+ * 通过 `Modifier.appendTextContextMenuComponents` 挂到 [SelectionContainer] 的外层：
+ * 菜单数据由 `SelectionManager` 所在节点向上遍历祖先收集，因此这里的节点必须在其外层。
+ * 选区为空或全为空白时不注入任何项，菜单只剩系统动作。
+ */
+private fun Modifier.markdownSelectionMenu(
+    actions: List<MarkdownSelectionAction>,
+    selectionState: SelectionState,
+): Modifier {
+    if (actions.isEmpty()) return this
+    return appendTextContextMenuComponents {
+        if (selectionText(selectionState).isNotBlank()) {
+            actions.forEach { action ->
+                item(action.key, action.label) {
+                    // 先取文本再关闭菜单：关闭动作可能清掉选区，顺序反了就取不到原文。
+                    val text = selectionText(selectionState)
+                    close()
+                    if (text.isNotBlank()) action.onSelected(text)
+                }
+            }
+        }
+    }
+}
+
+/** 当前选区文本；跨段选择可能有多段，按行拼接。 */
+private fun selectionText(state: SelectionState): String =
+    state.selectedTexts.joinToString("\n") { it.text }
 
 @Composable
 private fun rememberParsedBlocks(content: String, streaming: Boolean): List<MdBlock> {

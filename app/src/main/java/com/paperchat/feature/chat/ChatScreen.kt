@@ -73,7 +73,10 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
@@ -94,6 +97,7 @@ import com.paperchat.feature.providers.ProviderDetailPage
 import com.paperchat.feature.providers.ProvidersPage
 import com.paperchat.feature.providers.ProvidersViewModel
 import com.paperchat.network.NetworkSecurity
+import com.paperchat.ui.markdown.MarkdownSelectionAction
 import com.paperchat.ui.motion.InkPageTransition
 import com.paperchat.ui.motion.LocalMotionScale
 import com.paperchat.ui.motion.PageTransitionMotion
@@ -712,6 +716,11 @@ private fun ChatPage(
     val hasOmitted = state.omittedMessages > 0 && messages.isNotEmpty()
     val hasHistoryOmitted = state.historyOmittedMessages > 0 && messages.isNotEmpty()
     val clarifyBusy = state.clarifyPhase != ClarifyPhase.IDLE
+    // R-01：划词动作只写输入框，插入后按「保持键盘」开关决定是否弹出键盘。
+    val requestComposerFocus: () -> Unit = {
+        focusRequester.requestFocus()
+        if (state.settings.keepKeyboardEnabled) keyboard?.show()
+    }
     val showEmptyHeader = messages.isEmpty() && !clarifyBusy
     val headerCount = (if (showEmptyHeader) 1 else 0) +
         (if (hasOmitted) 1 else 0) + (if (hasHistoryOmitted) 1 else 0)
@@ -1037,6 +1046,28 @@ private fun ChatPage(
                         onSwitchBranch = viewModel::switchBranch,
                         actionsEnabled = !clarifyBusy,
                         usage = state.messageUsage[message.id],
+                        selectionActions = if (
+                            selectionActionsEnabled(
+                                streaming = state.streamingMessageId == message.id,
+                                clarifyActive = clarifyBusy,
+                                editing = state.editingMessageId != null,
+                            )
+                        ) {
+                            buildSelectionActions { action, text ->
+                                if (action == SelectionAction.EXCERPT) {
+                                    viewModel.excerptSelection(message.id, text)
+                                } else {
+                                    if (action == SelectionAction.QUOTE) {
+                                        viewModel.insertSelectionQuote(text)
+                                    } else {
+                                        viewModel.insertSelectionInstruction(action, text)
+                                    }
+                                    requestComposerFocus()
+                                }
+                            }
+                        } else {
+                            emptyList()
+                        },
                         focusCitationIdx = focusTarget?.takeIf { it.first == message.id }?.second,
                         onFocusConsumed = { focusTarget = null },
                         focusHighlight = highlightedMessageId == message.id,
@@ -1718,6 +1749,21 @@ private fun JumpToLatest(
     }
 }
 
+/**
+ * R-01：按文档顺序生成助手 Markdown 正文的五个自定义选区动作（摘抄、引用、解释、翻译、接着写）。
+ *
+ * 菜单项只提交动作与选区原文，写输入框 / 写摘抄本由 ViewModel 负责；这里不做发送。
+ */
+private fun buildSelectionActions(
+    onAction: (SelectionAction, String) -> Unit,
+): List<MarkdownSelectionAction> = SelectionAction.entries.map { action ->
+    MarkdownSelectionAction(
+        key = action.key,
+        label = action.label,
+        onSelected = { text -> onAction(action, text) },
+    )
+}
+
 @Composable
 private fun SearchNotice(message: String, onDismiss: () -> Unit) {
     val colors = PaperTheme.colors
@@ -1731,7 +1777,10 @@ private fun SearchNotice(message: String, onDismiss: () -> Unit) {
             text = message,
             style = MaterialTheme.typography.bodySmall,
             color = colors.inkTertiary,
-            modifier = Modifier.weight(1f),
+            // R-01：划词动作的结果（已摘入摘抄本 / 截断提示）用行内提示播报，焦点不跳走。
+            modifier = Modifier
+                .weight(1f)
+                .semantics { liveRegion = LiveRegionMode.Polite },
         )
         PaperTextButton(
             text = "知道了",

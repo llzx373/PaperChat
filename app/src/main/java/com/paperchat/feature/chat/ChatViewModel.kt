@@ -24,6 +24,8 @@ import com.paperchat.data.ExpertEntity
 import com.paperchat.data.ExpertRepository
 import com.paperchat.data.ExpertResult
 import com.paperchat.data.ExpertRule
+import com.paperchat.data.ExcerptCreateResult
+import com.paperchat.data.ExcerptRepository
 import com.paperchat.data.MessageEntity
 import com.paperchat.data.MessageRole
 import com.paperchat.data.MessageStatus
@@ -48,6 +50,7 @@ import com.paperchat.data.context.ContextComposer
 import com.paperchat.data.context.ContextOverflow
 import com.paperchat.data.context.ContextUsage
 import com.paperchat.data.context.ContextUsageEstimator
+import com.paperchat.data.noticeText
 import com.paperchat.data.prompt.SystemPromptBuilder
 import com.paperchat.data.settings.DarkMode
 import com.paperchat.data.settings.FontScale
@@ -134,6 +137,7 @@ class ChatViewModel(
     private val networkStatus: NetworkStatus,
     private val usageRecorder: UsageRecorder? = null,
     private val usageRepository: UsageRepository? = null,
+    private val excerptRepository: ExcerptRepository? = null,
     private val recoverLocalData: () -> Unit = {},
 ) : ViewModel() {
 
@@ -1891,7 +1895,7 @@ class ChatViewModel(
         val raw = message.content.trim()
         if (raw.isBlank()) return
 
-        val quote = buildQuoteBlock(raw).first
+        val quote = quoteBlock(raw, QUOTE_MAX_CHARS, QUOTE_MAX_LINES)
         val current = _state.value.input
         val next = if (current.isBlank()) "$quote\n\n" else "$quote\n\n$current"
         _state.update { it.copy(input = next, editingMessageId = null, error = null) }
@@ -1906,15 +1910,15 @@ class ChatViewModel(
         val raw = text.trim()
         if (raw.isBlank()) return
 
-        val (quote, truncated) = buildQuoteBlock(raw)
+        val block = buildQuoteBlock(raw, QUOTE_MAX_CHARS, QUOTE_MAX_LINES)
         val current = _state.value.input
-        val next = if (current.isBlank()) "$quote\n\n" else "$quote\n\n$current"
+        val next = if (current.isBlank()) "${block.text}\n\n" else "${block.text}\n\n$current"
         _state.update {
             it.copy(
                 input = next,
                 editingMessageId = null,
                 error = null,
-                excerptNotice = if (truncated) {
+                excerptNotice = if (block.truncated) {
                     "摘抄较长，已截取前 $QUOTE_MAX_CHARS 字 / $QUOTE_MAX_LINES 行"
                 } else {
                     it.excerptNotice
@@ -1931,20 +1935,62 @@ class ChatViewModel(
         _state.update { it.copy(excerptNotice = null) }
     }
 
-    private fun buildQuoteBlock(raw: String): Pair<String, Boolean> {
-        val clipped = if (raw.length > QUOTE_MAX_CHARS) {
-            raw.take(QUOTE_MAX_CHARS) + "…"
-        } else {
-            raw
+    /**
+     * R-01 划词「引用」：把选区转成引用块追加到输入框末尾，不自动发送。
+     *
+     * 写输入框是主线程上的原子 `update`，连续点击多个动作时按点击顺序串行追加，不会互相覆盖。
+     */
+    fun insertSelectionQuote(text: String) = appendSelectionDraft(SelectionAction.QUOTE, text)
+
+    /** R-01 划词「解释 / 翻译 / 接着写」：引用块 + 固定指令追加到输入框，不自动发送。 */
+    fun insertSelectionInstruction(action: SelectionAction, text: String) =
+        appendSelectionDraft(action, text)
+
+    /**
+     * R-01 划词「摘抄」：直接写入摘抄本，不碰输入框、不打断流式生成。
+     *
+     * 结果用 R-02 的行内提示通道（[ChatUiState.excerptNotice]）显示，不弹窗；
+     * 2,000 字截断与去重都在 [ExcerptRepository.create] 内完成。
+     */
+    fun excerptSelection(messageId: String, text: String) {
+        val selected = text.trim()
+        if (selected.isEmpty()) return
+        val repository = excerptRepository
+        val conversationId = _state.value.conversationId
+        viewModelScope.launch {
+            val result = if (repository == null) {
+                ExcerptCreateResult.Failed("摘抄保存失败")
+            } else {
+                repository.create(
+                    conversationId = conversationId,
+                    messageId = messageId,
+                    selectedText = selected,
+                )
+            }
+            val notice = result.noticeText() ?: return@launch
+            _state.update { it.copy(excerptNotice = notice) }
         }
-        val lines = clipped.lines()
-        val truncated = raw.length > QUOTE_MAX_CHARS || lines.size > QUOTE_MAX_LINES
-        val quote = if (lines.size > QUOTE_MAX_LINES) {
-            lines.take(QUOTE_MAX_LINES).joinToString("\n") { "> $it" } + "\n> …"
-        } else {
-            lines.joinToString("\n") { "> $it" }
+    }
+
+    private fun appendSelectionDraft(action: SelectionAction, text: String) {
+        if (_state.value.clarifyPhase != ClarifyPhase.IDLE) {
+            _state.update { it.copy(excerptNotice = "正在等待确认，暂时无法写入输入框") }
+            return
         }
-        return quote to truncated
+        if (_state.value.editingMessageId != null) {
+            _state.update { it.copy(excerptNotice = "正在编辑历史消息，暂时无法写入输入框") }
+            return
+        }
+        val draft = selectionDraft(action, text) ?: return
+        if (draft.isBlank()) return
+        val notice = selectionTruncationNotice(text)
+        _state.update {
+            it.copy(
+                input = appendWithSpacing(it.input, draft),
+                error = null,
+                excerptNotice = notice ?: it.excerptNotice,
+            )
+        }
     }
 
     fun startEdit(messageId: String) {
@@ -3988,8 +4034,9 @@ class ChatViewModel(
         private const val INITIAL_MESSAGE_LIMIT = 30
         private const val MESSAGE_PAGE_SIZE = 30
         private const val CONVERSATION_SEARCH_DEBOUNCE_MS = 250L
-        private const val QUOTE_MAX_CHARS = 600
-        private const val QUOTE_MAX_LINES = 12
+        // 与划词动作共用同一组上限，避免消息级引用与选区引用出现两套截断规则。
+        private const val QUOTE_MAX_CHARS = SELECTION_QUOTE_MAX_CHARS
+        private const val QUOTE_MAX_LINES = SELECTION_QUOTE_MAX_LINES
         private const val STREAM_PERSIST_INTERVAL_MS = 5_000L
         private const val STREAM_UI_INTERVAL_MS = 50L
         private const val CLARIFY_TIMEOUT_MS = 8_000L
@@ -4013,6 +4060,7 @@ class ChatViewModel(
                     networkStatus = container.networkStatus,
                     usageRecorder = container.usageRecorder,
                     usageRepository = container.usageRepository,
+                    excerptRepository = container.excerptRepository,
                     recoverLocalData = container::recoverLocalData,
                 )
             }
