@@ -49,7 +49,9 @@ import com.paperchat.data.EnabledModel
 import com.paperchat.data.ExpertEntity
 import com.paperchat.data.SearchMode
 import com.paperchat.network.search.SearchKind
+import com.paperchat.ui.component.ModelBrandIcon
 import com.paperchat.ui.component.PaperSwitch
+import com.paperchat.ui.component.modelBrandOf
 import com.paperchat.ui.theme.PaperTheme
 
 private const val STACKED_FONT_SCALE = 1.9f
@@ -62,6 +64,8 @@ fun ChatHeading(
     activeModelId: String?,
     modelOptions: List<EnabledModel>,
     onSelectModel: (String, String) -> Unit,
+    activeProviderName: String? = null,
+    activeModelApiName: String? = null,
     reasoningEffort: String? = null,
     supportsReasoningEffort: Boolean = false,
     onSelectReasoningEffort: (String?) -> Unit = {},
@@ -107,6 +111,8 @@ fun ChatHeading(
                 ModelLabel(
                     activeModelName = activeModelName,
                     activeModelId = activeModelId,
+                    activeProviderName = activeProviderName,
+                    activeModelApiName = activeModelApiName,
                     options = modelOptions,
                     onSelect = onSelectModel,
                     reasoningEffort = reasoningEffort,
@@ -144,6 +150,8 @@ fun ChatHeading(
             ModelLabel(
                 activeModelName = activeModelName,
                 activeModelId = activeModelId,
+                activeProviderName = activeProviderName,
+                activeModelApiName = activeModelApiName,
                 options = modelOptions,
                 onSelect = onSelectModel,
                 reasoningEffort = reasoningEffort,
@@ -323,6 +331,8 @@ private fun ExpertLabel(
 private fun ModelLabel(
     activeModelName: String,
     activeModelId: String?,
+    activeProviderName: String?,
+    activeModelApiName: String?,
     options: List<EnabledModel>,
     onSelect: (String, String) -> Unit,
     reasoningEffort: String?,
@@ -334,42 +344,43 @@ private fun ModelLabel(
     val colors = PaperTheme.colors
     var open by remember { mutableStateOf(false) }
     var reasoningOpen by remember { mutableStateOf(false) }
-    val shape = RoundedCornerShape(50)
     val labelAlpha = opacity * if (enabled) 1f else 0.45f
+    val hasModel = activeModelName.isNotBlank()
 
     Box {
-        Row(
+        Box(
             modifier = Modifier
-                .minimumInteractiveComponentSize()
-                .clip(shape)
+                .size(48.dp)
+                .clip(CircleShape)
+                .semantics {
+                    contentDescription = if (hasModel) {
+                        "选择模型，当前 $activeModelName"
+                    } else {
+                        "选择模型"
+                    }
+                }
                 .clickable(enabled = enabled, role = Role.Button) {
                     reasoningOpen = false
                     open = true
                 },
-            verticalAlignment = Alignment.CenterVertically,
+            contentAlignment = Alignment.Center,
         ) {
-            Row(
+            Box(
                 modifier = Modifier
-                    .heightIn(min = HEADING_CONTROL_HEIGHT)
-                    .paperGlass(shape, opacity)
-                    .padding(horizontal = 7.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                    .size(HEADING_CONTROL_HEIGHT)
+                    .paperGlass(CircleShape, opacity),
+                contentAlignment = Alignment.Center,
             ) {
-                Text(
-                    text = activeModelName.ifBlank { "选择模型" },
-                    style = MaterialTheme.typography.labelMedium,
-                    color = colors.inkSecondary.copy(alpha = labelAlpha),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.widthIn(
-                        max = if (LocalDensity.current.fontScale >= STACKED_FONT_SCALE) 168.dp else 108.dp,
+                ModelBrandIcon(
+                    brand = modelBrandOf(
+                        providerName = activeProviderName,
+                        modelName = activeModelName,
+                        apiName = activeModelApiName,
                     ),
-                )
-                Spacer(Modifier.width(3.dp))
-                Text(
-                    text = "▾",
-                    style = MaterialTheme.typography.labelMedium.copy(fontSize = 9.sp),
-                    color = colors.inkTertiary.copy(alpha = labelAlpha),
+                    label = activeModelName,
+                    tint = (if (hasModel) colors.inkSecondary else colors.inkTertiary)
+                        .copy(alpha = labelAlpha),
+                    modifier = Modifier.size(18.dp),
                 )
             }
         }
@@ -423,6 +434,22 @@ private fun ModelLabel(
                                         modifier = Modifier.size(14.dp),
                                     )
                                 }
+                            },
+                            leadingIcon = {
+                                ModelBrandIcon(
+                                    brand = modelBrandOf(
+                                        providerName = option.providerName,
+                                        modelName = option.model.displayName,
+                                        apiName = option.model.apiName,
+                                    ),
+                                    label = option.model.displayName,
+                                    tint = if (option.model.id == activeModelId) {
+                                        colors.accent
+                                    } else {
+                                        colors.inkSecondary
+                                    },
+                                    modifier = Modifier.size(16.dp),
+                                )
                             },
                             onClick = {
                                 onSelect(option.model.providerId, option.model.id)

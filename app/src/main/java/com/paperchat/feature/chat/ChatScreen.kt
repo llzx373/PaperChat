@@ -1185,6 +1185,8 @@ private fun ChatPage(
                     title = state.title,
                     activeModelName = state.activeModel?.displayName ?: "",
                     activeModelId = state.activeModel?.id,
+                    activeProviderName = state.activeProvider?.name,
+                    activeModelApiName = state.activeModel?.apiName,
                     modelOptions = state.enabledModels,
                     onSelectModel = viewModel::selectModel,
                     reasoningEffort = state.generationOverrides?.reasoningEffort

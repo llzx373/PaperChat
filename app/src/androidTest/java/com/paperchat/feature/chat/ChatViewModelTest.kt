@@ -34,6 +34,7 @@ import com.paperchat.network.LlmClient
 import com.paperchat.network.LlmClientFactory
 import com.paperchat.network.NetworkStatus
 import com.paperchat.network.ToolDefinition
+import com.paperchat.network.map.AmapWebClient
 import com.paperchat.network.search.SearchService
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -109,6 +110,7 @@ class ChatViewModelTest {
                     storageManager = StorageManager(context),
                     attachmentProcessor = AttachmentProcessor(context, attachmentStore),
                     networkStatus = NetworkStatus { online },
+                    amapWebClient = AmapWebClient(),
                 ) as T
             }
         }

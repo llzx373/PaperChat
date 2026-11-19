@@ -43,7 +43,7 @@ class ChatHeaderTest {
         }
 
         compose.onNodeWithText("论文阅读").assertIsDisplayed()
-        compose.onNodeWithText("deepseek-flash").assertIsDisplayed()
+        compose.onNodeWithContentDescription("选择模型，当前 deepseek-flash").assertIsDisplayed()
         compose.onNodeWithContentDescription("对话设置").performClick()
 
         assertThat(opened).isTrue()
@@ -67,7 +67,7 @@ class ChatHeaderTest {
             }
         }
 
-        compose.onNodeWithText("deepseek-reasoner").performClick()
+        compose.onNodeWithContentDescription("选择模型，当前 deepseek-reasoner").performClick()
         compose.onNodeWithText("中").assertIsDisplayed()
         compose.onNodeWithText("思考级别").performClick()
         compose.onNodeWithText("高").performClick()
@@ -134,9 +134,10 @@ class ChatHeaderTest {
 
         compose.onNodeWithText("论文阅读").assertIsDisplayed()
         compose.onNodeWithText("专家").assertIsDisplayed()
-        compose.onNodeWithText("deepseek-flash").assertIsDisplayed()
-        val modelBounds = compose.onNodeWithText("deepseek-flash").getUnclippedBoundsInRoot()
-        assertThat((modelBounds.right - modelBounds.left).value).isGreaterThan(140f)
+        val modelButton = compose.onNodeWithContentDescription("选择模型，当前 deepseek-flash")
+        modelButton.assertIsDisplayed()
+        val modelBounds = modelButton.getUnclippedBoundsInRoot()
+        assertThat((modelBounds.right - modelBounds.left).value).isAtMost(48f)
     }
 
     @Test
@@ -157,7 +158,7 @@ class ChatHeaderTest {
         compose.onNodeWithText("专家").performClick()
         compose.onNodeWithText("管理专家…").assertDoesNotExist()
 
-        compose.onNodeWithText("deepseek-flash").performClick()
+        compose.onNodeWithContentDescription("选择模型，当前 deepseek-flash").performClick()
         compose.onNodeWithText("还没有启用模型").assertDoesNotExist()
     }
 
