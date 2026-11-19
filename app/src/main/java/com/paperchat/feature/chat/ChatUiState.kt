@@ -193,6 +193,10 @@ data class ChatUiState(
     val error: String? = null,
     val searchNotice: String? = null,
     val excerptNotice: String? = null,
+    // R-11：宽屏左栏切换会话时的行内提示与加载失败态（不写 Room，仅界面状态）。
+    val paneNotice: String? = null,
+    val paneError: String? = null,
+    val paneErrorConversationId: String? = null,
 ) {
     val allowsSearch: Boolean
         get() = activeExpert?.let {

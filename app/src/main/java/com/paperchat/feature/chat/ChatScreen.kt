@@ -6,6 +6,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -16,6 +17,7 @@ import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -100,9 +102,11 @@ import com.paperchat.feature.providers.ProvidersViewModel
 import com.paperchat.network.NetworkSecurity
 import com.paperchat.ui.markdown.MarkdownSelectionAction
 import com.paperchat.ui.motion.InkPageTransition
+import com.paperchat.ui.motion.InkTransitionDefaults
 import com.paperchat.ui.motion.LocalMotionScale
 import com.paperchat.ui.motion.PageTransitionMotion
 import com.paperchat.ui.motion.PaperEase
+import com.paperchat.ui.motion.inkDissolve
 import com.paperchat.ui.component.PaperAdaptivePage
 import com.paperchat.ui.motion.paperEmerge
 import com.paperchat.ui.paper.PaperSurface
@@ -151,6 +155,8 @@ fun ChatScreen(
     val colors = PaperTheme.colors
     val activity = androidx.activity.compose.LocalActivity.current
     val listState = rememberLazyListState()
+    // R-11：左栏独立的列表滚动位置，与右侧消息列表互不影响（rememberLazyListState 自带 saveable）。
+    val paneListState = rememberLazyListState()
     val emergedMessageIds = remember { mutableStateMapOf<String, Unit>() }
 
     var page by remember { mutableStateOf<PaperPage?>(null) }
@@ -212,55 +218,6 @@ fun ChatScreen(
         listState.scrollToItem(headerCount + state.messages.size)
     }
 
-    BackHandler(enabled = page != null && page != PaperPage.Chat) {
-        when (val current = page) {
-            is PaperPage.ProviderDetail -> {
-                providersViewModel.closeProvider()
-                navigateTo(PaperPage.Providers, PageTransitionMotion.EXIT_TO_RIGHT)
-            }
-
-            is PaperPage.ExpertDetail -> navigateTo(
-                PaperPage.Experts(current.fromChat),
-                PageTransitionMotion.EXIT_TO_RIGHT,
-            )
-
-            is PaperPage.Experts -> navigateTo(
-                if (current.fromChat) PaperPage.Chat else PaperPage.Settings,
-                PageTransitionMotion.EXIT_TO_RIGHT,
-            )
-
-            is PaperPage.Library -> navigateTo(
-                if (current.fromChat) PaperPage.Chat else PaperPage.Settings,
-                PageTransitionMotion.EXIT_TO_RIGHT,
-            )
-
-            PaperPage.AddProvider, PaperPage.Providers -> navigateTo(
-                if (current == PaperPage.AddProvider) PaperPage.Providers else PaperPage.Settings,
-                PageTransitionMotion.EXIT_TO_RIGHT,
-            )
-
-            PaperPage.SearchProviders, PaperPage.UsageStats -> navigateTo(
-                PaperPage.Settings,
-                PageTransitionMotion.EXIT_TO_RIGHT,
-            )
-
-            PaperPage.ModelPrices -> navigateTo(PaperPage.UsageStats, PageTransitionMotion.EXIT_TO_RIGHT)
-
-            PaperPage.Memory -> navigateTo(PaperPage.Settings, PageTransitionMotion.EXIT_TO_RIGHT)
-
-            PaperPage.Settings -> navigateTo(PaperPage.Chat, PageTransitionMotion.EXIT_TO_RIGHT)
-            PaperPage.Excerpts -> navigateTo(
-                PaperPage.Conversations,
-                PageTransitionMotion.EXIT_TO_RIGHT,
-            )
-
-            PaperPage.Conversations -> navigateTo(PaperPage.Chat, PageTransitionMotion.EXIT_TO_LEFT)
-            PaperPage.Map -> navigateTo(PaperPage.Chat, PageTransitionMotion.EXIT_TO_RIGHT)
-            PaperPage.Onboarding, null -> Unit
-            else -> navigateTo(PaperPage.Chat, PageTransitionMotion.EXIT_TO_RIGHT)
-        }
-    }
-
     val motion = LocalMotionScale.current
     val paperScale by animateFloatAsState(
         targetValue = if (revealed) 1f else 0.972f,
@@ -273,11 +230,73 @@ fun ChatScreen(
         label = "paperAlpha",
     )
 
-    Box(
+    BoxWithConstraints(
         Modifier
             .fillMaxSize()
             .background(colors.paperBottom),
     ) {
+        // FR-R11-01：用可用宽度（系统栏已在外层扣掉）判定断点，不读物理折叠状态。
+        val twoPane = isTwoPaneWidth(maxWidth)
+
+        // FR-R11-04：变宽后手机布局下的「纸页」全页列表自动关闭回到聊天，避免与左栏重复；
+        // 变窄只恢复菜单入口，不自动打开列表。
+        LaunchedEffect(twoPane, page) {
+            if (twoPane && page == PaperPage.Conversations) {
+                viewModel.setConversationQuery("")
+                navigateTo(PaperPage.Chat, PageTransitionMotion.EXIT_TO_LEFT)
+            }
+        }
+
+        BackHandler(enabled = page != null && page != PaperPage.Chat) {
+            when (val current = page) {
+                is PaperPage.ProviderDetail -> {
+                    providersViewModel.closeProvider()
+                    navigateTo(PaperPage.Providers, PageTransitionMotion.EXIT_TO_RIGHT)
+                }
+
+                is PaperPage.ExpertDetail -> navigateTo(
+                    PaperPage.Experts(current.fromChat),
+                    PageTransitionMotion.EXIT_TO_RIGHT,
+                )
+
+                is PaperPage.Experts -> navigateTo(
+                    if (current.fromChat) PaperPage.Chat else PaperPage.Settings,
+                    PageTransitionMotion.EXIT_TO_RIGHT,
+                )
+
+                is PaperPage.Library -> navigateTo(
+                    if (current.fromChat) PaperPage.Chat else PaperPage.Settings,
+                    PageTransitionMotion.EXIT_TO_RIGHT,
+                )
+
+                PaperPage.AddProvider, PaperPage.Providers -> navigateTo(
+                    if (current == PaperPage.AddProvider) PaperPage.Providers else PaperPage.Settings,
+                    PageTransitionMotion.EXIT_TO_RIGHT,
+                )
+
+                PaperPage.SearchProviders, PaperPage.UsageStats -> navigateTo(
+                    PaperPage.Settings,
+                    PageTransitionMotion.EXIT_TO_RIGHT,
+                )
+
+                PaperPage.ModelPrices -> navigateTo(PaperPage.UsageStats, PageTransitionMotion.EXIT_TO_RIGHT)
+
+                PaperPage.Memory -> navigateTo(PaperPage.Settings, PageTransitionMotion.EXIT_TO_RIGHT)
+
+                PaperPage.Settings -> navigateTo(PaperPage.Chat, PageTransitionMotion.EXIT_TO_RIGHT)
+                PaperPage.Excerpts -> navigateTo(
+                    // 宽屏没有全页会话列表，摘抄本返回直接回双栏聊天。
+                    if (twoPane) PaperPage.Chat else PaperPage.Conversations,
+                    PageTransitionMotion.EXIT_TO_RIGHT,
+                )
+
+                PaperPage.Conversations -> navigateTo(PaperPage.Chat, PageTransitionMotion.EXIT_TO_LEFT)
+                PaperPage.Map -> navigateTo(PaperPage.Chat, PageTransitionMotion.EXIT_TO_RIGHT)
+                PaperPage.Onboarding, null -> Unit
+                else -> navigateTo(PaperPage.Chat, PageTransitionMotion.EXIT_TO_RIGHT)
+            }
+        }
+
         PaperSurface(
             modifier = Modifier
                 .fillMaxSize()
@@ -308,9 +327,114 @@ fun ChatScreen(
                             navigateTo(PaperPage.Chat, PageTransitionMotion.EXIT_TO_RIGHT)
                         },
                     )
+                } else if (current == PaperPage.Chat) {
+                    // FR-R11-01：聊天页走自适应容器 —— 单栏与 PaperAdaptivePage 一致，宽屏左侧常驻会话列表。
+                    AdaptiveChatScaffold(
+                        pane = {
+                            ConversationPane(
+                                conversations = if (state.conversationQuery.isBlank()) {
+                                    state.conversations
+                                } else {
+                                    state.conversationSearchResults
+                                },
+                                archivedConversations = state.archivedConversations,
+                                snippets = state.conversationSearchSnippets,
+                                currentId = state.conversationId,
+                                query = state.conversationQuery,
+                                searchHistory = state.searchHistory,
+                                excerptCount = excerptsState.totalCount,
+                                onQueryChange = viewModel::setConversationQuery,
+                                onClearSearchHistory = viewModel::clearSearchHistory,
+                                onOpenExcerpts = {
+                                    navigateTo(
+                                        PaperPage.Excerpts,
+                                        PageTransitionMotion.COVER_FROM_RIGHT,
+                                    )
+                                },
+                                onNew = {
+                                    viewModel.setConversationQuery("")
+                                    viewModel.newConversation()
+                                },
+                                onOpenSettings = {
+                                    navigateTo(
+                                        PaperPage.Settings,
+                                        PageTransitionMotion.COVER_FROM_RIGHT,
+                                    )
+                                },
+                                onSelect = viewModel::selectConversationInPane,
+                                onDelete = { id ->
+                                    // FR-R11-06：删除当前会话后左栏接着选中下一个会话；
+                                    // 先删再选，避免切换时把已删会话的草稿写回库里。
+                                    val next = state.conversations.firstOrNull { it.id != id }?.id
+                                        ?: state.archivedConversations.firstOrNull { it.id != id }?.id
+                                    viewModel.deleteConversation(
+                                        id,
+                                        nextConversationId = if (id == state.conversationId) {
+                                            next
+                                        } else {
+                                            null
+                                        },
+                                    )
+                                },
+                                onRename = viewModel::renameConversation,
+                                onSetPinned = viewModel::setConversationPinned,
+                                onSetArchived = viewModel::setConversationArchived,
+                                onPrepareExport = viewModel::prepareExport,
+                                onPrepareBundleExport = viewModel::prepareBundleExport,
+                                onClearAll = viewModel::clearAllConversations,
+                                listState = paneListState,
+                            )
+                        },
+                    ) { twoPane ->
+                        ChatPage(
+                            state = state,
+                            viewModel = viewModel,
+                            listState = listState,
+                            showConversationMenu = !twoPane,
+                            animatePaneSwap = twoPane,
+                            emergedMessageIds = emergedMessageIds.keys,
+                            animateEmptyEntrance = !emptyChatEmerged,
+                            onEmptyChatEmerged = { emptyChatEmerged = true },
+                            onMessageEmerged = { emergedMessageIds[it] = Unit },
+                            mapPlaceCount = mapPlaces.size,
+                            onOpenMap = {
+                                navigateTo(PaperPage.Map, PageTransitionMotion.COVER_FROM_RIGHT)
+                            },
+                            focusCitation = focusCitation,
+                            focusExcerptMessage = focusExcerpt
+                                ?.takeIf { it.first == state.conversationId }
+                                ?.second,
+                            onFocusConsumed = {
+                                focusCitation = null
+                                focusExcerpt = null
+                            },
+                            onOpenConversations = {
+                                navigateTo(PaperPage.Conversations, PageTransitionMotion.COVER_FROM_LEFT)
+                            },
+                            onNewChat = { viewModel.newConversation() },
+                            onOpenSettings = {
+                                navigateTo(PaperPage.Settings, PageTransitionMotion.COVER_FROM_RIGHT)
+                            },
+                            onOpenExperts = {
+                                viewModel.clearError()
+                                navigateTo(
+                                    PaperPage.Experts(fromChat = true),
+                                    PageTransitionMotion.COVER_FROM_RIGHT,
+                                )
+                            },
+                            onOpenLibrary = {
+                                navigateTo(
+                                    PaperPage.Library(fromChat = true),
+                                    PageTransitionMotion.COVER_FROM_RIGHT,
+                                )
+                            },
+                        )
+                    }
                 } else {
                 PaperAdaptivePage {
                 when (current) {
+                    PaperPage.Chat -> Unit
+
                     PaperPage.Onboarding -> OnboardingPage(
                         hasModel = state.activeServiceReady,
                         onStart = {
@@ -320,48 +444,6 @@ fun ChatScreen(
                         onConfigure = {
                             viewModel.completeOnboarding()
                             navigateTo(PaperPage.Providers, PageTransitionMotion.COVER_FROM_RIGHT)
-                        },
-                    )
-
-                    PaperPage.Chat -> ChatPage(
-                        state = state,
-                        viewModel = viewModel,
-                        listState = listState,
-                        emergedMessageIds = emergedMessageIds.keys,
-                        animateEmptyEntrance = !emptyChatEmerged,
-                        onEmptyChatEmerged = { emptyChatEmerged = true },
-                        onMessageEmerged = { emergedMessageIds[it] = Unit },
-                        mapPlaceCount = mapPlaces.size,
-                        onOpenMap = {
-                            navigateTo(PaperPage.Map, PageTransitionMotion.COVER_FROM_RIGHT)
-                        },
-                        focusCitation = focusCitation,
-                        focusExcerptMessage = focusExcerpt
-                            ?.takeIf { it.first == state.conversationId }
-                            ?.second,
-                        onFocusConsumed = {
-                            focusCitation = null
-                            focusExcerpt = null
-                        },
-                        onOpenConversations = {
-                            navigateTo(PaperPage.Conversations, PageTransitionMotion.COVER_FROM_LEFT)
-                        },
-                        onNewChat = { viewModel.newConversation() },
-                        onOpenSettings = {
-                            navigateTo(PaperPage.Settings, PageTransitionMotion.COVER_FROM_RIGHT)
-                        },
-                        onOpenExperts = {
-                            viewModel.clearError()
-                            navigateTo(
-                                PaperPage.Experts(fromChat = true),
-                                PageTransitionMotion.COVER_FROM_RIGHT,
-                            )
-                        },
-                        onOpenLibrary = {
-                            navigateTo(
-                                PaperPage.Library(fromChat = true),
-                                PageTransitionMotion.COVER_FROM_RIGHT,
-                            )
                         },
                     )
 
@@ -398,7 +480,7 @@ fun ChatScreen(
                             viewModel.newConversation()
                             navigateTo(PaperPage.Chat, PageTransitionMotion.COVER_FROM_RIGHT)
                         },
-                        onDelete = viewModel::deleteConversation,
+                        onDelete = { id -> viewModel.deleteConversation(id) },
                         onRename = viewModel::renameConversation,
                         onSetPinned = viewModel::setConversationPinned,
                         onSetArchived = viewModel::setConversationArchived,
@@ -414,7 +496,11 @@ fun ChatScreen(
                     PaperPage.Excerpts -> ExcerptsPage(
                         state = excerptsState,
                         onBack = {
-                            navigateTo(PaperPage.Conversations, PageTransitionMotion.EXIT_TO_RIGHT)
+                            // 宽屏没有全页会话列表，摘抄本返回直接回双栏聊天。
+                            navigateTo(
+                                if (twoPane) PaperPage.Chat else PaperPage.Conversations,
+                                PageTransitionMotion.EXIT_TO_RIGHT,
+                            )
                         },
                         onQueryChange = excerptsViewModel::setQuery,
                         onClearQuery = excerptsViewModel::clearQuery,
@@ -790,6 +876,8 @@ private fun ChatPage(
     state: ChatUiState,
     viewModel: ChatViewModel,
     listState: LazyListState,
+    showConversationMenu: Boolean = true,
+    animatePaneSwap: Boolean = false,
     emergedMessageIds: Set<String>,
     animateEmptyEntrance: Boolean,
     onEmptyChatEmerged: () -> Unit,
@@ -807,6 +895,25 @@ private fun ChatPage(
 ) {
     val focusRequester = remember { FocusRequester() }
     val hazeState = rememberHazeState()
+    // FR-R11-03：宽屏在左栏切换会话时，只让右栏内容层做一次 ≤180ms 的 inkDissolve，
+    // 顶栏标题与左栏选中态立即更新；手机布局（页面转场）下整段不生效。
+    val paneSwapProgress = remember { Animatable(1f) }
+    var paneSwapConversation by remember { mutableStateOf(state.conversationId) }
+    LaunchedEffect(state.conversationId) {
+        if (paneSwapConversation != state.conversationId) {
+            paneSwapConversation = state.conversationId
+            if (animatePaneSwap) {
+                paneSwapProgress.snapTo(0f)
+                paneSwapProgress.animateTo(
+                    targetValue = 1f,
+                    animationSpec = tween(
+                        durationMillis = InkTransitionDefaults.PaneSwapDurationMillis,
+                        easing = PaperEase,
+                    ),
+                )
+            }
+        }
+    }
     val keyboard = LocalSoftwareKeyboardController.current
     val scope = rememberCoroutineScope()
     val colors = PaperTheme.colors
@@ -1111,6 +1218,14 @@ private fun ChatPage(
         }
     }
 
+    // R-11：宽屏左栏切换会话时的行内提示（如「已停止当前回答」）自动淡出。
+    LaunchedEffect(state.paneNotice) {
+        if (state.paneNotice != null) {
+            kotlinx.coroutines.delay(3_000)
+            viewModel.clearPaneNotice()
+        }
+    }
+
     val density = LocalDensity.current
     val statusTop = WindowInsets.statusBars
         .asPaddingValues()
@@ -1138,7 +1253,14 @@ private fun ChatPage(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .hazeSource(hazeState),
+                .hazeSource(hazeState)
+                .then(
+                    if (animatePaneSwap) {
+                        Modifier.inkDissolve(progress = paneSwapProgress.value)
+                    } else {
+                        Modifier
+                    },
+                ),
         ) {
             if (state.settings.chatBackgroundUri.isNotBlank()) {
                 ChatBackgroundImage(
@@ -1388,6 +1510,22 @@ private fun ChatPage(
                             )
                         }
 
+                        // R-11：宽屏切换会话的提示与失败重试，都是行内提示条。
+                        state.paneNotice?.let { notice ->
+                            SearchNotice(
+                                message = notice,
+                                onDismiss = viewModel::clearPaneNotice,
+                            )
+                        }
+
+                        state.paneError?.let { notice ->
+                            SearchNotice(
+                                message = notice,
+                                onDismiss = viewModel::clearPaneError,
+                                onRetry = viewModel::retryPaneSelection,
+                            )
+                        }
+
                         if (state.editingMessageId != null && !clarifyBusy) {
                             Row(
                                 modifier = Modifier
@@ -1497,14 +1635,17 @@ private fun ChatPage(
                 .align(Alignment.TopCenter)
                 .onSizeChanged { topBarHeight = with(density) { it.height.toDp() } },
             start = {
-                PaperIcon(
-                    icon = Icons.Rounded.Menu,
-                    contentDescription = "纸页",
-                    onClick = onOpenConversations,
-                    glass = true,
-                    opacity = state.settings.chatButtonOpacity,
-                    enabled = !clarifyBusy,
-                )
+                // FR-R11-03：宽屏下左栏常驻，不再显示左上角「纸页」菜单图标。
+                if (showConversationMenu) {
+                    PaperIcon(
+                        icon = Icons.Rounded.Menu,
+                        contentDescription = "纸页",
+                        onClick = onOpenConversations,
+                        glass = true,
+                        opacity = state.settings.chatButtonOpacity,
+                        enabled = !clarifyBusy,
+                    )
+                }
             },
             center = {
                 ChatHeading(
@@ -1991,7 +2132,11 @@ private fun buildSelectionActions(
 }
 
 @Composable
-private fun SearchNotice(message: String, onDismiss: () -> Unit) {
+private fun SearchNotice(
+    message: String,
+    onDismiss: () -> Unit,
+    onRetry: (() -> Unit)? = null,
+) {
     val colors = PaperTheme.colors
     Row(
         modifier = Modifier
@@ -2008,6 +2153,14 @@ private fun SearchNotice(message: String, onDismiss: () -> Unit) {
                 .weight(1f)
                 .semantics { liveRegion = LiveRegionMode.Polite },
         )
+        if (onRetry != null) {
+            PaperTextButton(
+                text = "重试",
+                onClick = onRetry,
+                color = colors.accent,
+                style = MaterialTheme.typography.labelMedium,
+            )
+        }
         PaperTextButton(
             text = "知道了",
             onClick = onDismiss,

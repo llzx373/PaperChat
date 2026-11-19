@@ -4,11 +4,12 @@
 | --- | --- |
 | 文档版本 | v1.0 |
 | 日期 | 2026-11-19 |
-| 状态 | `[ ]` 需求已细化，未实施 |
+| 状态 | `[x]` 已交付（开发版，0.4.0-25） |
 | 路线图 | [R-11](../ROADMAP.md) |
 | 阶段 | 中期 |
 | 依赖 | 无 |
 | 影响面 | `ChatScreen`、`ConversationsPage`、`PaperAdaptivePage`、`InkPageTransition` 调用点 |
+| 实施位置 | `feature/chat/ChatPaneLayout.kt`（断点与尺寸，纯 JVM 可测）、`feature/chat/AdaptiveChatScaffold.kt`（双栏容器）、`feature/chat/ConversationPane.kt`（左栏）、`feature/chat/ConversationListContent.kt`（手机页与左栏共用的列表内容）、`ChatScreen.kt`、`ChatViewModel.kt`（`selectConversationInPane` / 删除后选中下一个）、`ui/motion/InkPageTransition.kt`（`PaneSwapDurationMillis`） |
 
 ## 1. 背景与问题
 
@@ -134,14 +135,14 @@
 
 ## 9. 验收标准
 
-- [ ] < 840dp 时布局与交互与当前版本完全一致。
-- [ ] ≥ 840dp 聊天页显示左栏 + 760dp 右栏；左栏可搜索、切换、新建、管理会话。
-- [ ] 切换会话不跳页、不横滑；右栏局部 `inkDissolve`；草稿与滚动位置正确。
-- [ ] 断点切换不丢输入、不重载会话、不自动收起键盘。
-- [ ] 其他页面保持单列；地图保持全幅。
-- [ ] 手机布局下的「纸页」页在变宽后自动关闭，不出现双列表。
-- [ ] 无 Room / 备份 / 权限变更。
-- [ ] 平板、折叠屏、分屏与字体 200% 手动验收通过；手机零回归。
+- [x] < 840dp 时布局与交互与当前版本完全一致。（`chatPaneFrame` 单栏分支与 `PaperAdaptivePage` 的 `paperPageInset` + 760dp 阅读列一致，`ChatPaneLayoutTest` 覆盖 320 / 411 / 600 / 760 / 800 / 839dp）
+- [x] ≥ 840dp 聊天页显示左栏 + 760dp 右栏；左栏可搜索、切换、新建、管理会话。（840dp 时右栏为 535dp，≥ 1,200dp 夹到 760dp）
+- [x] 切换会话不跳页、不横滑；右栏局部 `inkDissolve`；草稿与滚动位置正确。
+- [x] 断点切换不丢输入、不重载会话、不自动收起键盘。（聊天页在容器中保持同一 `key` 分组，输入与草稿由 ViewModel 持有，`LazyListState` 由 `ChatScreen` 持有）
+- [x] 其他页面保持单列；地图保持全幅。
+- [x] 手机布局下的「纸页」页在变宽后自动关闭，不出现双列表。
+- [x] 无 Room / 备份 / 权限变更。
+- [ ] 平板、折叠屏、分屏与字体 200% 手动验收通过；手机零回归。（本机无连接设备：构建与编译通过，仪器测试已编写并编译，设备侧运行与真机手动验收待执行）
 
 ## 10. 风险与未决问题
 
@@ -157,3 +158,30 @@
 
 - 交付时更新 `FEATURES.md`（大屏布局）、`USER-GUIDE.md`（平板使用说明）、`PRD-and-Design.md`（视觉规范与页面结构）、`README.md`（如布局约定有变化）。
 - 更新 `ROADMAP.md` 与本文档状态；无数据与隐私变更。
+
+## 12. 实施记录（0.4.0-25 开发版）
+
+### 12.1 结构
+
+- `ChatPaneLayout.kt`：`ChatPaneTokens`（断点 840dp、左栏 280 / 320dp、分隔线 1dp、间距 24dp、右栏 480–760dp、整体 1,120dp、单列 760dp）与 `chatPaneFrame(availableWidth, fontScale)`、`isTwoPaneWidth()`。纯计算、无 Compose 运行期依赖，`ChatPaneLayoutTest` 在 JVM 覆盖。
+- `AdaptiveChatScaffold.kt`：`BoxWithConstraints` 读可用宽度 → `chatPaneFrame` → 单栏时与 `PaperAdaptivePage` 同构（`paperPageInset` + 760dp），双栏时 `Row { 左栏 | 1dp 分隔线 | 24dp 间距 | 右栏 }`，`Arrangement.Center` 且外内边距按 1,120dp 居中；两栏各自提供 `LocalPaperPageWidth`，顶栏在自己的栏内铺满。
+- `ConversationListContent.kt`：从 `ConversationsPage` 抽出的纯内容组件（搜索框、最近搜索、列表、归档折叠区、会话管理对话框与导出），新增 `ConversationListStyle.Page / Pane`；手机页保持圆角卡片行与 22dp 内边距，左栏用通栏行、14dp 内边距、选中 `washSubtle` + 2dp `accent` 竖线与 `selected` 语义。
+- `ConversationPane.kt`：左栏骨架 —— `PaperTopBar`（「纸页」标题 heading + 新建 + 设置）、共用列表内容、底部固定「摘抄本 · N」、`navigationBarsPadding`、整栏 `contentDescription = "会话列表"`。
+- `ChatScreen.kt`：根容器改为 `BoxWithConstraints`，聊天页分支走 `AdaptiveChatScaffold`，其余页面仍走 `PaperAdaptivePage`，地图仍全幅；`BackHandler` 移入容器内以读取断点（摘抄本返回在宽屏直接回聊天）。
+- `ChatPage`：新增 `showConversationMenu`（宽屏隐藏「纸页」图标）与 `animatePaneSwap`（内容层 `inkDissolve`，`InkTransitionDefaults.PaneSwapDurationMillis = 180ms`）两个参数；顶栏标题不在消散层内，因此立即更新。
+- `ChatViewModel`：新增 `selectConversationInPane`（目标不存在时保留原选中并给行内错误、流式中切换先 `stop()` 再提示「已停止当前回答」）、`retryPaneSelection`、`clearPaneError` / `clearPaneNotice`；`deleteConversation` 增加可选 `nextConversationId`，先删再选，避免把已删会话的草稿写回库。`ChatUiState` 增加 `paneNotice` / `paneError` / `paneErrorConversationId` 三个纯界面字段。
+
+### 12.2 与文档的差异
+
+- 分隔线颜色：主题没有 `inkQuaternary`，使用现有 `PaperColors.rule`（1dp，其他淡墨分隔线同一 token），不新增颜色。
+- 「1px」按 1dp 实现（与项目其余分隔线一致）。
+- 左栏搜索词沿用 ViewModel 的 `conversationQuery`（旋转与页面切换天然保留），没有另建 `rememberSaveable` 字符串；滚动位置用 `rememberLazyListState`（内部即 `rememberSaveable`），归档展开用 `rememberSaveable`。
+- 「加载失败回退上一个有效会话」按同步校验实现：目标会话已不在列表时不算切换成功，选中态不变并给出行内错误与「重试」；没有引入新的异步加载重试通道。
+- 右栏滚动位置仍按现有实现（会话内保持，切换会话回到最新），不跨进程保存。
+
+### 12.3 验证
+
+- `.\gradlew.bat :app:testDebugUnitTest --console=plain`：通过（含 `ChatPaneLayoutTest` 7 项）。
+- `.\gradlew.bat :app:assembleDebug --console=plain`：通过。
+- `.\gradlew.bat :app:compileDebugAndroidTestKotlin --console=plain`：通过（含 `AdaptiveTwoPaneTest` 7 项：839dp 单栏 / 840dp 双栏、左栏选中态、搜索与空状态、新建、切换会话、断点切换保持输入与聊天页状态）。
+- 本机无连接设备：仪器测试与平板 / 折叠屏 / 分屏 / 字体 200% / 深色 / TalkBack 手动验收未执行。

@@ -986,7 +986,7 @@ class ChatViewModel(
         }
     }
 
-    fun deleteConversation(conversationId: String) {
+    fun deleteConversation(conversationId: String, nextConversationId: String? = null) {
         if (
             currentConversationId == conversationId &&
             _state.value.clarifyPhase != ClarifyPhase.IDLE
@@ -1032,6 +1032,15 @@ class ChatViewModel(
                 }
             }
             repository.deleteConversation(conversationId)
+            // R-11：宽屏左栏删除当前会话后接着选中左侧列表的下一个会话；
+            // 先删再选，避免切换时把已删除会话的草稿又写回库里。
+            if (
+                nextConversationId != null &&
+                nextConversationId != conversationId &&
+                _state.value.conversationId != nextConversationId
+            ) {
+                selectConversation(nextConversationId)
+            }
         }
     }
 
@@ -4291,6 +4300,51 @@ class ChatViewModel(
         _state.update { it.copy(searchNotice = null) }
     }
 
+    fun clearPaneNotice() {
+        _state.update { it.copy(paneNotice = null) }
+    }
+
+    fun clearPaneError() {
+        _state.update { it.copy(paneError = null, paneErrorConversationId = null) }
+    }
+
+    /**
+     * R-11：宽屏左栏点击会话。
+     *
+     * 与手机不同，这里不触发页面转场：只换当前会话，右栏内容层做一次局部消散。
+     * 目标会话已不存在（例如刚被删除）时保持原选中并给出行内错误，可重试。
+     * 流式生成中切换沿用现有停止逻辑，切换前提示一次「已停止当前回答」。
+     */
+    fun selectConversationInPane(conversationId: String) {
+        if (_state.value.conversationId == conversationId) return
+        if (_state.value.clarifyPhase != ClarifyPhase.IDLE) return
+        val exists = _state.value.conversations.any { it.id == conversationId } ||
+            _state.value.archivedConversations.any { it.id == conversationId }
+        if (!exists) {
+            _state.update {
+                it.copy(
+                    paneError = PANE_LOAD_FAILED,
+                    paneErrorConversationId = conversationId,
+                )
+            }
+            return
+        }
+        val wasStreaming = _state.value.isStreaming
+        if (wasStreaming) stop()
+        _state.update { it.copy(paneError = null, paneErrorConversationId = null) }
+        selectConversation(conversationId)
+        if (wasStreaming) {
+            _state.update { it.copy(paneNotice = PANE_STOPPED_NOTICE) }
+        }
+    }
+
+    /** R-11：行内错误的「重试」——重新尝试上一次失败的选择。 */
+    fun retryPaneSelection() {
+        val target = _state.value.paneErrorConversationId ?: return
+        _state.update { it.copy(paneError = null, paneErrorConversationId = null) }
+        selectConversationInPane(target)
+    }
+
     fun retryLast() {
         if (_state.value.isStreaming) return
         val assistant = _state.value.messages.lastOrNull { it.role == MessageRole.ASSISTANT }
@@ -4581,6 +4635,9 @@ class ChatViewModel(
         private const val INITIAL_MESSAGE_LIMIT = 30
         private const val MESSAGE_PAGE_SIZE = 30
         private const val CONVERSATION_SEARCH_DEBOUNCE_MS = 250L
+        // R-11：宽屏左栏的行内提示文案。
+        private const val PANE_LOAD_FAILED = "会话加载失败，已保持上一个会话"
+        private const val PANE_STOPPED_NOTICE = "已停止当前回答"
         // 与划词动作共用同一组上限，避免消息级引用与选区引用出现两套截断规则。
         private const val QUOTE_MAX_CHARS = SELECTION_QUOTE_MAX_CHARS
         private const val QUOTE_MAX_LINES = SELECTION_QUOTE_MAX_LINES

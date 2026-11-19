@@ -642,7 +642,7 @@ backlog C-5。把当前会话里所有带坐标的地点标在一张交互地图
 - 地图：`TextureMapView` 只在 `AndroidView(factory, onRelease)` 内 `onCreate` / `onDestroy`，离开页面即释放，消息列表不常驻；套用 `mapPaperRenderEffect` 纸色滤镜；水印与审图号靠「地图底部留出导航栏 / 顶栏不覆盖左下角」保证不被遮挡。
 - **D-2 转场重入**：进入页面先渲染纸色占位，`LaunchedEffect` + `MAP_MOUNT_DELAY_MILLIS = 350L` 之后才把地图挂进组合树。页面覆盖转场在精简模式下约 264ms（480ms × 0.55），350ms 已跨过转场：进入时只剩一层 content，退出时残留的那一层还没到 350ms 就被移出组合，因此不会创建第二个 `MapView`（需求文档 §12.3）。
 - 标记与相机：每个地点一个 marker（`title` 为 `citation.title`，`snippet` 为地址或「N 处来源」，`setObject(citation)`）；`setOnMarkerClickListener` 读回 `citation.messageId` / `citation.idx`，回调 `onOpenPlace` 并返回 `true`（不弹高德信息窗）；全部点用 `LatLngBounds` + `newLatLngBounds(bounds, 96)` 适配，单点 `zoom = 15`。
-- **全幅特例**：地图页要横向出血，放在 `PaperAdaptivePage` **之外**（`if (current == PaperPage.Map) ConversationMapPage(...) else PaperAdaptivePage { when { … } }`），其余页面保持原来的 760dp 内容列。需求文档建议把 `PaperAdaptivePage` 下移到 11 个分支内部，那会触碰全部页面、回归面过大，因此只对地图页开例外；`when` 里保留一个不可达的 `PaperPage.Map -> Unit` 分支维持穷尽性。
+- **全幅特例**：地图页要横向出血，放在 `PaperAdaptivePage` **之外**（`if (current == PaperPage.Map) ConversationMapPage(...) else …`），其余页面保持原来的 760dp 内容列。R-11 之后对话页也离开了 `PaperAdaptivePage`，改走 `AdaptiveChatScaffold`（单栏时与 `PaperAdaptivePage` 同构），所以现在是「地图全幅 / 聊天自适应双栏 / 其余页面 `PaperAdaptivePage`」三段，`when` 里保留不可达的 `PaperPage.Map -> Unit` 与 `PaperPage.Chat -> Unit` 分支维持穷尽性。
 - 跳回与高亮：`ChatScreen` 持 `focusCitation: Pair<messageId, citationIdx>`，地图回调先写入它再 `EXIT_TO_RIGHT` 回对话页；`ChatPage` 用 `messageListIndex` + `listState.animateScrollToItem` 把目标消息滚进视野，滚完才置 `focusTarget` 并消费上游状态；`MessageItem` 新增 `focusCitationIdx` / `onFocusConsumed`，命中时复用既有的 `sourcesExpanded = true` + `highlighted = idx`（不新造高亮样式），随后消费。目标消息被历史裁剪时直接消费，不留悬空的高亮请求。
 - 不改数据库、备份格式与 `map_search` 工具行为，不申请定位权限；`apiKey` 参数与地点 / 路线查看器同一签名，原生地图由 manifest 的 `com.amap.api.v2.apikey` 初始化，Web Key 当前不参与渲染。
 - 测试：`ConversationMapLogicTest`（9 个用例）覆盖过滤（网页 / 路线 / 缺经纬度）、同坐标保留最近消息与 `sourceCount`、不同坐标不合并、合并后位置沿用首次出现、`messageListIndex` 的 header 偏移与消息缺失。
@@ -1190,7 +1190,7 @@ InkPageTransition(
   - `MapView` 必须随查看结束销毁；`InkPageTransition` 的 content lambda 在转场期间会为旧页与新页各渲染一次，页面内的 `AndroidView` 会被重建并重新拉瓦片（见 §9 风险表）。
   - 地图是「查看一份来源」的临时层，不是新页面；用 Dialog 不会打断消息滚动位置与阅读上下文。
 - 会话地图页（FR-MAP-09）是唯一进 `InkPageTransition` 的地图页：`PaperPage.Map` + `COVER_FROM_RIGHT` / `EXIT_TO_RIGHT`，返回键回到对话页。两处特例：
-  - **全幅特例**：地图页要横向出血，因此不套 `PaperAdaptivePage`，而是放在它的外面（`if (current == PaperPage.Map) ConversationMapPage(...) else PaperAdaptivePage { when (…) { … } }`）；其余页面仍共用 760dp 内容列，没有为此把 `PaperAdaptivePage` 下移到 11 个分支内部（那样会触碰全部页面、回归面过大）。`when` 内保留一个不可达的 `PaperPage.Map -> Unit` 分支维持穷尽性。
+  - **全幅特例**：地图页要横向出血，因此不套 `PaperAdaptivePage`，而是放在它的外面（`if (current == PaperPage.Map) ConversationMapPage(...) else …`）；R-11 之后对话页同样不套 `PaperAdaptivePage`，改用 `AdaptiveChatScaffold`（单栏时与 `PaperAdaptivePage` 同构，宽屏时双栏），其余页面仍共用 760dp 内容列。`when` 内保留不可达的 `PaperPage.Map -> Unit` 与 `PaperPage.Chat -> Unit` 分支维持穷尽性。
   - **D-2 延迟挂载**：进入后先铺纸色占位，`MAP_MOUNT_DELAY_MILLIS = 350L` 之后再创建 `TextureMapView`。页面覆盖转场在精简模式下约 264ms（480ms × 0.55），350ms 已跨过转场：进入时只剩一层 content，退出时残留那一层还没到 350ms 就被移出组合，避免 `AndroidView` 往返销毁重建。
 
 #### 典型场景
@@ -1244,6 +1244,7 @@ InkPageTransition(
 - 归档会话从主列表隐藏，列表底部「已归档（N）」展开查看；搜索仍覆盖归档会话并显示「已归档」标记。
 - 归档区之后是「摘抄本 · N」入口（`NavigationRow`，与设置页同一组件），无摘抄时计数为 0 仍显示。
 - 底部「清空全部会话」。
+- 宽屏（≥ 840dp）时同一份列表内容改为常驻左栏：`ConversationListContent` 由手机页与左栏共用，左栏去掉了返回按钮，摘抄本入口改为底部固定栏（见 4.5.7）。
 
 #### 4.5.5 设置与详情页
 
@@ -1260,12 +1261,18 @@ InkPageTransition(
 - 图片容器加 1dp 内描边。
 - 跟随系统，可手动覆盖；切换后使用对应的夜纸色值。
 
-#### 4.5.7 折叠屏与宽屏
+#### 4.5.7 折叠屏、宽屏与双栏（R-11）
 
-- 超过 760dp 后，聊天、会话、设置与详情页在同一张宽纸中居中，页面最大内容宽度 760dp。
-- 不拆分「会话列表 + 聊天」双栏，避免铰链切断阅读路径。
-- 顶栏保持纸面左右顶格；内容共享居中边界。
-- 宽屏只改变内容居中与留白，不缩小字体、不减少功能入口。
+- 断点按可用宽度判定（扣除系统栏后的窗口宽度）：`< 840dp` 保持单栏，行为与手机完全一致；`≥ 840dp` 聊天页进入双栏。横竖屏、分屏与折叠屏展开共用同一宽度规则，不读取物理折叠状态、不依赖铰链 API。
+- 双栏尺寸：左栏 280dp（系统字体 ≥ 150%，含 200%，时增宽到 320dp）；左栏与右栏之间是 1px `rule` 淡墨分隔线 + 24dp 间距；右栏宽度 = 可用宽度 − 左栏 − 分隔线 − 间距，夹在 **480–760dp**；整块内容最大 **1,120dp** 并水平居中（840dp 时右栏约 535dp，≥ 1,200dp 时为 760dp）。左右内边距沿用 `paperPageInset`，不使用 `PaperAdaptivePage` 的 760dp 单列限制。尺寸令牌集中在 `feature/chat/ChatPaneLayout.kt` 的 `ChatPaneTokens`，调用点不写死数字。
+- 左栏与右栏共用同一张纸：不画卡片、不加阴影；左栏不是抽屉，没有遮罩与滑入滑出动画，宽度变化时直接重排。
+- 左栏内容：顶部「纸页」+ 新建 + 设置；会话搜索（与手机页同一套本地搜索，250ms 防抖，搜索框不随列表滚动）；会话列表（排序、置顶标记、时间、预览、归档折叠区与手机页一致）；底部固定「摘抄本 · N」。选中态是 `washSubtle` 通栏 + 左侧 2dp `accent` 竖线，不使用圆角卡片；行高 ≥ 48dp。
+- 右栏就是原来的 `ChatPage`：宽屏隐藏左上角「纸页」菜单图标（列表常驻），地图 / 查找 / 新对话 / 设置保持；标题单行省略。
+- 切换会话不套页面转场：右栏只有内容层做一次 `Modifier.inkDissolve`（`InkTransitionDefaults.PaneSwapDurationMillis` = 180ms），顶栏标题与左栏选中态立即更新；不跳页、不横滑、不缩放。
+- 其他页面（设置、供应商、专家、搜索服务、使用统计、资料架）仍是 760dp 单列居中，不显示左栏；地图保持全幅。进入设置仍用 `COVER_FROM_RIGHT`，返回后回到双栏且左栏选中态保持。
+- 变宽时若手机布局的 `PaperPage.Conversations` 正打开，自动关闭并回到聊天（`EXIT_TO_LEFT`），避免出现两个列表；变窄只恢复顶栏菜单入口，不自动打开列表。
+- 断点切换只重排布局：不重建 ViewModel、不重载会话、不丢输入 / 草稿 / 滚动位置，也不自动收起键盘。
+- 无障碍：左栏有「会话列表」语义，选中项朗读「已选中」，标题为 heading；焦点顺序先左栏后右栏；深色「夜纸」下 1px `rule` 分隔线与 `washSubtle` 选中态沿用现有对比度标准。
 
 #### 4.5.8 摘抄本
 

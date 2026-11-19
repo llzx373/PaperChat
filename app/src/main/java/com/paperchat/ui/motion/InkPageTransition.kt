@@ -12,6 +12,9 @@ val LocalPageTransitionStyle = staticCompositionLocalOf { PageTransitionStyle.FA
 object InkTransitionDefaults {
     const val DurationMillis = 500
     const val PageCoverDurationMillis = 480
+
+    /** R-11：宽屏双栏内切换会话时右栏内容层的局部消散时长（≤ 180ms，不做页面转场）。 */
+    const val PaneSwapDurationMillis = 180
     const val OutFraction = 0.48f
     const val InDelayFraction = 0.52f
     const val HandoffFraction = 0.65f

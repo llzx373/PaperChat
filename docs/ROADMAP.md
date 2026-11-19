@@ -56,7 +56,7 @@
 | R-08 | 使用成本估算 | 中期 | BYOK 用户看得到每条回答花了多少 | 中 | [R-08](./roadmap/R-08-cost-estimate.md) | `[x]` |
 | R-09 | 长期记忆页 | 中期 | 跨会话的稳定偏好，可看可改可删 | 小–中 | [R-09](./roadmap/R-09-memory-page.md) | `[x]` |
 | R-10 | CSV / XLSX / PPTX 附件 | 中期 | 表格与演示文稿直接丢进来问 | 小–中 | [R-10](./roadmap/R-10-office-formats.md) | `[x]` |
-| R-11 | 平板与横屏双栏 | 中期 | 大屏阅读时列表与正文并存 | 中 | [R-11](./roadmap/R-11-adaptive-two-pane.md) | `[ ]` |
+| R-11 | 平板与横屏双栏 | 中期 | 大屏阅读时列表与正文并存 | 中 | [R-11](./roadmap/R-11-adaptive-two-pane.md) | `[x]` |
 | R-12 | 显式换模型重答 | 中期 | 失败或不满意的回答可换模型重来 | 小 | [R-12](./roadmap/R-12-explicit-model-switch.md) | `[ ]` |
 | R-13 | PDF 阅读页 | 远期 | 论文逐页阅读、选段提问 | 大 | [R-13](./roadmap/R-13-pdf-reader.md) | `[ ]` |
 | R-14 | 历史会话检索工具 | 远期 | 让模型在本地历史里找答案并给出处 | 大 | [R-14](./roadmap/R-14-history-search.md) | `[ ]` |
@@ -155,13 +155,14 @@
 - **验收**：中文 CSV、含引号与换行的字段解析正确；多工作表按顺序输出并标注表名；超大表格截断有提示；类型识别失败时回退为纯文本并提示。
 - **依赖**：`AttachmentProcessor`、`AttachmentKind`、附件展示与导出。
 
-### R-11 平板与横屏双栏 `[ ]`
+### R-11 平板与横屏双栏 `[x]`
 
+- **交付**：0.4.0-25 开发版。聊天页改走 `feature/chat/AdaptiveChatScaffold`，断点与尺寸集中在 `ChatPaneLayout.kt`（`ChatPaneTokens` / `chatPaneFrame`）：≥ 840dp 双栏（左栏 280dp、字体 ≥ 150% 时 320dp；1px `rule` 分隔线 + 24dp 间距；右栏 480–760dp；整体 ≤ 1,120dp 居中），< 840dp 与 `PaperAdaptivePage` 完全一致；其余页面仍单列居中，地图保持全幅。会话列表内容抽成 `ConversationListContent`，手机页 `ConversationsPage` 与左栏 `ConversationPane` 共用；左栏切换会话只换右栏内容（`inkDissolve`，`InkTransitionDefaults.PaneSwapDurationMillis` = 180ms），不调用 `navigateTo`、不触发页面转场。验证：JVM 单测 `ChatPaneLayoutTest`；仪器测试 `AdaptiveTwoPaneTest`（839 / 840dp、左栏选中态、搜索、新建、切换会话、断点切换保持输入，已编译、无设备未运行）；`testDebugUnitTest` / `assembleDebug` / `compileDebugAndroidTestKotlin` 通过。详见 [`FEATURES §2.9`](./FEATURES.md)、[`PRD §4.5.7`](./PRD-and-Design.md) 与 [R-11 文档](./roadmap/R-11-adaptive-two-pane.md)。
 - **痛点**：平板与横屏下正文仍是一条窄列，左侧空间被浪费；阅读长回答时缺少上下文导航。
-- **方案**：按窗口宽度分级。宽屏时左侧常驻会话列表或当前会话大纲，右侧保持 760dp 阅读列；窄屏行为完全不变。
-- **边界**：不引入底部 Tab、不新增顶栏按钮堆叠、不改变页面转场模块；双栏是布局而不是新导航栈。
-- **验收**：折叠 / 展开窗口时状态不丢；双栏下转场仍走 `InkPageTransition`；系统字体 200% 与横屏组合不截断；手机竖屏零回归。
-- **依赖**：`PaperAdaptivePage`、`WindowSizeClass`；需要真机与折叠屏验证。
+- **方案**：按窗口宽度分级：≥ 840dp 时左侧常驻会话列表、右侧保持最多 760dp 阅读列；窄屏行为完全不变。左栏不放大纲，长回答目录仍由 R-03 在消息内提供。
+- **边界**：不引入底部 Tab、三栏、拖拽分栏或新导航栈；不引入 Material3 Adaptive 或新导航库；不改变页面转场模块；其他页面不显示左栏，地图仍全幅。
+- **验收**：折叠 / 展开窗口时状态不丢；双栏下切换会话不跳页、草稿与滚动位置正确；页面转场仍走 `InkPageTransition`；系统字体 200% 与横屏组合不截断；手机竖屏零回归。
+- **依赖**：`PaperAdaptivePage`（其他页面复用）、`InkPageTransition` / `inkDissolve`、`ChatViewModel.selectConversation`；折叠屏、分屏与字体 200% 仍需真机人工验收。
 
 ### R-12 显式换模型重答 `[ ]`
 
