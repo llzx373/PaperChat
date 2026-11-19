@@ -22,8 +22,9 @@ internal object BackupCodec {
     /**
      * R-06：v4 增加资料架（`data.libraryDocuments` 与 `library/<id>/original.<ext>` 条目）。
      * R-08：v5 增加模型单价（`data.settings.modelPricesJson`），旧备份缺省空列表。
+     * R-09：v6 增加长期记忆（`data.settings.memoryEnabled` / `memoryText`），旧备份缺省 false / 空。
      */
-    const val FORMAT_VERSION = 5
+    const val FORMAT_VERSION = 6
     private const val MANIFEST_ENTRY = "manifest.json"
     private const val DATA_ENTRY = "data.json"
     private const val MAX_METADATA_BYTES = 64L * 1024 * 1024

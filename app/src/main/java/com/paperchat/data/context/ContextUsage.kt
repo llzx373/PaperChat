@@ -5,6 +5,8 @@ import com.paperchat.data.ContextCapsuleEntity
 import com.paperchat.data.MessageEntity
 import com.paperchat.data.MessageRole
 import com.paperchat.data.attachments.AttachmentBudget
+import com.paperchat.data.prompt.SystemPromptBuilder
+import com.paperchat.data.settings.MemoryText
 import kotlin.math.roundToInt
 
 const val CAPSULE_SUMMARY_PREFIX =
@@ -21,6 +23,11 @@ data class ContextUsage(
     val historyTokens: Int = 0,
     val capsuleTokens: Int = 0,
     val toolReserveTokens: Int = 0,
+    /**
+     * R-09：长期记忆块的 Token，**已包含在 [systemTokens] 内**，
+     * 用于在弹窗里单独说明「其中长期记忆」；不要再计入 usedTokens。
+     */
+    val memoryTokens: Int = 0,
     val budgetEnabled: Boolean = true,
 ) {
     val fraction: Float
@@ -59,6 +66,8 @@ object ContextUsageEstimator {
         recentToKeep: Int,
         forceCompact: Boolean = false,
         continuation: Boolean = false,
+        memoryEnabled: Boolean = false,
+        memoryText: String = "",
     ): ContextEstimate {
         val turns = history.filter { message ->
             (message.role == MessageRole.USER || message.role == MessageRole.ASSISTANT) &&
@@ -69,6 +78,12 @@ object ContextUsageEstimator {
                     )
         }
         val systemTokens = TokenEstimator.estimate(systemPrompt)
+        // R-09：记忆块已经拼进 systemPrompt，这里单独量一次用于「其中长期记忆」这一行；
+        // 只有开关开启且文本非空时 > 0，且不重复计入 usedTokens。
+        val memoryTokens = MemoryText.active(memoryEnabled, memoryText)
+            ?.let { SystemPromptBuilder.memoryBlock(it) }
+            ?.let { TokenEstimator.estimate(it) }
+            ?: 0
         val toolReserve = if (searchActive) ContextBudget.TOOL_PROMPT_RESERVE_TOKENS else 0
         val budget = if (budgetEnabled) {
             ContextBudget.inputBudget(
@@ -130,6 +145,7 @@ object ContextUsageEstimator {
                 historyTokens = historyTokens,
                 capsuleTokens = capsuleTokens,
                 toolReserveTokens = toolReserve,
+                memoryTokens = memoryTokens,
                 budgetEnabled = budgetEnabled,
             ),
             systemPrompt = systemPrompt,

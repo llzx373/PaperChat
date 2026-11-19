@@ -59,6 +59,7 @@ import com.paperchat.data.settings.DarkMode
 import com.paperchat.data.settings.FontScale
 import com.paperchat.data.settings.GenerationOverrides
 import com.paperchat.data.settings.GenerationParams
+import com.paperchat.data.settings.MemoryText
 import com.paperchat.data.settings.MotionScale
 import com.paperchat.data.settings.PaperTone
 import com.paperchat.data.settings.SettingsStore
@@ -321,6 +322,8 @@ class ChatViewModel(
         mapCity = settingsStore.mapCity,
         mapLatitude = settingsStore.mapLatitude,
         mapLongitude = settingsStore.mapLongitude,
+        memoryEnabled = settingsStore.memoryEnabled,
+        memoryText = settingsStore.memoryText,
     )
 
     private data class BootState(
@@ -401,10 +404,16 @@ class ChatViewModel(
                 val searchActive = expertAllowsSearch(snapshot.activeExpert) &&
                     SearchMode.isOn(snapshot.searchMode) &&
                     model.supportsTools
+                // R-09：记忆只随对话请求发送；这里是对话用量的预览，按同一套规则计入 systemTokens。
+                val memory = MemoryText.active(
+                    enabled = snapshot.settings.memoryEnabled,
+                    text = snapshot.settings.memoryText,
+                )
                 val baseSystem = SystemPromptBuilder.build(
                     snapshot.activeExpert,
                     continuation = false,
                     searchActive = searchActive,
+                    memory = memory,
                 )
                 val system = if (clarifications.isNotEmpty()) {
                     "$baseSystem\n\n${ClarifyProtocol.ECHO_RULE}"
@@ -423,6 +432,8 @@ class ChatViewModel(
                     searchActive = searchActive,
                     minKeep = MIN_KEEP_MESSAGES,
                     recentToKeep = snapshot.settings.compactRecentMessages,
+                    memoryEnabled = snapshot.settings.memoryEnabled,
+                    memoryText = snapshot.settings.memoryText,
                 ).usage
             }
             if (currentConversationId != conversationId) return@launch
@@ -4122,6 +4133,7 @@ class ChatViewModel(
             ),
             clarifyPrompt = updated.clarifyPrompt.trim()
                 .ifBlank { ClarifyProtocol.DEFAULT_PROMPT },
+            memoryText = MemoryText.truncate(updated.memoryText),
         )
 
         viewModelScope.launch {
@@ -4174,8 +4186,35 @@ class ChatViewModel(
                     latitude = normalized.mapLatitude,
                     longitude = normalized.mapLongitude,
                 )
+                settingsStore.saveMemory(
+                    enabled = normalized.memoryEnabled,
+                    text = normalized.memoryText,
+                )
             }
             _state.update { it.copy(settings = normalized, error = null) }
+            refreshContextUsage()
+        }
+    }
+
+    /**
+     * R-09：记忆页的 350ms 防抖自动保存。只写设置，不进入 Room、日志或统计；
+     * 变更只影响之后的请求，进行中的流式请求不改变系统提示。
+     */
+    fun saveMemory(enabled: Boolean, text: String) {
+        val normalizedText = MemoryText.truncate(text)
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                settingsStore.saveMemory(enabled = enabled, text = normalizedText)
+            }
+            _state.update {
+                it.copy(
+                    settings = it.settings.copy(
+                        memoryEnabled = enabled,
+                        memoryText = normalizedText,
+                    ),
+                )
+            }
+            // 记忆块是系统提示的一部分：重算用量，关掉开关后弹窗立即不再显示该行。
             refreshContextUsage()
         }
     }
@@ -4297,10 +4336,9 @@ class ChatViewModel(
     ): BuiltContext = withContext(Dispatchers.IO) {
         val searchActive = expertAllowsSearch(expert) && SearchMode.isOn(mode) && supportsTools
         val mapActive = expertAllowsMap(expert) && SearchMode.isOn(mode) && supportsTools
-        val reference = _state.value.settings.let { settings ->
-            settings.mapCity.takeIf { it.isNotBlank() }?.let {
-                SystemPromptBuilder.mapReferencePrompt(it, settings.mapLatitude, settings.mapLongitude)
-            }
+        val settings = _state.value.settings
+        val reference = settings.mapCity.takeIf { it.isNotBlank() }?.let {
+            SystemPromptBuilder.mapReferencePrompt(it, settings.mapLatitude, settings.mapLongitude)
         }
         val baseSystem = SystemPromptBuilder.build(
             expert = expert,
@@ -4308,6 +4346,12 @@ class ChatViewModel(
             searchActive = searchActive,
             mapActive = mapActive,
             mapReference = reference,
+            // R-09：只有对话请求携带长期记忆；澄清判定、上下文压缩、连接测试、
+            // 搜索工具声明等内部请求都不经过这里，因此不会注入用户画像。
+            memory = MemoryText.active(
+                enabled = settings.memoryEnabled,
+                text = settings.memoryText,
+            ),
         )
         val system = if (clarificationBlocks.isNotEmpty()) {
             "$baseSystem\n\n${ClarifyProtocol.ECHO_RULE}"
@@ -4329,6 +4373,8 @@ class ChatViewModel(
             recentToKeep = recentToKeep,
             forceCompact = forceCompact,
             continuation = continuation,
+            memoryEnabled = settings.memoryEnabled,
+            memoryText = settings.memoryText,
         )
         val plan = estimate.plan
 

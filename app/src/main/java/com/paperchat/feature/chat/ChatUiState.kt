@@ -73,6 +73,10 @@ data class ChatSettings(
     val mapCity: String = "",
     val mapLatitude: Double? = null,
     val mapLongitude: Double? = null,
+    /** R-09：长期记忆是否注入对话请求；关闭后编辑内容保留。 */
+    val memoryEnabled: Boolean = false,
+    /** R-09：用户手写的长期记忆，最多 4,000 字。 */
+    val memoryText: String = "",
 ) {
     val searchKind: SearchKind
         get() = SearchKind.fromId(searchProvider)

@@ -54,7 +54,7 @@
 | R-06 | 资料架 | 中期 | 文档一次导入、跨会话复用 | 中 | [R-06](./roadmap/R-06-document-library.md) | `[x]` |
 | R-07 | 来源阅读页 | 中期 | 不离开应用就能读来源并追问 | 中 | [R-07](./roadmap/R-07-source-reader.md) | `[ ]` |
 | R-08 | 使用成本估算 | 中期 | BYOK 用户看得到每条回答花了多少 | 中 | [R-08](./roadmap/R-08-cost-estimate.md) | `[x]` |
-| R-09 | 长期记忆页 | 中期 | 跨会话的稳定偏好，可看可改可删 | 小–中 | [R-09](./roadmap/R-09-memory-page.md) | `[ ]` |
+| R-09 | 长期记忆页 | 中期 | 跨会话的稳定偏好，可看可改可删 | 小–中 | [R-09](./roadmap/R-09-memory-page.md) | `[x]` |
 | R-10 | CSV / XLSX / PPTX 附件 | 中期 | 表格与演示文稿直接丢进来问 | 小–中 | [R-10](./roadmap/R-10-office-formats.md) | `[x]` |
 | R-11 | 平板与横屏双栏 | 中期 | 大屏阅读时列表与正文并存 | 中 | [R-11](./roadmap/R-11-adaptive-two-pane.md) | `[ ]` |
 | R-12 | 显式换模型重答 | 中期 | 失败或不满意的回答可换模型重来 | 小 | [R-12](./roadmap/R-12-explicit-model-switch.md) | `[ ]` |
@@ -137,8 +137,9 @@
 - **依赖**：`UsageRecordEntity`、设置存储与备份模型；单价表 UI 可放在模型编辑页。
 - **交付**（开发版）：`ModelPrice` / `ModelPrices`（`SettingsStore` key `model_prices`，无 Room 表）；纯函数 `data/usage/CostCalculator.kt`；价格编辑页 `PaperPage.ModelPrices`（统计页右上角「单价」进入，含历史模型与搜索）；统计页「估算成本」行与模型行金额、上下文弹窗「本会话估算成本」、单条回答 ` · ≈¥0.0042`；备份格式 v5（`settings.modelPricesJson`，REPLACE 替换 / MERGE 本地优先）。实施口径见 [R-08 文档](./roadmap/R-08-cost-estimate.md) 与 `PRD-and-Design.md` §3.10 FR-USAGE-02；JVM 单测 `CostCalculatorTest` / `ModelPricesTest` / `ModelPricesBackupTest`，Compose 仪器测试已编译，设备侧运行未执行。
 
-### R-09 长期记忆页 `[ ]`
+### R-09 长期记忆页 `[x]`
 
+- **交付**（开发版）：`SettingsStore` 新增 `memory_enabled` / `memory_text`（无 Room 表，写入按 Unicode 码点截断到 4,000 字）；`SystemPromptBuilder.build(memory)` 注入 `<user_profile>` 块（无专家「身份 → 记忆 → 排版 → 事实 → 附件 → 续写 → 搜索 → 地图 / 时间」，有专家「专家原文 → 记忆 → 已启用规则」，澄清判定 / 压缩 / 连接测试等内部请求不注入）；新页面 `PaperPage.Memory`（开关、多行编辑器、字数与 Token、清空二次确认、350ms 防抖自动保存）；`ContextUsage.memoryTokens` 与弹窗「其中长期记忆 ≈ N tokens」（已含在系统提示内，不重复计入）；备份格式 v6（REPLACE 用备份值，MERGE 本地优先且开关取 OR）。实施口径见 [R-09 文档](./roadmap/R-09-memory-page.md) 与 `PRD-and-Design.md` §3.2 FR-CHAT-11；JVM 单测 `MemoryPromptTest` / `MemoryUsageTest` / `MemoryBackupTest`，Compose 仪器测试已编译，设备侧运行未执行。
 - **痛点**：称呼、语言、职业、写作偏好每开一个新会话都要重复交代。专家解决的是「角色」，不是「我是谁」。
 - **方案**：设置中新增一页可编辑的「关于我」，若干条自由文本；开启后注入系统提示，并在上下文用量弹窗中单独列出占用。支持临时关闭，不改动历史请求。
 - **边界**：**不做静默自动记忆、不做后台抽取、不做向量检索**；内容只保存在本机，随备份导出；不覆盖专家提示词，只作为附加层；用户必须能看到实际注入了什么。

@@ -56,6 +56,9 @@ data class BackupSettings(
     val clarifyPrompt: String = ClarifyProtocol.DEFAULT_PROMPT,
     val clarifyProviderId: String = "",
     val clarifyModelId: String = "",
+    /** R-09：长期记忆开关与原文。旧备份缺省 false / 空文本。 */
+    val memoryEnabled: Boolean = false,
+    val memoryText: String = "",
     val generation: GenerationOverrides = GenerationOverrides(),
     val onboardingDone: Boolean = true,
     val expertDefaultId: String = "",

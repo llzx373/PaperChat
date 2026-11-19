@@ -83,7 +83,7 @@ class BackupCodecTest {
         )
         val restored = BackupCodec.read(ByteArrayInputStream(output.toByteArray()))
 
-        assertThat(restored.manifest.formatVersion).isEqualTo(5)
+        assertThat(restored.manifest.formatVersion).isEqualTo(6)
         assertThat(restored.manifest.clarificationCount).isEqualTo(1)
         assertThat(restored.data.clarifications.single().answersText)
             .isEqualTo("训练目标？ —— 增肌")
@@ -192,7 +192,7 @@ class BackupCodecTest {
         val archive = transformZip(validArchive()) { name, bytes ->
             when (name) {
                 "manifest.json" -> bytes.toString(Charsets.UTF_8)
-                    .replace("\"formatVersion\":5", "\"formatVersion\":2")
+                    .replace("\"formatVersion\":6", "\"formatVersion\":2")
                     .replace(",\"excerptCount\":0", "")
                     .replace(",\"libraryCount\":0", "")
                     .toByteArray(Charsets.UTF_8)
@@ -218,7 +218,7 @@ class BackupCodecTest {
         val archive = transformZip(validArchive()) { name, bytes ->
             when (name) {
                 "manifest.json" -> bytes.toString(Charsets.UTF_8)
-                    .replace("\"formatVersion\":5", "\"formatVersion\":3")
+                    .replace("\"formatVersion\":6", "\"formatVersion\":3")
                     .replace(",\"libraryCount\":0", "")
                     .toByteArray(Charsets.UTF_8)
 
@@ -242,7 +242,7 @@ class BackupCodecTest {
         val archive = transformZip(validArchive()) { name, bytes ->
             if (name == "manifest.json") {
                 bytes.toString(Charsets.UTF_8)
-                    .replace("\"formatVersion\":5", "\"formatVersion\":1")
+                    .replace("\"formatVersion\":6", "\"formatVersion\":1")
                     .replace(",\"clarificationCount\":0", "")
                     .replace(",\"excerptCount\":0", "")
                     .replace(",\"libraryCount\":0", "")
@@ -276,7 +276,7 @@ class BackupCodecTest {
     fun rejectsUnsupportedFormatVersion() {
         val archive = transformZip(validArchive()) { name, bytes ->
             if (name == "manifest.json") {
-                bytes.toString(Charsets.UTF_8).replace("\"formatVersion\":5", "\"formatVersion\":99")
+                bytes.toString(Charsets.UTF_8).replace("\"formatVersion\":6", "\"formatVersion\":99")
                     .toByteArray(Charsets.UTF_8)
             } else {
                 bytes
@@ -419,7 +419,7 @@ class BackupCodecTest {
             restoredFiles[entry] = input.readBytes()
         }
 
-        assertThat(restored.manifest.formatVersion).isEqualTo(5)
+        assertThat(restored.manifest.formatVersion).isEqualTo(6)
         assertThat(restored.manifest.libraryCount).isEqualTo(1)
         assertThat(restored.data.libraryDocuments.single()).isEqualTo(document)
         assertThat(restoredFiles["library/doc1/original.pdf"]).isEqualTo(byteArrayOf(5, 6, 7))

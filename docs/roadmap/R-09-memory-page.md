@@ -2,9 +2,9 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 文档版本 | v1.0 |
+| 文档版本 | v1.1 |
 | 日期 | 2026-11-19 |
-| 状态 | `[ ]` 需求已细化，未实施 |
+| 状态 | `[x]` 已交付（开发版；备份 v6，设备侧仪器测试未运行） |
 | 路线图 | [R-09](../ROADMAP.md) |
 | 阶段 | 中期 |
 | 依赖 | 备份格式升级 |
@@ -47,7 +47,7 @@
   - `memoryEnabled: Boolean`，默认 `false`。
   - `memoryText: String`，默认空，最多 4,000 字。
 - `ChatSettings` 增加同名字段，设置页可读写。
-- `BackupSettings` 增加 `memoryEnabled: Boolean = false`、`memoryText: String = ""`；备份格式提升到下一版本（基线 v2；与同批需求共用一次提升）。
+- `BackupSettings` 增加 `memoryEnabled: Boolean = false`、`memoryText: String = ""`；备份格式提升到下一版本（实际交付为 v5 → **v6**）。
 - 不新增 Room 表；记忆是设置数据。
 - 记忆文本 trim 后为空视为无记忆；开关关闭时即使有文本也不注入。
 - 超长处理：输入时硬限制 4,000 字（粘贴超出截断并提示「最多 4,000 字」）。
@@ -140,21 +140,21 @@
 | 类型 | 覆盖 |
 | --- | --- |
 | JVM 单测 | 注入顺序（无专家 / 有专家）、开关关闭、空文本、4,000 字截断、`</user_profile>` 转义、内部请求不注入、Token 估算 |
-| 备份测试 | 新格式往返、MERGE 本地优先与 OR 开关、REPLACE、v2 兼容 |
+| 备份测试 | 新格式往返、MERGE 本地优先与 OR 开关、REPLACE、v5 兼容 |
 | Compose 仪器测试 | 页面开关、编辑、字数、清空确认、自动保存、上下文弹窗记忆行 |
 | 手动 | 切换专家、切换供应商、关闭后下一轮生效、字体 200%、深色、TalkBack |
 | 隐私 | 抓包确认记忆随请求发送；日志无记忆内容 |
 
 ## 9. 验收标准
 
-- [ ] 开启并填写后，新请求的系统提示包含 `<user_profile>` 块，顺序符合 FR-R09-02。
-- [ ] 关闭或清空后，请求中不再出现记忆块与额外空行。
-- [ ] 4,000 字上限与截断提示正确；`</user_profile>` 不能提前闭合。
-- [ ] 上下文弹窗显示「其中长期记忆」，且不重复计入总用量。
-- [ ] 备份新格式往返后记忆与开关保留；MERGE 不覆盖本地非空记忆。
-- [ ] 内部澄清 / 压缩 / 连接测试请求不携带记忆。
-- [ ] 文档明确「每次请求都会发送」；无新增权限与网络请求。
-- [ ] 单测、备份测试、Compose 测试通过；字体 200% 与 TalkBack 手动验收通过。
+- [x] 开启并填写后，新请求的系统提示包含 `<user_profile>` 块，顺序符合 FR-R09-02（`MemoryPromptTest`）。
+- [x] 关闭或清空后，请求中不再出现记忆块与额外空行（`MemoryPromptTest`）。
+- [x] 4,000 字上限与截断提示正确；`</user_profile>` 不能提前闭合（`MemoryPromptTest` / `MemoryPageTest`）。
+- [x] 上下文弹窗显示「其中长期记忆」，且不重复计入总用量（`MemoryUsageTest` / `ContextUsageMemoryTest`）。
+- [x] 备份新格式往返后记忆与开关保留；MERGE 不覆盖本地非空记忆（`MemoryBackupTest`）。
+- [x] 内部澄清 / 压缩 / 连接测试请求不携带记忆（`MemoryPromptTest`；这些路径不使用 `SystemPromptBuilder.build` 的 memory 参数）。
+- [x] 文档明确「每次请求都会发送」；无新增权限与网络请求。
+- [ ] 单测、备份测试、Compose 测试通过；字体 200% 与 TalkBack 手动验收通过。单测与备份测试已通过、Compose 测试已编译；本机无连接设备，Compose 测试未运行，字体 200% / 深色 / TalkBack / 抓包待真机验收。
 
 ## 10. 隐私、安全与权限
 
@@ -179,3 +179,14 @@
 
 - 交付时更新 `FEATURES.md`（长期记忆）、`USER-GUIDE.md`（填写方式与发送范围）、`PRD-and-Design.md`（FR-CHAT 新条目、上下文用量、备份字段）、`PRIVACY.md`（记忆每次随请求发送）。
 - 更新 `ROADMAP.md` 与本文档状态；与 R-02 / R-06 / R-08 同批交付时统一提升备份格式。
+
+## 13. 实施记录（v1.1）
+
+- 设置：`SettingsStore.memoryEnabled` / `memoryText`（SharedPreferences key `memory_enabled` / `memory_text`），落库前按 Unicode 码点截断到 4,000 字；`data/settings/MemoryText.kt` 收敛字数、截断、`active(enabled, text)` 与设置页副标题；`data/settings/MemoryRestore.kt` 收敛备份合并语义。`ChatSettings` 增加同名字段。
+- 注入：`SystemPromptBuilder.build(..., memory: String? = null)` 与 `memoryBlock(String?)`。无专家时在 `BASE_IDENTITY` 后插一块并在其后补一个空行再接排版规则；有专家时在专家原文后、任何规则前插入。用户文本先 trim 再转义 `</user_profile>`；块内其余内容原样保留。
+- 内部请求：`ChatViewModel.buildApiMessages` 是唯一带 `memory` 的调用点；`refreshContextUsage` 用同一取值方式。澄清判定、压缩与连接测试各自构造提示词，不读取记忆。
+- 页面：`feature/chat/MemoryPage.kt` + `PaperPage.Memory`（`COVER_FROM_RIGHT` / `EXIT_TO_RIGHT`，返回落回设置页）。顶栏「自动保存 / 已保存」用 350ms 防抖状态驱动，`DisposableEffect` 在退出时立即保存。编辑器用 `BasicTextField`（`minLines = 6`）+ `heightIn(min = 200.dp, max = 屏高 × 0.6)`，超出后由文本框自身滚动；Token 估算放在 `LaunchedEffect(text)` 的防抖之后。
+- 用量：`ContextUsage.memoryTokens`（默认 0）由 `ContextUsageEstimator` 用 `SystemPromptBuilder.memoryBlock` 单独估算，仅在开关开启且文本非空时 > 0；`ContextUsageDialog` 在「系统 / 历史 / 摘要」下方新增一行（`context-usage-memory` testTag）。
+- 备份：`FORMAT_VERSION = 6`；`BackupSettings.memoryEnabled` / `memoryText` 均带默认值；`SettingsStore.restoreBackup` 通过 `MemoryRestore` 实现 REPLACE / MERGE。
+- 测试：`MemoryPromptTest`、`MemoryUsageTest`、`MemoryBackupTest`（JVM，已运行通过）；`MemoryPageTest`、`ContextUsageMemoryTest`（Compose，已编译；本机无设备未运行）。`ModelPricesBackupTest` / `BackupCodecTest` 的格式版本断言同步到 v6。
+- 未完成：真机手动验收（字体 200%、深色、TalkBack、抓包确认发送范围）；保存失败提示（`SettingsStore` 走 `SharedPreferences.apply()`，当前没有失败回报通道，页面只显示「已保存」）。

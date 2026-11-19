@@ -27,7 +27,7 @@ class ModelPricesBackupTest {
     )
 
     @Test
-    fun v5RoundTripKeepsModelPrices() {
+    fun v6RoundTripKeepsModelPrices() {
         val prices = listOf(
             price(),
             price(providerName = "OpenAI", modelApiName = "gpt-4o", input = 2.5, output = 10.0, currency = "USD"),
@@ -44,20 +44,22 @@ class ModelPricesBackupTest {
         )
         val restored = BackupCodec.read(ByteArrayInputStream(output.toByteArray()))
 
-        assertThat(restored.manifest.formatVersion).isEqualTo(5)
+        assertThat(restored.manifest.formatVersion).isEqualTo(6)
         assertThat(ModelPrices.decode(restored.data.settings.modelPricesJson)).isEqualTo(prices)
     }
 
     @Test
-    fun v4BackupWithoutModelPricesDefaultsToEmptyList() {
+    fun v5BackupWithoutModelPricesDefaultsToEmptyList() {
         val archive = transformZip(validArchive()) { name, bytes ->
             when (name) {
                 "manifest.json" -> bytes.toString(Charsets.UTF_8)
-                    .replace("\"formatVersion\":5", "\"formatVersion\":4")
+                    .replace("\"formatVersion\":6", "\"formatVersion\":5")
                     .toByteArray(Charsets.UTF_8)
 
                 "data.json" -> bytes.toString(Charsets.UTF_8)
                     .replace(",\"modelPricesJson\":\"[]\"", "")
+                    .replace(",\"memoryEnabled\":false", "")
+                    .replace(",\"memoryText\":\"\"", "")
                     .toByteArray(Charsets.UTF_8)
 
                 else -> bytes
@@ -66,7 +68,7 @@ class ModelPricesBackupTest {
 
         val restored = BackupCodec.read(ByteArrayInputStream(archive))
 
-        assertThat(restored.manifest.formatVersion).isEqualTo(4)
+        assertThat(restored.manifest.formatVersion).isEqualTo(5)
         assertThat(restored.data.settings.modelPricesJson).isEqualTo("[]")
         assertThat(ModelPrices.decode(restored.data.settings.modelPricesJson)).isEmpty()
     }

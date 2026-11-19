@@ -183,6 +183,23 @@ class SettingsStore(
             )
             .apply()
 
+    /** R-09：长期记忆开关。只存本机与备份，不进入 Room、日志与统计。 */
+    var memoryEnabled: Boolean
+        get() = prefs.getBoolean(KEY_MEMORY_ENABLED, false)
+        set(value) = prefs.edit().putBoolean(KEY_MEMORY_ENABLED, value).apply()
+
+    /** R-09：用户手写的长期记忆，最多 [MemoryText.MAX_CHARS] 字；写入时硬截断。 */
+    var memoryText: String
+        get() = prefs.getString(KEY_MEMORY_TEXT, "") ?: ""
+        set(value) = prefs.edit().putString(KEY_MEMORY_TEXT, MemoryText.truncate(value)).apply()
+
+    fun saveMemory(enabled: Boolean, text: String) {
+        prefs.edit()
+            .putBoolean(KEY_MEMORY_ENABLED, enabled)
+            .putString(KEY_MEMORY_TEXT, MemoryText.truncate(text))
+            .apply()
+    }
+
     var generationOverrides: GenerationOverrides
         get() = runCatching {
             generationJson.decodeFromString<GenerationOverrides>(
@@ -466,6 +483,8 @@ class SettingsStore(
         clarifyPrompt = clarifyPrompt,
         clarifyProviderId = clarifyProviderId,
         clarifyModelId = clarifyModelId,
+        memoryEnabled = memoryEnabled,
+        memoryText = memoryText,
         generation = generationOverrides,
         onboardingDone = onboardingDone,
         expertDefaultId = expertDefaultId,
@@ -512,6 +531,15 @@ class SettingsStore(
         clarifyPrompt = settings.clarifyPrompt
         clarifyProviderId = settings.clarifyProviderId
         clarifyModelId = settings.clarifyModelId
+        // R-09：REPLACE 用备份值；MERGE 本地优先——只有本地没有文本时才导入备份文本，
+        // 开关取「本地或备份」的 OR，避免恢复把已经开启的记忆关掉。
+        val restoredMemory = MemoryRestore.apply(
+            local = MemoryRestore.Value(memoryEnabled, memoryText),
+            backup = MemoryRestore.Value(settings.memoryEnabled, settings.memoryText),
+            replace = replace,
+        )
+        memoryEnabled = restoredMemory.enabled
+        memoryText = restoredMemory.text
         generationOverrides = settings.generation
         onboardingDone = if (replace) settings.onboardingDone else onboardingDone || settings.onboardingDone
         expertDefaultId = settings.expertDefaultId
@@ -571,6 +599,8 @@ class SettingsStore(
         private const val KEY_CLARIFY_PROVIDER = "clarify_provider_id"
         private const val KEY_CLARIFY_MODEL = "clarify_model_id"
         private const val KEY_CLARIFY_PROMPT = "clarify_prompt"
+        private const val KEY_MEMORY_ENABLED = "memory_enabled"
+        private const val KEY_MEMORY_TEXT = "memory_text"
         private const val KEY_GENERATION_OVERRIDES = "generation_overrides"
         private const val KEY_AUTO_TITLE = "auto_title_enabled"
         private const val KEY_KEEP_KEYBOARD = "keep_keyboard_enabled"

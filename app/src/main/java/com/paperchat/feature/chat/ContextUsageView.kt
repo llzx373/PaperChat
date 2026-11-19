@@ -210,6 +210,14 @@ private fun ContextSection(
                 "${TokenFormat.compact(usage.historyTokens.toLong())} / " +
                 TokenFormat.compact(usage.capsuleTokens.toLong()),
         )
+        // R-09：长期记忆已包含在「系统」内，这里只做拆分说明，不重复计入已用。
+        if (usage.memoryTokens > 0) {
+            MetricRow(
+                label = "其中长期记忆",
+                value = "≈ ${TokenFormat.compact(usage.memoryTokens.toLong())} tokens",
+                modifier = Modifier.testTag("context-usage-memory"),
+            )
+        }
         if (usage.toolReserveTokens > 0) {
             MetricRow(
                 label = "工具预留",
@@ -356,10 +364,10 @@ private fun CompactSection(
 }
 
 @Composable
-private fun MetricRow(label: String, value: String) {
+private fun MetricRow(label: String, value: String, modifier: Modifier = Modifier) {
     val colors = PaperTheme.colors
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
         verticalAlignment = Alignment.Top,
     ) {
         Text(

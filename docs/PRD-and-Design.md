@@ -12,7 +12,7 @@
 | 目标版本 | `1.0.0` |
 | SDK | minSdk 35 / targetSdk 36 / compileSdk 37 |
 | 数据库 | Room v20 |
-| 备份格式 | `.paperchat` v5 |
+| 备份格式 | `.paperchat` v6 |
 
 状态标记：`[x]` 当前已实现；`[~]` 已实现但仍有后续收尾；`[ ]` 当前版本未包含。
 
@@ -272,6 +272,18 @@ v1.0 明确不做：
 - 点击圆环打开「上下文与用量」：已用 / 预算、模型窗口、输出预留、系统 / 历史 / 摘要占比、消息数、当前会话累计用量与压缩入口。
 - 圆环颜色：`< 60%` 靛蓝、`60–85%` 金色、`> 85%` 朱砂；超出预算时显示提示。
 - 压缩入口只保留在圆环弹窗内；消息流顶部的旧压缩条移除。
+- R-09：开启长期记忆时，弹窗在「系统 / 历史 / 摘要」下增加「其中长期记忆 ≈ N tokens」，仅 `memoryTokens > 0` 时显示；该值已包含在系统提示词内，不重复计入已用。
+
+#### FR-CHAT-11 长期记忆 `[x]`
+
+- 设置 → 对话 → 「长期记忆」进入 `PaperPage.Memory`，入口副标题「已开启 · N 字」/「未开启」。
+- 页面：`PaperTopBar`（返回、「长期记忆」）、开关「在回答中参考我的偏好」、多行编辑器（≥ 200dp、随内容增长、最大 60% 屏高后滚动）、「N / 4,000 字 · 约 M tokens」、「清空」（二次确认）、说明文字。
+- 存储：`SettingsStore.memoryEnabled`（默认 `false`）与 `memoryText`（默认空、上限 4,000 字，按 Unicode 码点截断）；`ChatSettings` 同名字段；只存本机与备份，不进入 Room、日志、统计、搜索索引与 Markdown 导出。
+- 注入：`SystemPromptBuilder.build(memory: String?)`。无专家顺序为「基础身份 → 长期记忆 → 排版 → 事实 → 附件 → 续写 → 搜索 → 地图 / 时间」；有专家为「专家原文 → 长期记忆 → 已启用规则」。记忆不受专家规则门控。
+- 格式：`<user_profile>` + 固定说明行 + 用户原文 + 空行 + `</user_profile>`；用户原文中的 `</user_profile>` 转义为 `<\/user_profile>`，其余原样保留（保留换行、不解析 Markdown）。开关关闭或 trim 后为空时不产生任何字符、不增加空行。
+- 内部请求（`CLARIFY` 判定、上下文压缩、连接测试、搜索工具声明）不注入记忆；记忆不影响这些请求的提示词。
+- 保存：350ms 防抖自动保存，顶栏「自动保存」/「已保存」，页面退出立即保存；「清空」使用确认对话框「清空长期记忆？此操作不可撤销。」。
+- 页面不提供 AI 润色、模板或示例填充；空状态提示「例如：称呼、语言、职业、回答偏好」。
 
 ### 3.3 输入与附件
 
@@ -827,12 +839,14 @@ C-8（FR-MAP-16 会话包导出地图图片）已交付，见上文「FR-MAP-16 
 - 替换恢复：二次确认，先写暂存附件与资料，再在 Room 事务中替换（含清空 `excerpts` 与 `library_documents`，摘抄与资料按原 ID 写回；资料文件写新生成的路径）；成功后清理旧附件、旧资料文件与旧密钥，失败回滚。
 - 恢复后校正默认供应商 / 模型、预览、设置与存储占用。
 - 模型单价（v5）：导出写当前价格 JSON；**替换**用备份值替换本地，**合并**以本地优先、只补充本地不存在的键；价格 JSON 单条非法只丢弃该条，整体非法视为空列表，不阻断恢复；价格是用户输入，不是密钥。
-- 兼容 v1 / v2 / v3 / v4 备份：缺失的 `excerpts` / `excerptCount` / `libraryDocuments` / `libraryCount` / `modelPricesJson` 取默认值（空 / 0 / `"[]"`），不影响其他数据；专家规则恢复时补齐 `CLARIFY`。
+- 长期记忆（v6）：`settings.memoryEnabled` / `settings.memoryText` 原样导出；**替换**用备份值；**合并**本地优先（仅本地文本为空时导入备份文本），开关取「本地或备份」的 OR；恢复时按 4,000 字截断。不导出 Token 估算。
+- 兼容 v1 / v2 / v3 / v4 / v5 备份：缺失的 `excerpts` / `excerptCount` / `libraryDocuments` / `libraryCount` / `modelPricesJson` / `memoryEnabled` / `memoryText` 取默认值（空 / 0 / `"[]"` / `false` / `""`），不影响其他数据；专家规则恢复时补齐 `CLARIFY`。
 
 ### 3.12 隐私与安全
 
 - 所有会话、附件、配置与统计仅存储在设备本地。
 - 模型单价只保存在本机 `SettingsStore` 与 `.paperchat` 备份中；不发送给供应商，日志不记录价格数值与估算金额。
+- 长期记忆只保存在本机 `SettingsStore` 与 `.paperchat` 备份中；开启时每次对话请求都会把它作为 `<user_profile>` 块发送给当前供应商（切换供应商后同样发送），关闭后后续请求不再携带；不写入日志、统计、搜索索引与 Markdown 导出。
 - API Key 使用 Android Keystore 中的 AES-256-GCM 密钥加密后保存。
 - Key 不进入 Room、日志、崩溃信息、Markdown、`.paperchat` 备份或 Android 自动备份。
 - `allowBackup=false`。
@@ -1587,8 +1601,11 @@ library_documents(                   -- R-06，资料架，无外键（与会话
 | key | 形状 | 说明 |
 | --- | --- | --- |
 | `model_prices` | JSON 数组 `[{"providerName","modelApiName","inputPerMillion","outputPerMillion","currency","updatedAt"}]` | R-08 模型单价。`ignoreUnknownKeys = true`，读取时空白键丢弃、负数 / NaN 归 0、非法币种回退 `CNY`；不建 Room 表，只随 `.paperchat` 备份导出（`settings.modelPricesJson`） |
+| `memory_enabled` / `memory_text` | `Boolean` / `String`（≤ 4,000 字） | R-09 长期记忆。开关默认 `false`、文本默认空；写入时按 Unicode 码点截断到 4,000 字。只随 `.paperchat` 备份导出（`settings.memoryEnabled` / `memoryText`），不建 Room 表 |
 
 单价是用户输入的派生配置：不写入 `usage_records`，不进入 Markdown 导出与会话内容，也不进入模型上下文。
+
+长期记忆是用户手写的偏好：每次对话请求都会作为 `<user_profile>` 块进入系统提示，因此**会发送给当前模型供应商**；不写入 `usage_records`、Markdown 导出、搜索索引与日志，内部请求（澄清判定、压缩、连接测试）不带它。
 
 #### 迁移清单
 
@@ -1920,7 +1937,7 @@ class AmapWebClient(
 
 ### 5.11 测试现状
 
-当前共有 60 个单元测试文件（446 个用例）与 34 个仪器测试文件，覆盖：
+当前单元测试（JVM）与仪器测试覆盖：
 
 #### 单元测试（JVM）
 
@@ -1938,7 +1955,8 @@ class AmapWebClient(
 - 附件格式（R-10）：`CsvParserTest`（引号 / 字段内换行 / 分隔符检测与平票 / GB18030 / UTF-8 BOM / 列补齐 / 200×30 截断 / 空输入）、`XlsxParserTest`（共享与富文本字符串、内联字符串、工作簿顺序、布尔 / 公式缓存 / 错误值 / 日期原值、隐藏与全隐藏回退、合并单元格、文件名回退、部分表失败、加密与损坏）、`PptxParserTest`（页序、段落、空页占位、100 页截断、空文稿）、`OfficeZipSecurityTest`（条目名安全、外部关系、单条目与总解压上限、XXE）、`AttachmentMimeTypesTest`、`DocumentPickerMimeTypesTest`。
 - 资料架（R-06）：`LibraryRulesTest`（SHA-256、扩展名清洗、500 份 / 1GB 配额、备份 entry 命名、哈希去重、显示名截断、LIKE 转义、格式识别）、`DocumentTextDensityTest`（扫描版 PDF 文本密度判定、10 页上限、40,000 字截断）。
 - 设置 / 动效：`MotionPolicyTest`、`PageTransitionStyleTest`、`UsageHeatmapTest`。
-- 使用成本估算（R-08）：`CostCalculatorTest`（公式、空 Token、缺失单价、零价 / 免费、混合币种、四档金额格式、部分 / 全部未设置、全部未回报、历史模型匹配、改名不迁移、同名不同供应商、行内金额与 TalkBack 文案、单价摘要与 6 位小数）、`ModelPricesTest`（归一化、JSON 往返、单条非法丢弃、整体非法为空、MERGE 本地优先、REPLACE 替换、输入清洗与解析）、`ModelPricesBackupTest`（v5 往返、v4 缺省空列表、REPLACE / MERGE、非法 JSON 不阻断、空列表）。
+- 使用成本估算（R-08）：`CostCalculatorTest`（公式、空 Token、缺失单价、零价 / 免费、混合币种、四档金额格式、部分 / 全部未设置、全部未回报、历史模型匹配、改名不迁移、同名不同供应商、行内金额与 TalkBack 文案、单价摘要与 6 位小数）、`ModelPricesTest`（归一化、JSON 往返、单条非法丢弃、整体非法为空、MERGE 本地优先、REPLACE 替换、输入清洗与解析）、`ModelPricesBackupTest`（v6 往返、v5 缺省空列表、REPLACE / MERGE、非法 JSON 不阻断、空列表）。
+- 长期记忆（R-09）：`MemoryPromptTest`（无专家 / 有专家的注入顺序、专家规则不门控、开关关闭与空文本不产生字符与空行、`</user_profile>` 转义、换行与 Markdown 原样保留、4,000 字按码点截断、内部请求不携带画像、设置入口副标题）、`MemoryUsageTest`（记忆 Token 只在开启且非空时 > 0、已含在 `systemTokens` 内不重复计入 `usedTokens`）、`MemoryBackupTest`（v6 往返、v5 缺省 `false` / 空、MERGE 本地优先与 OR 开关、REPLACE、超长文本截断、原文逐字导出）。
 
 #### 仪器测试（Room / Compose）
 
@@ -1948,6 +1966,7 @@ class AmapWebClient(
 - 对话：`ChatViewModelTest`、`DraftPersistenceTest`（切会话恢复、附件增删、丢失提示、发送成功清空记录但保留文件、发送失败保留、删除会话不恢复草稿）、`OfficeAttachmentTest`（选择器 MIME、CSV / XLSX / PPTX 导入为文档附件、截断标记、损坏与加密失败列表不中断同批、草稿卡片截断提示、消息附件纯文本预览；本机无设备，仅编译未运行）、`PaperComposerTest`、`MessageItemTest`、`ChatHeaderTest`、`ClarificationCardTest`、`ContextCapsuleViewTest`、`GenerationParamsEditorTest`、`SettingsPageTest`、`SearchProvidersPageTest`。
 - 供应商 / 专家：`AddProviderPageTest`、`ExpertDetailPageTest`。
 - 成本估算（R-08，本机无设备，仅编译未运行）：`ModelPricesPageTest`（保存解析值、清除、历史模型标注与搜索过滤）、`UsageStatsCostTest`（汇总金额、模型行金额、未设置单价 +「去设置」、用量未回报）、`ContextUsageCostTest`（本会话估算成本与未设置态）、`MessageCostLineTest`（单条金额追加在速度后、未设置时隐藏）。
+- 长期记忆（R-09，本机无设备，仅编译未运行）：`MemoryPageTest`（开关、编辑与自动保存、字数与 Token 计数、4,000 字截断提示、清空二次确认、按设置初值回显）、`ContextUsageMemoryTest`（「其中长期记忆」行的显隐，关闭后立即消失）。
 - 摘抄：`ExcerptsPageTest`（空状态、搜索无结果、来源失效、展开 / 收起、更多菜单与删除确认、编辑批注）。
 - 渲染：`MarkdownViewTest`、`MermaidRenderTest`、`TableActionsTest`（表格工具条显隐、Markdown / CSV 菜单项、Mermaid 与公式的存图入口；本机无设备，仅编译未运行）。
 - 表格与图表动作：`TableExportTest`（JVM 单测；管道 / 换行 / 反引号 / 链接 / 代码 / 公式 / 引用 / 图片展平、CSV 逗号 / 引号 / CRLF / BOM / 空单元格、对齐映射、空表、256KB 上限）。
@@ -2202,7 +2221,8 @@ docs/
 - 草稿持久化（R-04，开发版）：`drafts` / `draft_attachments` 表与 `Migration(18→19)`、`DraftDao`、`DraftRules` / `DraftSaver`（500ms 防抖 + `Mutex` 串行 + 关键时刻立即写）、切会话 / 冷启动恢复（输入优先）、草稿附件即时写入与丢失校验、`ON_STOP` 与离开页面落库、发送成功只删记录不删文件、REPLACE 恢复后 `clearAll()`；无备份格式、权限与网络变更。
 - CSV / XLSX / PPTX 附件（R-10，开发版）：`data/attachments/office/` 下的纯 JVM 解析器（`CsvParser` / `XlsxParser` / `PptxParser` / `OfficeZip` / `XmlScanner`）、选择器 MIME 与 `AttachmentMimeTypes` 同步扩展、`AttachmentProcessor` 三个新分支统一产出 `DOCUMENT` 附件；ZIP 白名单与解压上限、DTD / 外部实体不解析；无第三方依赖、无权限、无 Room / 备份格式变更。
 - 资料架（R-06，开发版）：`library_documents` 表与 `Migration(19→20)`、`LibraryDao`、`LibraryStore`（`filesDir/library/`，孤儿清理只删不在库中的文件）、`LibraryRules`（格式 / 扩展名 / 配额 / 备份 entry / SHA-256）、`DocumentTextExtractor` + `DocumentTextDensity`（从 `AttachmentProcessor` 抽出，聊天附件与资料架共用）、`LibraryRepository`（导入去重 / 文本提取 / 扫描版拒绝 / 取消回滚 / 挂载复制 / 删除）、`PaperPage.Library(fromChat)` 页面与 `LibraryViewModel`（250ms 搜索防抖、导入进度与结果）、设置「数据 → 资料架」与输入区附件菜单「从资料架选择」、`StorageUsage.libraryBytes`、`.paperchat` v4（含 `libraryDocuments`，兼容 v1 / v2 / v3）；无新权限、无网络请求、无第三方库。
-- 本地使用统计与年度热力图、`.paperchat` v3 / v4 / v5 备份与恢复。
+- 本地使用统计与年度热力图、`.paperchat` v3 / v4 / v5 / v6 备份与恢复。
+- 长期记忆（R-09，开发版）：`SettingsStore.memory_enabled` / `memory_text`（无新表）+ `MemoryText`（4,000 字码点截断、`active()` 门控、入口副标题）+ `MemoryRestore`（REPLACE / MERGE 语义）、`SystemPromptBuilder.build(memory)` 与 `memoryBlock()`（`<user_profile>` 块、闭合标签转义、空文本零字符）、`ChatViewModel.saveMemory` / `buildApiMessages` 注入、`PaperPage.Memory` 与 `MemoryPage`（开关、编辑器、字数与防抖 Token、清空二次确认、350ms 自动保存、退出立即保存）、`ContextUsage.memoryTokens` 与弹窗「其中长期记忆」行；`.paperchat` v6（`settings.memoryEnabled` / `memoryText`，旧备份缺省 `false` / 空）；无新权限、无网络请求、无第三方库、不进 Room / 日志 / 统计 / 搜索 / Markdown 导出。
 - 使用成本估算（R-08，开发版）：`ModelPrice` / `ModelPrices`（`SettingsStore` key `model_prices`，无新表）、`PriceCurrency` / `PriceInput`（6 位小数与数字键盘清洗）、纯函数 `CostCalculator`（`CostLine` / `CostSummary` / 公式 / 四档格式 / 混合币种分组）、`UsageDao` 成本聚合与 `usage_records` 模型键、`UsageRepository.withCosts`、`PaperPage.ModelPrices` 与 `ModelPricesViewModel`（350ms 防抖、历史模型行、搜索）、`UsageStatsPage` 估算成本行与模型行金额、`ContextUsageDialog` 本会话估算成本、`MessageItem.AssistantUsageLine` 单条金额；`.paperchat` v5（`settings.modelPricesJson`，REPLACE 替换 / MERGE 本地优先，非法 JSON 容错）；无新权限、无网络请求、无第三方库、不改 `UsageRecordEntity`。
 - 首次启动说明、搜索隐私提示、AI 内容标识、Keystore 加密。
 - Android 17 真机（API 37）完成 Release RC 验收：启动、真实模型对话、澄清全流程、搜索与来源、200% 字号、移除动画、冷启动 / 滚动 / 流式 Macrobenchmark。

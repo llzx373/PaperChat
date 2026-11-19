@@ -126,6 +126,7 @@ private sealed interface PaperPage {
     data object ModelPrices : PaperPage
     data object SearchProviders : PaperPage
     data object Providers : PaperPage
+    data object Memory : PaperPage
     data object Map : PaperPage
     data class ProviderDetail(val providerId: String) : PaperPage
     data object AddProvider : PaperPage
@@ -244,6 +245,8 @@ fun ChatScreen(
             )
 
             PaperPage.ModelPrices -> navigateTo(PaperPage.UsageStats, PageTransitionMotion.EXIT_TO_RIGHT)
+
+            PaperPage.Memory -> navigateTo(PaperPage.Settings, PageTransitionMotion.EXIT_TO_RIGHT)
 
             PaperPage.Settings -> navigateTo(PaperPage.Chat, PageTransitionMotion.EXIT_TO_RIGHT)
             PaperPage.Excerpts -> navigateTo(
@@ -467,6 +470,9 @@ fun ChatScreen(
                                 PageTransitionMotion.COVER_FROM_RIGHT,
                             )
                         },
+                        onOpenMemory = {
+                            navigateTo(PaperPage.Memory, PageTransitionMotion.COVER_FROM_RIGHT)
+                        },
                         onDismiss = {
                             navigateTo(PaperPage.Chat, PageTransitionMotion.EXIT_TO_RIGHT)
                         },
@@ -483,6 +489,14 @@ fun ChatScreen(
                         },
                         onDismissBackupPreview = backupViewModel::dismissPreview,
                         onClearBackupNotice = backupViewModel::clearNotice,
+                    )
+
+                    PaperPage.Memory -> MemoryPage(
+                        initial = state.settings,
+                        onBack = {
+                            navigateTo(PaperPage.Settings, PageTransitionMotion.EXIT_TO_RIGHT)
+                        },
+                        onSave = viewModel::saveMemory,
                     )
 
                     PaperPage.UsageStats -> com.paperchat.feature.usage.UsageStatsPage(

@@ -67,6 +67,7 @@ import com.paperchat.data.clarify.ClarifyMode
 import com.paperchat.data.clarify.ClarifyProtocol
 import com.paperchat.data.settings.DarkMode
 import com.paperchat.data.settings.FontScale
+import com.paperchat.data.settings.MemoryText
 import com.paperchat.data.settings.MotionScale
 import com.paperchat.data.settings.PageTransitionStyle
 import com.paperchat.data.settings.PaperTone
@@ -103,6 +104,7 @@ fun SettingsPage(
     onOpenSearchProviders: () -> Unit,
     onOpenUsage: () -> Unit = {},
     onOpenLibrary: () -> Unit = {},
+    onOpenMemory: () -> Unit = {},
     onDismiss: () -> Unit,
     onSave: (ChatSettings) -> Unit,
     onRefreshStorage: () -> Unit,
@@ -558,6 +560,17 @@ fun SettingsPage(
 
             Spacer(Modifier.height(38.dp))
             PaperSectionTitle("对话")
+
+            // R-09：长期记忆入口；副标题只显示开关与字数，不暴露记忆内容。
+            NavigationRow(
+                title = "长期记忆",
+                subtitle = MemoryText.subtitle(
+                    enabled = draft.memoryEnabled,
+                    text = draft.memoryText,
+                ),
+                onClick = onOpenMemory,
+            )
+            Spacer(Modifier.height(20.dp))
 
             SwitchRow(
                 title = "自动裁剪上下文",
@@ -1243,7 +1256,7 @@ private fun StepButton(
 }
 
 @Composable
-private fun SwitchRow(
+internal fun SwitchRow(
     title: String,
     subtitle: String,
     checked: Boolean,
