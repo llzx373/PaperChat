@@ -37,6 +37,7 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.FormatQuote
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -125,6 +126,9 @@ fun MessageItem(
     /** R-03：长回答目录是否展开；展开状态由 `ChatPage` 统一持有，保证与查找栏互斥。 */
     outlineExpanded: Boolean = false,
     onOutlineExpandedChange: (Boolean) -> Unit = {},
+    /** R-12：是否显示助手消息底部的「换模型」入口；门控在 [ModelSwitchRules]。 */
+    showSwitchModel: Boolean = false,
+    onSwitchModel: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val content = streamingContent ?: message.content
@@ -170,6 +174,8 @@ fun MessageItem(
                 selectionActions = selectionActions,
                 outlineExpanded = outlineExpanded,
                 onOutlineExpandedChange = onOutlineExpandedChange,
+                showSwitchModel = showSwitchModel,
+                onSwitchModel = onSwitchModel,
                 modifier = Modifier,
             )
         } else {
@@ -329,6 +335,8 @@ private fun AssistantMessage(
     selectionActions: List<MarkdownSelectionAction> = emptyList(),
     outlineExpanded: Boolean = false,
     onOutlineExpandedChange: (Boolean) -> Unit = {},
+    showSwitchModel: Boolean = false,
+    onSwitchModel: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val colors = PaperTheme.colors
@@ -579,6 +587,8 @@ private fun AssistantMessage(
                         onRegenerate = onRegenerate,
                         onQuote = onQuote,
                         actionsEnabled = actionsEnabled,
+                        showSwitchModel = showSwitchModel,
+                        onSwitchModel = onSwitchModel,
                     )
                     usage?.let { AssistantUsageLine(it) }
                     Text(
@@ -623,6 +633,24 @@ private fun AssistantMessage(
                                 )
                                 .padding(vertical = 4.dp),
                         )
+                        // R-12：没有正文时底部动作区不出现，入口放在这一行；有正文时由
+                        // AssistantFooter 的「复制 / 引用 / 重写 / 换模型」统一提供，避免重复。
+                        if (content.isBlank() && showSwitchModel) {
+                            Text(
+                                text = "换模型",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = colors.accent,
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .clickable(
+                                        enabled = actionsEnabled,
+                                        role = Role.Button,
+                                        onClick = onSwitchModel,
+                                    )
+                                    .padding(vertical = 4.dp)
+                                    .testTag("message-switch-model"),
+                            )
+                        }
                     }
                 }
             }
@@ -863,6 +891,8 @@ private fun AssistantFooter(
     onRegenerate: () -> Unit,
     onQuote: () -> Unit,
     actionsEnabled: Boolean,
+    showSwitchModel: Boolean = false,
+    onSwitchModel: () -> Unit = {},
 ) {
     val colors = PaperTheme.colors
     val clipboard = LocalClipboardManager.current
@@ -900,6 +930,16 @@ private fun AssistantFooter(
             enabled = actionsEnabled,
             onClick = onRegenerate,
         )
+        // R-12：显式换模型重答 —— 与「复制 / 引用 / 重写」同层级的文字按钮，排在最后。
+        if (showSwitchModel) {
+            FooterAction(
+                label = "换模型",
+                icon = Icons.Rounded.SwapHoriz,
+                enabled = actionsEnabled,
+                onClick = onSwitchModel,
+                tag = "message-switch-model",
+            )
+        }
     }
 }
 
@@ -944,11 +984,13 @@ private fun FooterAction(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     enabled: Boolean = true,
     onClick: () -> Unit,
+    tag: String? = null,
 ) {
     val colors = PaperTheme.colors
     Row(
         modifier = Modifier
             .minimumInteractiveComponentSize()
+            .then(if (tag != null) Modifier.testTag(tag) else Modifier)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,

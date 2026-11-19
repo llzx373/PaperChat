@@ -193,6 +193,12 @@ data class ChatUiState(
     val error: String? = null,
     val searchNotice: String? = null,
     val excerptNotice: String? = null,
+    /** R-12：模型列表是否已至少刷新过一次；未刷新时对话框显示「正在加载模型…」。 */
+    val modelsLoaded: Boolean = false,
+    /** R-12：换模型对话框作用的助手消息 id；null 表示对话框关闭。 */
+    val modelSwitchFor: String? = null,
+    /** R-12：对话框内的行内失败提示（例如执行前校验发现模型已不可用）。 */
+    val modelSwitchError: String? = null,
     // R-11：宽屏左栏切换会话时的行内提示与加载失败态（不写 Room，仅界面状态）。
     val paneNotice: String? = null,
     val paneError: String? = null,

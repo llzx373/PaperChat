@@ -172,6 +172,8 @@ class ChatViewModel(
     private var clarificationsJob: Job? = null
     private var analyzingSourceText: String? = null
     private var clearingConversations = false
+    // R-12：换模型重答的连点保护。写库到 isStreaming=true 之间有一段窗口，这里同步占位。
+    private var modelSwitchInFlight = false
 
     // R-04：草稿文本的防抖 / 串行写入器。会话尚未创建时 schedule/flush 直接跳过，
     // 由会话创建后的补写负责。
@@ -348,6 +350,8 @@ class ChatViewModel(
                         it.copy(
                             providers = providers,
                             enabledModels = models,
+                            // R-12：首帧到达后「正在加载模型…」才切换成真实的空 / 非空状态。
+                            modelsLoaded = true,
                             settings = it.settings.copy(
                                 deepSeekProviderKeyConfigured = deepSeekKeyConfigured,
                             ),
@@ -618,6 +622,9 @@ class ChatViewModel(
                 clarifyNotice = null,
                 clarifyIndex = 0,
                 clarificationRecords = emptyMap(),
+                // R-12：换模型对话框只属于当前会话，切走即关闭。
+                modelSwitchFor = null,
+                modelSwitchError = null,
             )
         }
 
@@ -3817,6 +3824,14 @@ class ChatViewModel(
     }
 
     fun regenerate(assistantId: String) {
+        regenerateInternal(assistantId)
+    }
+
+    /**
+     * R-12：重写一条助手回答。`switchModel` 已在写库完成后调用，因此这里解析到的就是会话新模型；
+     * 以原助手消息的 `parentId` 创建同级占位，原回答与后续分支完整保留。
+     */
+    private fun regenerateInternal(assistantId: String) {
         val snapshot = _state.value
         if (snapshot.isStreaming || snapshot.clarifyPhase != ClarifyPhase.IDLE) return
         val conversationId = snapshot.conversationId ?: return
@@ -4056,21 +4071,71 @@ class ChatViewModel(
     }
 
     fun selectModel(providerId: String, modelId: String) {
-        val conversationId = currentConversationId ?: return
+        viewModelScope.launch { applyModelSelection(providerId, modelId) }
+    }
+
+    /**
+     * R-12：校验并写入会话模型。返回 false 表示模型当下不可用（已禁用 / 隐藏 / 不可用 / 供应商禁用），
+     * 调用方不得继续发送请求。顶栏的 `activeProvider` / `activeModel` 同步更新。
+     */
+    private suspend fun applyModelSelection(providerId: String, modelId: String): Boolean {
+        val conversationId = currentConversationId ?: return false
+        val provider = providerRepository.getProvider(providerId) ?: return false
+        val model = providerRepository.getModel(modelId) ?: return false
+        if (model.providerId != provider.id) return false
+        if (!provider.enabled || !model.enabled || model.hidden || !model.available) {
+            return false
+        }
+        repository.updateConversationModel(conversationId, providerId, modelId)
+        val active = ActiveProvider(provider, model, providerRepository.getKey(providerId))
+        _state.update {
+            it.copy(
+                activeProvider = provider,
+                activeModel = model,
+                activeServiceReady = isServiceReady(active),
+            )
+        }
+        return true
+    }
+
+    /** R-12：打开「换模型」对话框。只改界面状态，不写库、不发请求。 */
+    fun openModelSwitch(assistantId: String) {
+        val snapshot = _state.value
+        if (snapshot.isStreaming || snapshot.clarifyPhase != ClarifyPhase.IDLE) return
+        if (snapshot.messages.none { it.id == assistantId && it.role == MessageRole.ASSISTANT }) return
+        _state.update { it.copy(modelSwitchFor = assistantId, modelSwitchError = null) }
+    }
+
+    /** R-12：取消 / 返回。不改变会话模型，也不发请求。 */
+    fun dismissModelSwitch() {
+        _state.update { it.copy(modelSwitchFor = null, modelSwitchError = null) }
+    }
+
+    /**
+     * R-12：确认换模型重答。
+     *
+     * 先校验并写入会话模型（失败时只在对话框内提示，不继续），再以原助手消息的 `parentId`
+     * 创建同级占位重写；原回答与后续分支保留，活动叶切到新分支。快速连点时以第一次为准。
+     */
+    fun confirmModelSwitch(providerId: String, modelId: String) {
+        val assistantId = _state.value.modelSwitchFor ?: return
+        val snapshot = _state.value
+        if (snapshot.isStreaming || snapshot.clarifyPhase != ClarifyPhase.IDLE) return
+        if (modelSwitchInFlight) return
+        if (currentConversationId == null) return
+        modelSwitchInFlight = true
         viewModelScope.launch {
-            val provider = providerRepository.getProvider(providerId) ?: return@launch
-            val model = providerRepository.getModel(modelId) ?: return@launch
-            if (!provider.enabled || !model.enabled || model.hidden || !model.available) {
-                return@launch
-            }
-            repository.updateConversationModel(conversationId, providerId, modelId)
-            val active = ActiveProvider(provider, model, providerRepository.getKey(providerId))
-            _state.update {
-                it.copy(
-                    activeProvider = provider,
-                    activeModel = model,
-                        activeServiceReady = isServiceReady(active),
-                )
+            try {
+                if (!applyModelSelection(providerId, modelId)) {
+                    _state.update { it.copy(modelSwitchError = "模型不可用，请重新选择") }
+                    return@launch
+                }
+                // 会话模型已持久化，随后 regenerate 解析到的就是新模型；这里同步关闭对话框，
+                // 避免第二次点击再起一个分支。
+                _state.update { it.copy(modelSwitchFor = null, modelSwitchError = null) }
+                regenerateInternal(assistantId)
+            } finally {
+                modelSwitchInFlight = false
             }
         }
     }

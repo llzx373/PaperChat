@@ -89,6 +89,7 @@ import com.paperchat.data.AttachmentKind
 import com.paperchat.data.CitationEntity
 import com.paperchat.data.ExpertResult
 import com.paperchat.data.MessageRole
+import com.paperchat.data.SearchMode
 import com.paperchat.data.settings.GenerationCapabilities
 import com.paperchat.data.settings.GenerationOverrides
 import com.paperchat.feature.experts.ExpertDetailPage
@@ -1413,6 +1414,16 @@ private fun ChatPage(
                         onOutlineExpandedChange = { expanded ->
                             expandedOutlineMessageId = if (expanded) message.id else null
                         },
+                        // R-12：助手消息底部「换模型」入口。门控在 ModelSwitchRules：
+                        // 仅 assistant、非流式、澄清空闲、可用模型 ≥ 2（加载中先显示）。
+                        showSwitchModel = ModelSwitchRules.shouldShowMessageAction(
+                            role = message.role,
+                            streaming = state.isStreaming,
+                            clarifyPhase = state.clarifyPhase,
+                            modelCount = state.enabledModels.size,
+                            modelsLoading = !state.modelsLoaded,
+                        ),
+                        onSwitchModel = { viewModel.openModelSwitch(message.id) },
                         modifier = if (shouldEmerge) Modifier.paperEmerge() else Modifier,
                     )
                     if (message.role == MessageRole.USER) {
@@ -1465,9 +1476,23 @@ private fun ChatPage(
                         state.error?.let { error ->
                             ErrorBanner(
                                 message = error,
-                                actionsEnabled = !clarifyBusy,
+                                actionsEnabled = !clarifyBusy && !state.isStreaming,
                                 onDismiss = viewModel::clearError,
                                 onRetry = viewModel::retryLast,
+                                // R-12：只有可重试错误且可用模型 ≥ 2 时才提供「换模型」；
+                                // 编辑历史消息时不提供（编辑流程与模型切换无关）。
+                                showSwitchModel = state.editingMessageId == null &&
+                                    messages.any { it.role == MessageRole.ASSISTANT } &&
+                                    ModelSwitchRules.shouldShowErrorAction(
+                                        message = error,
+                                        modelCount = state.enabledModels.size,
+                                        clarifyBusy = clarifyBusy,
+                                        modelsLoading = !state.modelsLoaded,
+                                    ),
+                                onSwitchModel = {
+                                    messages.lastOrNull { it.role == MessageRole.ASSISTANT }
+                                        ?.let { viewModel.openModelSwitch(it.id) }
+                                },
                                 onOpenSettings = {
                                     viewModel.clearError()
                                     onOpenSettings()
@@ -1773,6 +1798,50 @@ private fun ChatPage(
         )
     }
 
+    // R-12：换模型对话框。列表与能力判定只读当前 enabledModels / 附件 / 上下文估算；
+    // 取消与返回只关对话框，不改会话模型、不发请求。
+    if (state.modelSwitchFor != null) {
+        val switchMessages = state.messages
+        val switchAttachments = state.attachments
+        val historyHasImages = remember(switchMessages, switchAttachments) {
+            ModelSwitchRules.historyHasImages(
+                messageIds = switchMessages.map { it.id },
+                attachments = switchAttachments,
+            )
+        }
+        val estimatedTokens = ModelSwitchRules.estimatedTokens(
+            usedTokens = state.contextUsage.usedTokens,
+            historyTokens = state.contextUsage.historyTokens,
+        )
+        val searchActive = SearchMode.isOn(state.searchMode) && state.allowsSearch
+        val switchOptions = remember(
+            state.enabledModels,
+            state.activeModel?.id,
+            historyHasImages,
+            searchActive,
+            estimatedTokens,
+        ) {
+            ModelSwitchRules.planOptions(
+                models = state.enabledModels,
+                currentModelId = state.activeModel?.id,
+                historyHasImages = historyHasImages,
+                searchActive = searchActive,
+                estimatedHistoryTokens = estimatedTokens,
+            )
+        }
+        ModelSwitchDialog(
+            options = switchOptions,
+            loading = !state.modelsLoaded,
+            error = state.modelSwitchError,
+            onDismiss = viewModel::dismissModelSwitch,
+            onSelect = viewModel::confirmModelSwitch,
+            onOpenSettings = {
+                viewModel.dismissModelSwitch()
+                onOpenSettings()
+            },
+        )
+    }
+
     if (state.showSearchPrivacyPrompt) {
         SearchPrivacyDialog(
             onConfirm = viewModel::acknowledgeSearchPrivacy,
@@ -2025,12 +2094,14 @@ private fun KeyPrompt(message: String, onClick: () -> Unit) {
 }
 
 @Composable
-private fun ErrorBanner(
+internal fun ErrorBanner(
     message: String,
     actionsEnabled: Boolean,
     onDismiss: () -> Unit,
     onRetry: () -> Unit,
     onOpenSettings: () -> Unit,
+    showSwitchModel: Boolean = false,
+    onSwitchModel: () -> Unit = {},
 ) {
     val colors = PaperTheme.colors
     val showSettings = message.contains("密钥") ||
@@ -2065,6 +2136,23 @@ private fun ErrorBanner(
             horizontalArrangement = Arrangement.spacedBy(14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            PaperTextButton(
+                text = "重试",
+                onClick = onRetry,
+                color = colors.accent,
+                style = MaterialTheme.typography.labelMedium,
+                enabled = actionsEnabled,
+            )
+            // R-12：顺序为「重试 / 换模型 / 去设置」，同字号。点击只打开对话框，不直接发送。
+            if (showSwitchModel) {
+                PaperTextButton(
+                    text = "换模型",
+                    onClick = onSwitchModel,
+                    color = colors.accent,
+                    style = MaterialTheme.typography.labelMedium,
+                    enabled = actionsEnabled,
+                )
+            }
             if (showSettings) {
                 PaperTextButton(
                     text = "去设置",
@@ -2074,13 +2162,6 @@ private fun ErrorBanner(
                     enabled = actionsEnabled,
                 )
             }
-            PaperTextButton(
-                text = "重试",
-                onClick = onRetry,
-                color = colors.accent,
-                style = MaterialTheme.typography.labelMedium,
-                enabled = actionsEnabled,
-            )
         }
     }
 }

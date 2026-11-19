@@ -57,7 +57,7 @@
 | R-09 | 长期记忆页 | 中期 | 跨会话的稳定偏好，可看可改可删 | 小–中 | [R-09](./roadmap/R-09-memory-page.md) | `[x]` |
 | R-10 | CSV / XLSX / PPTX 附件 | 中期 | 表格与演示文稿直接丢进来问 | 小–中 | [R-10](./roadmap/R-10-office-formats.md) | `[x]` |
 | R-11 | 平板与横屏双栏 | 中期 | 大屏阅读时列表与正文并存 | 中 | [R-11](./roadmap/R-11-adaptive-two-pane.md) | `[x]` |
-| R-12 | 显式换模型重答 | 中期 | 失败或不满意的回答可换模型重来 | 小 | [R-12](./roadmap/R-12-explicit-model-switch.md) | `[ ]` |
+| R-12 | 显式换模型重答 | 中期 | 失败或不满意的回答可换模型重来 | 小 | [R-12](./roadmap/R-12-explicit-model-switch.md) | `[x]` |
 | R-13 | PDF 阅读页 | 远期 | 论文逐页阅读、选段提问 | 大 | [R-13](./roadmap/R-13-pdf-reader.md) | `[ ]` |
 | R-14 | 历史会话检索工具 | 远期 | 让模型在本地历史里找答案并给出处 | 大 | [R-14](./roadmap/R-14-history-search.md) | `[ ]` |
 
@@ -164,13 +164,14 @@
 - **验收**：折叠 / 展开窗口时状态不丢；双栏下切换会话不跳页、草稿与滚动位置正确；页面转场仍走 `InkPageTransition`；系统字体 200% 与横屏组合不截断；手机竖屏零回归。
 - **依赖**：`PaperAdaptivePage`（其他页面复用）、`InkPageTransition` / `inkDissolve`、`ChatViewModel.selectConversation`；折叠屏、分屏与字体 200% 仍需真机人工验收。
 
-### R-12 显式换模型重答 `[ ]`
+### R-12 显式换模型重答 `[x]`
 
 - **痛点**：回答失败或不满意时，只能在顶栏切模型后重新提问；没有「保留这次问题、换个模型再答一次」的动作。
 - **方案**：错误条与助手消息菜单增加「换模型重答」，打开已启用模型列表，选定后以同一父节点创建新的助手分支，并记录使用的模型。
 - **边界**：**不做静默故障转移**——不允许在用户不知情时切换模型或供应商；不在流式中途切换；不改写已有分支。
 - **验收**：重答生成同级分支，原回答完整保留；分支切换器显示正确；统计按实际模型记录；未配置其它模型时入口不出现。
 - **依赖**：消息分支、`ProviderRepository`、`ChatViewModel.rewrite` 路径。
+- **交付**：0.4.0-25 开发版。判定集中在 `feature/chat/ModelSwitch.kt`（`ModelSwitchRules` 纯逻辑：入口门控、错误可重试分类 `ModelSwitchErrorKind`、不兼容 / 上下文 / 工具提示的列表计划）；对话框 `ModelSwitchDialog`（独立 `Dialog`、纸色圆角 20dp、最高 70% 屏、内部 `LazyColumn`）；`ChatViewModel.openModelSwitch` / `confirmModelSwitch` / `dismissModelSwitch` 复用 `selectModel` 的校验写库与 `regenerate` 的同级分支重写。验证：JVM 单测 `ModelSwitchRulesTest`；仪器测试 `ChatViewModelTest`（R-12 四例）、`ModelSwitchDialogTest`、`MessageSwitchModelEntryTest`、`ErrorBannerSwitchModelTest`（已编译、无设备未运行）；`testDebugUnitTest` / `assembleDebug` / `compileDebugAndroidTestKotlin` 通过。详见 [`FEATURES §2.1`](./FEATURES.md)、[`PRD FR-CHAT-12`](./PRD-and-Design.md) 与 [R-12 文档](./roadmap/R-12-explicit-model-switch.md)。
 
 ### R-13 PDF 阅读页 `[ ]`
 

@@ -15,6 +15,8 @@ import com.paperchat.data.ExpertRepository
 import com.paperchat.data.ExpertResult
 import com.paperchat.data.ExpertRule
 import com.paperchat.data.MessageStatus
+import com.paperchat.data.MessageRole
+import com.paperchat.data.ModelEntity
 import com.paperchat.data.PaperChatDatabase
 import com.paperchat.data.ProviderRepository
 import com.paperchat.data.SearchMode
@@ -1000,6 +1002,145 @@ class ChatViewModelTest {
         assertThat(viewModel.state.value.error).contains("模型")
     }
 
+    // ---------- R-12：显式换模型重答 ----------
+
+    @Test
+    fun switchModelCreatesSiblingBranchAndKeepsOriginal() = runBlocking {
+        val conversationId = viewModel.state.value.conversationId!!
+        fakeClient.respond("first answer")
+        viewModel.updateInput("question")
+        viewModel.send()
+        awaitState { it.messages.lastOrNull()?.content == "first answer" && !it.isStreaming }
+        val first = viewModel.state.value.messages.last()
+        val second = addSecondModel()
+
+        fakeClient.respond("second answer")
+        viewModel.openModelSwitch(first.id)
+        awaitState { it.modelSwitchFor == first.id }
+        viewModel.confirmModelSwitch(second.providerId, second.id)
+        awaitState { it.messages.lastOrNull()?.content == "second answer" && !it.isStreaming }
+
+        // 顶栏立即更新，会话模型持久化，对话框关闭。
+        assertThat(viewModel.state.value.activeModel?.id).isEqualTo(second.id)
+        assertThat(viewModel.state.value.modelSwitchFor).isNull()
+        assertThat(repository.getConversation(conversationId)?.modelId).isEqualTo(second.id)
+        // 新请求使用新模型。
+        assertThat(fakeClient.requests.last().model).isEqualTo(second.apiName)
+
+        // 同级分支：parentId 相同，原回答完整保留。
+        val stored = repository.getAllMessages(conversationId)
+        val original = stored.first { it.id == first.id }
+        val replacement = stored.first { it.content == "second answer" }
+        assertThat(original.content).isEqualTo("first answer")
+        assertThat(replacement.parentId).isEqualTo(original.parentId)
+
+        val info = viewModel.state.value.branchInfos.values.single()
+        assertThat(info.count).isEqualTo(2)
+        assertThat(info.index).isEqualTo(1)
+
+        // 切回原分支不改变会话模型。
+        viewModel.switchBranch(first.id)
+        awaitState { it.messages.lastOrNull()?.id == first.id }
+        assertThat(viewModel.state.value.activeModel?.id).isEqualTo(second.id)
+        assertThat(repository.getConversation(conversationId)?.modelId).isEqualTo(second.id)
+    }
+
+    @Test
+    fun failedSwitchRequestKeepsNewModelAndOriginalBranch() = runBlocking {
+        val conversationId = viewModel.state.value.conversationId!!
+        fakeClient.respond("first answer")
+        viewModel.updateInput("question")
+        viewModel.send()
+        awaitState { it.messages.lastOrNull()?.content == "first answer" && !it.isStreaming }
+        val first = viewModel.state.value.messages.last()
+        val second = addSecondModel()
+
+        fakeClient.handler = { flowOf(ChatStreamEvent.Failed("请求过于频繁，请稍后再试")) }
+        viewModel.openModelSwitch(first.id)
+        awaitState { it.modelSwitchFor == first.id }
+        viewModel.confirmModelSwitch(second.providerId, second.id)
+        awaitState { !it.isStreaming && it.error != null }
+
+        // 失败不回滚已切换的会话模型；原分支仍可查看（count = 2）。
+        assertThat(viewModel.state.value.activeModel?.id).isEqualTo(second.id)
+        assertThat(repository.getConversation(conversationId)?.modelId).isEqualTo(second.id)
+        assertThat(repository.getAllMessages(conversationId).map { it.content })
+            .contains("first answer")
+        assertThat(viewModel.state.value.branchInfos.values.single().count).isEqualTo(2)
+        viewModel.switchBranch(first.id)
+        awaitState { it.messages.lastOrNull()?.id == first.id }
+        assertThat(viewModel.state.value.messages.last().content).isEqualTo("first answer")
+    }
+
+    @Test
+    fun confirmWithUnavailableModelShowsInlineErrorWithoutNewBranch() = runBlocking {
+        val conversationId = viewModel.state.value.conversationId!!
+        fakeClient.respond("first answer")
+        viewModel.updateInput("question")
+        viewModel.send()
+        awaitState { it.messages.lastOrNull()?.content == "first answer" && !it.isStreaming }
+        val first = viewModel.state.value.messages.last()
+        val second = addSecondModel()
+        val currentModelId = viewModel.state.value.activeModel?.id
+        val originalModelId = repository.getConversation(conversationId)?.modelId
+
+        // 对话框打开期间模型被禁用：执行前再次校验，只做行内提示。
+        providerRepository.setModelEnabled(second.id, false)
+        awaitState { state -> state.enabledModels.none { it.model.id == second.id } }
+        val requestsBefore = fakeClient.requests.size
+
+        viewModel.openModelSwitch(first.id)
+        awaitState { it.modelSwitchFor == first.id }
+        viewModel.confirmModelSwitch(second.providerId, second.id)
+        awaitState { it.modelSwitchError != null }
+
+        assertThat(viewModel.state.value.modelSwitchError).isEqualTo("模型不可用，请重新选择")
+        assertThat(viewModel.state.value.modelSwitchFor).isEqualTo(first.id)
+        assertThat(viewModel.state.value.activeModel?.id).isEqualTo(currentModelId)
+        assertThat(repository.getConversation(conversationId)?.modelId).isEqualTo(originalModelId)
+        assertThat(repository.getAllMessages(conversationId).count { it.role == MessageRole.ASSISTANT })
+            .isEqualTo(1)
+        assertThat(fakeClient.requests).hasSize(requestsBefore)
+    }
+
+    @Test
+    fun rapidDoubleConfirmCreatesOnlyOneBranch() = runBlocking {
+        val conversationId = viewModel.state.value.conversationId!!
+        fakeClient.respond("first answer")
+        viewModel.updateInput("question")
+        viewModel.send()
+        awaitState { it.messages.lastOrNull()?.content == "first answer" && !it.isStreaming }
+        val first = viewModel.state.value.messages.last()
+        val second = addSecondModel()
+
+        fakeClient.handler = {
+            flowOf(ChatStreamEvent.Delta("second answer"), ChatStreamEvent.Completed("stop"))
+        }
+        viewModel.openModelSwitch(first.id)
+        awaitState { it.modelSwitchFor == first.id }
+        // 快速连点：以第一次为准，第二次被忽略。
+        viewModel.confirmModelSwitch(second.providerId, second.id)
+        viewModel.confirmModelSwitch(second.providerId, second.id)
+        awaitState { !it.isStreaming && it.messages.lastOrNull()?.content == "second answer" }
+        withContext(Dispatchers.Default) { delay(200) }
+
+        assertThat(repository.getAllMessages(conversationId).count { it.role == MessageRole.ASSISTANT })
+            .isEqualTo(2)
+        assertThat(viewModel.state.value.branchInfos.values.single().count).isEqualTo(2)
+    }
+
+    private suspend fun addSecondModel(): ModelEntity {
+        val active = viewModel.state.value.activeModel!!
+        val model = providerRepository.addCustomModel(
+            providerId = active.providerId,
+            apiName = "paperchat-test-second-model",
+            displayName = "第二模型",
+        )
+        assertThat(model).isNotNull()
+        awaitState { state -> state.enabledModels.any { it.model.id == model!!.id } }
+        return model!!
+    }
+
     private suspend fun enableClarification(maxQuestions: Int = 6) {
         viewModel.saveSettings(
             viewModel.state.value.settings.copy(
@@ -1048,6 +1189,7 @@ class ChatViewModelTest {
                 maxOutputTokens = maxOutputTokens,
                 streaming = streaming,
                 generation = generation,
+                model = model,
                 messageCount = messages.size,
                 messageContents = messages.map { message ->
                     when (message) {
@@ -1068,6 +1210,7 @@ class ChatViewModelTest {
         val maxOutputTokens: Int,
         val streaming: Boolean,
         val generation: GenerationParams?,
+        val model: String,
         val messageCount: Int,
         val messageContents: List<String>,
         val systemPrompt: String,

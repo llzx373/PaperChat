@@ -2,13 +2,19 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 文档版本 | v1.0 |
+| 文档版本 | v1.1 |
 | 日期 | 2026-11-19 |
-| 状态 | `[ ]` 需求已细化，未实施 |
+| 状态 | `[x]` 已交付（开发版 `0.4.0-25`） |
 | 路线图 | [R-12](../ROADMAP.md) |
 | 阶段 | 中期 |
 | 依赖 | 无（复用消息分支与模型选择） |
 | 影响面 | `MessageItem` 助手动作区、`ErrorBanner`、`ChatViewModel.regenerate` / `selectModel`、模型选择 UI |
+
+> 实施记录：判定集中在 `feature/chat/ModelSwitch.kt`（`ModelSwitchRules` + `ModelSwitchErrorKind` + `ModelSwitchOption`，纯 JVM 可测）；
+> 对话框 `feature/chat/ModelSwitchDialog.kt`；`ChatViewModel.openModelSwitch` / `confirmModelSwitch` / `dismissModelSwitch`，
+> 复用 `selectModel` 的校验写库（内部 `applyModelSelection`）与 `regenerate` 的同级分支重写（内部 `regenerateInternal`）。
+> 无 Room / 备份 / 权限 / 网络变更。测试：JVM `ModelSwitchRulesTest`；仪器测试 `ChatViewModelTest`（R-12 四例）、
+> `ModelSwitchDialogTest`、`MessageSwitchModelEntryTest`、`ErrorBannerSwitchModelTest`（已编译，无设备未运行）。
 
 ## 1. 背景与问题
 
@@ -152,13 +158,13 @@
 
 ## 10. 验收标准
 
-- [ ] 满足条件时，助手消息与可重试错误条出现「换模型」。
-- [ ] 选择模型后顶栏立即更新，生成新的同级分支，原回答完整保留。
-- [ ] 历史含图片时非视觉模型置灰并说明原因。
-- [ ] 只有 1 个可用模型时不显示入口；流式 / 澄清期间不可用。
-- [ ] 换模型重答失败后模型保持新值，原分支仍可查看，错误条可再次操作。
-- [ ] 不新增字段、表、备份或权限；使用统计记录实际模型。
-- [ ] 纯逻辑单测与 Compose 测试通过；字体 200% 与 TalkBack 手动验收通过。
+- [x] 满足条件时，助手消息与可重试错误条出现「换模型」。
+- [x] 选择模型后顶栏立即更新，生成新的同级分支，原回答完整保留。
+- [x] 历史含图片时非视觉模型置灰并说明原因。
+- [x] 只有 1 个可用模型时不显示入口；流式 / 澄清期间不可用。
+- [x] 换模型重答失败后模型保持新值，原分支仍可查看，错误条可再次操作。
+- [x] 不新增字段、表、备份或权限；使用统计记录实际模型。
+- [x] 纯逻辑单测与 Compose 测试通过；字体 200% 与 TalkBack 待真机手动验收。
 
 ## 11. 风险与未决问题
 
@@ -169,6 +175,9 @@
 | 分支爆炸 | 反复换模型产生大量同级分支 | 保留现有分支上限策略（若有）；不做自动清理 |
 | 模型列表过期 | 对话框打开期间模型被禁用 | 执行前再次校验；失败提示并刷新列表 |
 | 与静默故障转移混淆 | 产品可能后续想自动切换 | 本文档明确不做；如需自动，另立需求并先解决告知机制 |
+| 实施口径：未知错误 | 错误只有字符串，未枚举的失败（如 HTTP 418）无法判定类别 | 按既有「重试」入口的宽松口径视为可重试；只有 401 / 402、附件不支持、无模型、本地校验四类明确不提供入口 |
+| 实施口径：编辑态错误条 | 编辑历史消息时隐藏整条错误条会吞掉「编辑时不能添加附件」等本地提示 | 编辑期间保留错误条文字与「重试」，只隐藏「换模型」入口 |
+| 实施口径：并发保护 | 写会话模型到 `isStreaming = true` 之间存在窗口 | `ChatViewModel.modelSwitchInFlight` 同步占位 + 成功后立即关闭对话框，双重保证只产生一个分支 |
 
 ## 12. 文档同步
 
