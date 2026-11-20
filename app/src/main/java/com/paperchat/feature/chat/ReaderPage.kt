@@ -50,6 +50,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.paperchat.data.library.LibrarySaveResult
+import com.paperchat.data.reader.ReaderArticle
+import com.paperchat.data.reader.ReaderArticleAttachResult
 import com.paperchat.data.reader.ReaderPage
 import com.paperchat.ui.markdown.MarkdownSelectionAction
 import com.paperchat.ui.markdown.isSafeWebUrl
@@ -64,6 +67,9 @@ import java.time.format.DateTimeFormatter
 internal const val READER_LAZY_PARAGRAPH_THRESHOLD = 2_000
 private const val READER_NOTICE_MILLIS = 4_000L
 
+/** R-15A / R-15B：阅读页动作的忙碌态，同一时刻只允许一个动作。 */
+private enum class ReaderArticleAction { ASK, SAVE }
+
 /**
  * R-07：来源阅读页（接 ViewModel 的入口）。
  *
@@ -77,6 +83,14 @@ fun ReaderRoute(
     title: String?,
     domain: String?,
     selectionActions: List<MarkdownSelectionAction>,
+    hasConversation: Boolean = true,
+    attachmentsAllowed: Boolean = true,
+    onAskArticle: (ReaderArticle, (ReaderArticleAttachResult) -> Unit) -> Unit = { _, onResult ->
+        onResult(ReaderArticleAttachResult.Unavailable("暂不可用"))
+    },
+    onSaveArticle: (ReaderArticle, (LibrarySaveResult) -> Unit) -> Unit = { _, onResult ->
+        onResult(LibrarySaveResult.Failed("暂不可用"))
+    },
     onBack: () -> Unit,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -89,6 +103,10 @@ fun ReaderRoute(
     ReaderScreen(
         state = state,
         selectionActions = selectionActions,
+        hasConversation = hasConversation,
+        attachmentsAllowed = attachmentsAllowed,
+        onAskArticle = onAskArticle,
+        onSaveArticle = onSaveArticle,
         onBack = onBack,
         onRetry = viewModel::retry,
         onRefresh = viewModel::refresh,
@@ -107,6 +125,14 @@ fun ReaderRoute(
 fun ReaderScreen(
     state: ReaderUiState,
     selectionActions: List<MarkdownSelectionAction> = emptyList(),
+    hasConversation: Boolean = true,
+    attachmentsAllowed: Boolean = true,
+    onAskArticle: (ReaderArticle, (ReaderArticleAttachResult) -> Unit) -> Unit = { _, onResult ->
+        onResult(ReaderArticleAttachResult.Unavailable("暂不可用"))
+    },
+    onSaveArticle: (ReaderArticle, (LibrarySaveResult) -> Unit) -> Unit = { _, onResult ->
+        onResult(LibrarySaveResult.Failed("暂不可用"))
+    },
     onBack: () -> Unit,
     onRetry: () -> Unit,
     onRefresh: () -> Unit,
@@ -117,6 +143,7 @@ fun ReaderScreen(
     val uriHandler = LocalUriHandler.current
     val clipboard = LocalClipboardManager.current
     var menuOpen by remember { mutableStateOf(false) }
+    var busyAction by remember { mutableStateOf<ReaderArticleAction?>(null) }
 
     val content = state.status as? ReaderStatus.Content
     val displayTitle = content?.page?.title?.takeIf { it.isNotBlank() }
@@ -218,6 +245,50 @@ fun ReaderScreen(
             stale = content?.stale == true,
         )
 
+        // R-15A / R-15B：正文就绪时提供整篇提问与存入资料架；没有会话时禁用「问整篇」。
+        if (content != null) {
+            val article = ReaderArticle(
+                url = content.page.url,
+                title = displayTitle,
+                domain = displayDomain,
+                text = content.page.text,
+                truncated = content.page.truncated,
+            )
+            ReaderArticleActions(
+                showAsk = attachmentsAllowed,
+                hasConversation = hasConversation,
+                busyAction = busyAction,
+                onAsk = {
+                    if (busyAction == null && hasConversation) {
+                        busyAction = ReaderArticleAction.ASK
+                        onAskArticle(article) { result ->
+                            busyAction = null
+                            when (result) {
+                                ReaderArticleAttachResult.Added -> Unit
+                                is ReaderArticleAttachResult.Unavailable -> onNotice(result.message)
+                                is ReaderArticleAttachResult.Failed -> onNotice(result.message)
+                            }
+                        }
+                    }
+                },
+                onSave = {
+                    if (busyAction == null) {
+                        busyAction = ReaderArticleAction.SAVE
+                        onSaveArticle(article) { result ->
+                            busyAction = null
+                            onNotice(
+                                when (result) {
+                                    is LibrarySaveResult.Saved -> "已存入资料架"
+                                    is LibrarySaveResult.Duplicate -> "这个来源已在资料架"
+                                    is LibrarySaveResult.Failed -> result.message
+                                },
+                            )
+                        }
+                    }
+                },
+            )
+        }
+
         // R-07：刷新时保留正文，只在顶部显示细进度线（不换成整页加载态）。
         if (state.refreshing) {
             LinearProgressIndicator(
@@ -256,6 +327,51 @@ fun ReaderScreen(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun ReaderArticleActions(
+    showAsk: Boolean,
+    hasConversation: Boolean,
+    busyAction: ReaderArticleAction?,
+    onAsk: () -> Unit,
+    onSave: () -> Unit,
+) {
+    val colors = PaperTheme.colors
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 17.dp, vertical = 1.dp)
+            .testTag("reader-actions"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        if (showAsk) {
+            PaperTextButton(
+                text = if (busyAction == ReaderArticleAction.ASK) "正在加入…" else "问整篇",
+                onClick = onAsk,
+                color = colors.accent,
+                style = MaterialTheme.typography.labelMedium,
+                enabled = hasConversation && busyAction == null,
+            )
+            if (!hasConversation) {
+                Text(
+                    text = "请先打开一个会话",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.inkTertiary,
+                    modifier = Modifier.padding(start = 4.dp),
+                )
+            }
+        }
+        Spacer(Modifier.weight(1f))
+        PaperTextButton(
+            text = if (busyAction == ReaderArticleAction.SAVE) "正在保存…" else "存入资料架",
+            onClick = onSave,
+            color = colors.inkSecondary,
+            style = MaterialTheme.typography.labelMedium,
+            enabled = busyAction == null,
+        )
     }
 }
 

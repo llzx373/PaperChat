@@ -10,6 +10,8 @@ import com.paperchat.data.attachments.DocumentTextExtractor
 import com.paperchat.data.attachments.DraftAttachment
 import com.paperchat.data.attachments.ScannedPdfException
 import com.paperchat.data.attachments.UriMetadata
+import com.paperchat.data.reader.ReaderArticle
+import com.paperchat.data.reader.ReaderArticleRules
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -48,6 +50,15 @@ sealed interface LibraryMountResult {
     data class Success(val draft: DraftAttachment) : LibraryMountResult
 
     data class Failure(val message: String) : LibraryMountResult
+}
+
+/** R-15B：网页来源存入资料架的结果。 */
+sealed interface LibrarySaveResult {
+    data class Saved(val document: LibraryDocumentEntity) : LibrarySaveResult
+
+    data class Duplicate(val existing: LibraryDocumentEntity) : LibrarySaveResult
+
+    data class Failed(val message: String) : LibrarySaveResult
 }
 
 /**
@@ -267,6 +278,73 @@ class LibraryRepository(
         dao.delete(id)
         store.deleteFile(document?.storedPath)
     }
+
+    /**
+     * R-15B：把来源阅读页的正文保存为一份本地资料。
+     *
+     * 先按规范化 URL 去重，再按内容哈希去重；同一来源更新后再次保存不会覆盖旧快照，
+     * 而是提示已存在。文件为 UTF-8 `.md`，模型可见文本截断到 40,000 字。
+     */
+    suspend fun saveReaderPage(article: ReaderArticle): LibrarySaveResult =
+        withContext(Dispatchers.IO) {
+            val url = LibraryRules.safeSourceUrl(article.url)
+                ?: return@withContext LibrarySaveResult.Failed("链接无效，无法保存")
+            val text = article.text.trim()
+            if (text.isEmpty()) {
+                return@withContext LibrarySaveResult.Failed("正文为空，无法保存")
+            }
+
+            dao.getBySourceUrl(url)?.let { return@withContext LibrarySaveResult.Duplicate(it) }
+            val hash = ReaderArticleRules.contentHash(text)
+            dao.getByHash(hash)?.let { return@withContext LibrarySaveResult.Duplicate(it) }
+
+            val bytes = text.toByteArray(Charsets.UTF_8)
+            val quota = LibraryRules.quota(
+                documentCount = dao.count(),
+                totalBytes = dao.totalBytes(),
+                incomingBytes = bytes.size.toLong(),
+            )
+            LibraryRules.quotaMessage(quota)?.let {
+                return@withContext LibrarySaveResult.Failed(it)
+            }
+
+            val id = UUID.randomUUID().toString()
+            val target = store.newFile(id, "md")
+            try {
+                target.writeBytes(bytes)
+                val entity = LibraryDocumentEntity(
+                    id = id,
+                    displayName = ReaderArticleRules.displayName(article.title),
+                    fileName = ReaderArticleRules.fileName(article.title),
+                    mimeType = "text/markdown",
+                    format = "md",
+                    sizeBytes = target.length(),
+                    contentHash = hash,
+                    storedPath = target.absolutePath,
+                    extractedText = ReaderArticleRules.extractedText(text),
+                    textTruncated = ReaderArticleRules.isTruncated(text, article.truncated),
+                    pageCount = null,
+                    createdAt = System.currentTimeMillis(),
+                    sourceUrl = url,
+                )
+                dao.insert(entity)
+                LibrarySaveResult.Saved(entity)
+            } catch (cancel: CancellationException) {
+                target.delete()
+                throw cancel
+            } catch (conflict: SQLiteConstraintException) {
+                target.delete()
+                val existing = dao.getByHash(hash) ?: dao.getBySourceUrl(url)
+                if (existing != null) {
+                    LibrarySaveResult.Duplicate(existing)
+                } else {
+                    LibrarySaveResult.Failed("保存资料失败")
+                }
+            } catch (error: Exception) {
+                target.delete()
+                LibrarySaveResult.Failed(error.message ?: "保存资料失败")
+            }
+        }
 
     /**
      * 挂载到会话：复制资料文件到会话附件目录，以已有提取文本生成草稿附件。

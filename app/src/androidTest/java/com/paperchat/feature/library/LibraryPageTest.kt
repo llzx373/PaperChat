@@ -289,11 +289,45 @@ class LibraryPageTest {
         compose.onNodeWithText("文件丢失").assertExists()
     }
 
+    @Test
+    fun webSourceShowsDomainInRow() {
+        val document = document(
+            "d1",
+            displayName = "网页文章",
+            sourceUrl = "https://example.com/a",
+        )
+        compose.setContent {
+            PaperChatTheme(motionScale = 0f) {
+                LibraryPage(
+                    state = LibraryUiState(
+                        documents = listOf(document),
+                        totalCount = 1,
+                        totalBytes = document.sizeBytes,
+                    ),
+                    onBack = {},
+                    onQueryChange = {},
+                    onClearQuery = {},
+                    onImport = {},
+                    onCancelImport = {},
+                    onDismissReport = {},
+                    onClearNotice = {},
+                    onRename = { _, _ -> },
+                    onDelete = {},
+                    onMount = {},
+                )
+            }
+        }
+
+        compose.onNodeWithText("网页文章").assertExists()
+        compose.onNodeWithText("example.com", substring = true).assertExists()
+    }
+
     private fun document(
         id: String,
         displayName: String,
         text: String = "正文",
         existing: Boolean = true,
+        sourceUrl: String? = null,
     ): LibraryDocumentEntity {
         val context = ApplicationProvider.getApplicationContext<android.content.Context>()
         val file = File(context.cacheDir, "library-test-${UUID.randomUUID()}.pdf")
@@ -310,6 +344,7 @@ class LibraryPageTest {
             extractedText = text,
             pageCount = 1,
             createdAt = 1_700_000_000_000,
+            sourceUrl = sourceUrl,
         )
     }
 }

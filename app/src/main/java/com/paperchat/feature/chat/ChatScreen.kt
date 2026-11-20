@@ -455,6 +455,12 @@ fun ChatScreen(
                                 onResult = onResult,
                             )
                         },
+                        onOpenSearch = pdfReaderViewModel::openSearch,
+                        onCloseSearch = pdfReaderViewModel::closeSearch,
+                        onSearchQueryChange = pdfReaderViewModel::setSearchQuery,
+                        onSearchScopeChange = pdfReaderViewModel::setSearchScope,
+                        onStartSearch = pdfReaderViewModel::startSearch,
+                        onCancelSearch = pdfReaderViewModel::cancelSearch,
                     )
                 } else if (current == PaperPage.Chat) {
                     // FR-R11-01：聊天页走自适应容器 —— 单栏与 PaperAdaptivePage 一致，宽屏左侧常驻会话列表。
@@ -1024,6 +1030,20 @@ fun ChatScreen(
                                 }
                                 readerViewModel.showNotice("已写入输入框")
                             }
+                        },
+                        hasConversation = state.conversationId != null,
+                        attachmentsAllowed = state.allowsAttachments,
+                        onAskArticle = { article, onResult ->
+                            viewModel.attachReaderArticle(article) { result ->
+                                if (result is com.paperchat.data.reader.ReaderArticleAttachResult.Added) {
+                                    composerFocusSignal++
+                                    navigateTo(PaperPage.Chat, PageTransitionMotion.EXIT_TO_RIGHT)
+                                }
+                                onResult(result)
+                            }
+                        },
+                        onSaveArticle = { article, onResult ->
+                            libraryViewModel.saveReaderArticle(article, onResult)
                         },
                         onBack = {
                             navigateTo(PaperPage.Chat, PageTransitionMotion.EXIT_TO_RIGHT)

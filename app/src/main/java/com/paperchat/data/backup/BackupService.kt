@@ -101,6 +101,7 @@ class BackupService(
                 createdAt = document.createdAt,
                 lastUsedAt = document.lastUsedAt,
                 useCount = document.useCount,
+                sourceUrl = document.sourceUrl,
             )
         }
         val data = BackupData(
@@ -431,10 +432,20 @@ class BackupService(
         } else {
             dao.getLibraryDocuments().mapTo(mutableSetOf()) { it.contentHash.lowercase() }
         }
+        val existingLibraryUrls = if (replace) {
+            mutableSetOf()
+        } else {
+            dao.getLibraryDocuments().mapNotNullTo(mutableSetOf()) {
+                it.sourceUrl?.let(LibraryRules::safeSourceUrl)
+            }
+        }
         val libraryDocuments = mutableListOf<com.paperchat.data.library.LibraryDocumentEntity>()
         data.libraryDocuments.forEach { imported ->
-            // MERGE：按 contentHash 去重，相同哈希跳过文件与记录；REPLACE：按原 ID 恢复。
+            // MERGE：先按 contentHash、再按 sourceUrl 去重；REPLACE：按原 ID 恢复。
+            // sourceUrl 非法时置空，不阻断整份备份。
+            val sourceUrl = LibraryRules.safeSourceUrl(imported.sourceUrl)
             if (imported.contentHash.lowercase() in existingLibraryHashes) return@forEach
+            if (sourceUrl != null && sourceUrl in existingLibraryUrls) return@forEach
             val id = if (replace) imported.id else UUID.randomUUID().toString()
             // 文件写新生成的路径，不信任备份内的绝对路径；REPLACE 沿用原 ID 时加随机后缀，
             // 避免在事务提交前覆盖本机旧文件（恢复失败回滚不会丢旧资料）。
@@ -464,8 +475,10 @@ class BackupService(
                     createdAt = imported.createdAt,
                     lastUsedAt = imported.lastUsedAt,
                     useCount = imported.useCount,
+                    sourceUrl = sourceUrl,
                 )
                 existingLibraryHashes += imported.contentHash.lowercase()
+                sourceUrl?.let(existingLibraryUrls::add)
             } catch (error: Exception) {
                 newFiles.forEach { it.delete() }
                 if (error is BackupException) throw error

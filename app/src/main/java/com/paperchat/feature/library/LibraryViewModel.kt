@@ -11,6 +11,9 @@ import com.paperchat.data.library.LibraryDocumentEntity
 import com.paperchat.data.library.LibraryImportFailure
 import com.paperchat.data.library.LibraryRepository
 import com.paperchat.data.library.LibraryRules
+import com.paperchat.data.library.LibrarySaveResult
+import com.paperchat.data.reader.ReaderArticle
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -184,6 +187,26 @@ class LibraryViewModel(
 
     fun delete(id: String) {
         viewModelScope.launch { repository.delete(id) }
+    }
+
+    /**
+     * R-15B：来源阅读页「存入资料架」。结果只回到阅读页行内提示，不切换页面；
+     * 资料列表由 Room Flow 自动刷新。
+     */
+    fun saveReaderArticle(
+        article: ReaderArticle,
+        onResult: (LibrarySaveResult) -> Unit = {},
+    ) {
+        viewModelScope.launch {
+            val result = try {
+                repository.saveReaderPage(article)
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (error: Exception) {
+                LibrarySaveResult.Failed(error.message ?: "保存资料失败")
+            }
+            onResult(result)
+        }
     }
 
     companion object {

@@ -32,7 +32,9 @@ interface LibraryDao {
     @Query(
         """
         SELECT * FROM library_documents
-        WHERE displayName LIKE :pattern ESCAPE '\' OR fileName LIKE :pattern ESCAPE '\'
+        WHERE displayName LIKE :pattern ESCAPE '\'
+           OR fileName LIKE :pattern ESCAPE '\'
+           OR sourceUrl LIKE :pattern ESCAPE '\'
         ORDER BY COALESCE(lastUsedAt, createdAt) DESC, createdAt DESC
         """,
     )
@@ -43,6 +45,9 @@ interface LibraryDao {
 
     @Query("SELECT * FROM library_documents WHERE contentHash = :contentHash LIMIT 1")
     suspend fun getByHash(contentHash: String): LibraryDocumentEntity?
+
+    @Query("SELECT * FROM library_documents WHERE sourceUrl = :sourceUrl LIMIT 1")
+    suspend fun getBySourceUrl(sourceUrl: String): LibraryDocumentEntity?
 
     /** 唯一哈希索引兜底并发导入：冲突时抛异常，由调用方按「已存在」处理。 */
     @Insert(onConflict = OnConflictStrategy.ABORT)

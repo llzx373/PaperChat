@@ -560,6 +560,39 @@ class BackupServiceTest {
     }
 
     @Test
+    fun librarySourceUrlRoundTripsAndMergeDeduplicatesByUrl() = runBlocking {
+        val document = seedLibraryDocument(
+            id = "doc1",
+            format = "md",
+            content = "网页正文",
+            sourceUrl = "https://example.com/a",
+        )
+        val archive = export()
+
+        // REPLACE：sourceUrl 原样恢复。
+        database.libraryDao().deleteAll()
+        libraryStore.clearAll()
+        val replaced = service.restore(archive.inputStream(), BackupRestoreMode.REPLACE)
+        assertThat(replaced.libraryCount).isEqualTo(1)
+        assertThat(database.libraryDao().getAll().single().sourceUrl)
+            .isEqualTo("https://example.com/a")
+
+        // MERGE：同一 URL、不同正文哈希，仍按 URL 跳过，不产生第二条。
+        database.libraryDao().deleteAll()
+        libraryStore.clearAll()
+        seedLibraryDocument(
+            id = "local",
+            format = "md",
+            content = "不同正文",
+            sourceUrl = "https://example.com/a",
+        )
+        val merged = service.restore(archive.inputStream(), BackupRestoreMode.MERGE)
+        assertThat(merged.libraryCount).isEqualTo(0)
+        assertThat(database.libraryDao().getAll()).hasSize(1)
+        assertThat(File(document.storedPath).exists()).isFalse()
+    }
+
+    @Test
     fun replaceRestoreClearsLibraryAndKeepsOriginalIds() = runBlocking {
         seedConversation()
         val document = seedLibraryDocument("doc1", "pdf", content = "资料正文")
@@ -600,6 +633,7 @@ class BackupServiceTest {
         id: String,
         format: String,
         content: String,
+        sourceUrl: String? = null,
     ): com.paperchat.data.library.LibraryDocumentEntity = runBlocking {
         val file = libraryStore.newFile(id, format).apply { writeText(content) }
         val document = com.paperchat.data.library.LibraryDocumentEntity(
@@ -615,6 +649,7 @@ class BackupServiceTest {
             createdAt = 10,
             lastUsedAt = 20,
             useCount = 3,
+            sourceUrl = sourceUrl,
         )
         database.libraryDao().insert(document)
         document

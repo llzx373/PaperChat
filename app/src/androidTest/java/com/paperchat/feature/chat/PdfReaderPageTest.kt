@@ -7,6 +7,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextClearance
@@ -16,6 +17,8 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.google.common.truth.Truth.assertThat
 import com.paperchat.data.AttachmentEntity
 import com.paperchat.data.AttachmentKind
+import com.paperchat.data.pdf.PdfOutlineEntry
+import com.paperchat.data.pdf.PdfSearchResult
 import com.paperchat.ui.theme.PaperChatTheme
 import java.io.File
 import org.junit.After
@@ -49,6 +52,8 @@ class PdfReaderPageTest {
         pageCount: Int = 3,
         title: String = "paper.pdf",
         sheet: PdfPageTextSheet? = null,
+        outline: List<PdfOutlineEntry> = emptyList(),
+        search: PdfSearchUiState? = null,
     ) = PdfReaderUiState(
         sourceKey = "attachment:a1",
         title = title,
@@ -56,6 +61,9 @@ class PdfReaderPageTest {
         image = bitmap,
         imagePageIndex = pageIndex,
         sheet = sheet,
+        outline = outline,
+        outlineLoaded = true,
+        search = search,
     )
 
     private fun screen(
@@ -67,6 +75,12 @@ class PdfReaderPageTest {
         onOpenText: (Int) -> Unit = {},
         onAsk: () -> Unit = {},
         onNotice: (String) -> Unit = {},
+        onOpenSearch: () -> Unit = {},
+        onCloseSearch: () -> Unit = {},
+        onSearchQueryChange: (String) -> Unit = {},
+        onSearchScopeChange: (com.paperchat.data.pdf.PdfSearchScope) -> Unit = {},
+        onStartSearch: () -> Unit = {},
+        onCancelSearch: () -> Unit = {},
     ) {
         compose.setContent {
             PaperChatTheme(motionScale = 0f) {
@@ -86,6 +100,12 @@ class PdfReaderPageTest {
                     onDismissNotice = {},
                     onOpenInSystem = {},
                     onAsk = onAsk,
+                    onOpenSearch = onOpenSearch,
+                    onCloseSearch = onCloseSearch,
+                    onSearchQueryChange = onSearchQueryChange,
+                    onSearchScopeChange = onSearchScopeChange,
+                    onStartSearch = onStartSearch,
+                    onCancelSearch = onCancelSearch,
                 )
             }
         }
@@ -170,6 +190,111 @@ class PdfReaderPageTest {
         compose.onNode(hasSetTextAction()).performTextInput("2")
         compose.onNodeWithText("跳转").performClick()
         compose.runOnIdle { assertThat(jumps).containsExactly("2") }
+    }
+
+    @Test
+    fun outlineButtonIsHiddenWhenNoOutline() {
+        screen(readyState())
+
+        compose.onNodeWithText("目录").assertDoesNotExist()
+    }
+
+    @Test
+    fun outlineSheetJumpsToSelectedPage() {
+        val jumps = mutableListOf<String>()
+        screen(
+            readyState(
+                outline = listOf(
+                    PdfOutlineEntry("1 Introduction", pageIndex = 0, depth = 0),
+                    PdfOutlineEntry("2 Method", pageIndex = 1, depth = 0),
+                ),
+            ),
+            onJump = { jumps += it; true },
+        )
+
+        compose.onNodeWithText("目录").performClick()
+        compose.onNodeWithText("1 Introduction").assertIsDisplayed()
+        compose.onNodeWithText("2 Method").assertIsDisplayed()
+        compose.onNodeWithText("第 2 页").assertIsDisplayed()
+
+        compose.onNodeWithText("2 Method").performClick()
+
+        compose.runOnIdle { assertThat(jumps).containsExactly("2") }
+        compose.onNodeWithText("共 2 项").assertDoesNotExist()
+    }
+
+    @Test
+    fun searchButtonOpensSearchSheet() {
+        var opened = 0
+        screen(readyState(), onOpenSearch = { opened++ })
+
+        compose.onNodeWithText("查找").performClick()
+
+        compose.runOnIdle { assertThat(opened).isEqualTo(1) }
+    }
+
+    @Test
+    fun searchSheetShowsResultsAndSelectsPage() {
+        var closed = 0
+        val jumps = mutableListOf<String>()
+        val result = PdfSearchResult(1, 3, "…ablation study…")
+        screen(
+            readyState(
+                search = PdfSearchUiState(
+                    query = "ablation",
+                    scannedPages = 3,
+                    totalPages = 3,
+                    results = listOf(result),
+                ),
+            ),
+            onCloseSearch = { closed++ },
+            onJump = { jumps += it; true },
+        )
+
+        compose.onNodeWithTag("pdf-search-sheet").assertExists()
+        compose.onNodeWithText("第 2 页").assertIsDisplayed()
+        compose.onNodeWithText("3 处").assertIsDisplayed()
+        compose.onNodeWithTag("pdf-search-result-1").performClick()
+
+        compose.runOnIdle {
+            assertThat(closed).isEqualTo(1)
+            assertThat(jumps).containsExactly("2")
+        }
+    }
+
+    @Test
+    fun searchSheetShowsProgressAndCancels() {
+        var cancelled = 0
+        screen(
+            readyState(
+                search = PdfSearchUiState(
+                    running = true,
+                    scannedPages = 3,
+                    totalPages = 10,
+                ),
+            ),
+            onCancelSearch = { cancelled++ },
+        )
+
+        compose.onNodeWithText("正在搜索 3 / 10 页").assertIsDisplayed()
+        compose.onNodeWithText("取消").performClick()
+
+        compose.runOnIdle { assertThat(cancelled).isEqualTo(1) }
+    }
+
+    @Test
+    fun searchSheetShowsNoTextLayerNote() {
+        screen(
+            readyState(
+                search = PdfSearchUiState(
+                    scannedPages = 3,
+                    totalPages = 3,
+                    note = "这份 PDF 没有可搜索的文字层",
+                ),
+            ),
+        )
+
+        compose.onNodeWithText("这份 PDF 没有可搜索的文字层").assertIsDisplayed()
     }
 
     @Test

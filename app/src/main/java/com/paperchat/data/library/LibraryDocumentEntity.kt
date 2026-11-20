@@ -21,6 +21,7 @@ import androidx.room.PrimaryKey
         Index(value = ["contentHash"], unique = true),
         Index(value = ["lastUsedAt"]),
         Index(value = ["displayName"]),
+        Index(value = ["sourceUrl"]),
     ],
 )
 data class LibraryDocumentEntity(
@@ -38,4 +39,6 @@ data class LibraryDocumentEntity(
     val createdAt: Long,
     val lastUsedAt: Long? = null,
     @ColumnInfo(defaultValue = "0") val useCount: Int = 0,
+    /** R-15B：网页来源的规范化 URL；本地文件导入的资料为 null。 */
+    val sourceUrl: String? = null,
 )

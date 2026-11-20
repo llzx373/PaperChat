@@ -27,6 +27,8 @@ import com.paperchat.data.clarify.ClarifyAnswer
 import com.paperchat.data.clarify.ClarifyMode
 import com.paperchat.data.clarify.ClarifyProtocol
 import com.paperchat.data.clarify.ClarifyStatus
+import com.paperchat.data.reader.ReaderArticle
+import com.paperchat.data.reader.ReaderArticleAttachResult
 import com.paperchat.data.settings.GenerationParams
 import com.paperchat.data.settings.SecretStore
 import com.paperchat.data.settings.SettingsStore
@@ -52,6 +54,7 @@ import org.junit.After
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.io.File
 import java.util.Collections
 
 @RunWith(AndroidJUnit4::class)
@@ -1127,6 +1130,51 @@ class ChatViewModelTest {
         assertThat(repository.getAllMessages(conversationId).count { it.role == MessageRole.ASSISTANT })
             .isEqualTo(2)
         assertThat(viewModel.state.value.branchInfos.values.single().count).isEqualTo(2)
+    }
+
+    @Test
+    fun attachReaderArticleAddsTruncatedDocumentDraftWithoutSending() = runBlocking {
+        val text = "body paragraph ".repeat(4_000)
+        val article = ReaderArticle(
+            url = "https://example.com/post",
+            title = "Long Read",
+            domain = "example.com",
+            text = text,
+        )
+        var result: ReaderArticleAttachResult? = null
+
+        viewModel.attachReaderArticle(article) { result = it }
+        awaitState { result != null && !it.attachmentsBusy }
+
+        assertThat(result).isEqualTo(ReaderArticleAttachResult.Added)
+        val draft = viewModel.state.value.draftAttachments.single()
+        assertThat(draft.kind).isEqualTo("document")
+        assertThat(draft.fileName).isEqualTo("Long Read.md")
+        assertThat(draft.extractedText?.length).isEqualTo(40_000)
+        assertThat(draft.textTruncated).isTrue()
+        assertThat(File(draft.localPath).isFile).isTrue()
+        assertThat(File(draft.localPath).readText()).isEqualTo(text)
+        assertThat(viewModel.state.value.input).isEmpty()
+        assertThat(viewModel.state.value.messages).isEmpty()
+    }
+
+    @Test
+    fun attachReaderArticleRejectsEmptyText() = runBlocking {
+        var result: ReaderArticleAttachResult? = null
+
+        viewModel.attachReaderArticle(
+            ReaderArticle(
+                url = "https://example.com/empty",
+                title = "Empty",
+                domain = "example.com",
+                text = "   ",
+            ),
+        ) { result = it }
+
+        assertThat(result)
+            .isEqualTo(ReaderArticleAttachResult.Unavailable("正文为空，无法加入"))
+        assertThat(viewModel.state.value.draftAttachments).isEmpty()
+        assertThat(viewModel.state.value.attachmentNotice).isEqualTo("正文为空，无法加入")
     }
 
     private suspend fun addSecondModel(): ModelEntity {

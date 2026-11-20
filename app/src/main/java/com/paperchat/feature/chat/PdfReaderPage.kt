@@ -26,9 +26,13 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
@@ -65,8 +69,13 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
@@ -76,10 +85,14 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.paperchat.data.pdf.PdfAskPayload
 import com.paperchat.data.pdf.PdfDocumentSource
 import com.paperchat.data.pdf.PdfJumpResult
+import com.paperchat.data.pdf.PdfOutlineEntry
+import com.paperchat.data.pdf.PdfOutlineRules
 import com.paperchat.data.pdf.PdfPageAttachResult
 import com.paperchat.data.pdf.PdfPageMetrics
 import com.paperchat.data.pdf.PdfReaderRules
 import com.paperchat.data.pdf.PdfReaderSource
+import com.paperchat.data.pdf.PdfSearchResult
+import com.paperchat.data.pdf.PdfSearchScope
 import com.paperchat.ui.component.PaperTextField
 import com.paperchat.ui.motion.inkDissolve
 import com.paperchat.ui.theme.PaperTheme
@@ -108,6 +121,12 @@ fun PdfReaderRoute(
         jpeg: ByteArray,
         onResult: (PdfPageAttachResult) -> Unit,
     ) -> Unit,
+    onOpenSearch: () -> Unit = {},
+    onCloseSearch: () -> Unit = {},
+    onSearchQueryChange: (String) -> Unit = {},
+    onSearchScopeChange: (PdfSearchScope) -> Unit = {},
+    onStartSearch: () -> Unit = {},
+    onCancelSearch: () -> Unit = {},
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
@@ -145,6 +164,12 @@ fun PdfReaderRoute(
         onNotice = viewModel::showNotice,
         onDismissNotice = viewModel::consumeNotice,
         onOpenInSystem = { file -> openPdfInSystem(context, file) },
+        onOpenSearch = onOpenSearch,
+        onCloseSearch = onCloseSearch,
+        onSearchQueryChange = onSearchQueryChange,
+        onSearchScopeChange = onSearchScopeChange,
+        onStartSearch = onStartSearch,
+        onCancelSearch = onCancelSearch,
         onAsk = {
             val pageIndex = state.pageIndex
             val pageNumber = pageIndex + 1
@@ -210,10 +235,21 @@ fun PdfReaderScreen(
     onDismissNotice: () -> Unit,
     onOpenInSystem: (File) -> Unit,
     onAsk: () -> Unit,
+    onOpenSearch: () -> Unit = {},
+    onCloseSearch: () -> Unit = {},
+    onSearchQueryChange: (String) -> Unit = {},
+    onSearchScopeChange: (PdfSearchScope) -> Unit = {},
+    onStartSearch: () -> Unit = {},
+    onCancelSearch: () -> Unit = {},
 ) {
     val colors = PaperTheme.colors
     val clipboard = LocalClipboardManager.current
     var jumpOpen by remember { mutableStateOf(false) }
+    var outlineOpen by remember { mutableStateOf(false) }
+    LaunchedEffect(state.sourceKey) {
+        outlineOpen = false
+        jumpOpen = false
+    }
     val ready = state.ready
     val pageCount = ready?.pageCount ?: 0
     val pageNumber = ready?.let { it.pageIndex + 1 } ?: 0
@@ -265,7 +301,31 @@ fun PdfReaderScreen(
                             )
                         }
                     },
-                    end = {},
+                    end = {
+                        if (state.outline.isNotEmpty()) {
+                            PaperTextButton(
+                                text = "目录",
+                                onClick = {
+                                    onCloseSearch()
+                                    onCloseText()
+                                    outlineOpen = true
+                                },
+                                color = colors.inkSecondary,
+                                style = MaterialTheme.typography.labelMedium,
+                            )
+                        }
+                        if (ready != null) {
+                            PaperTextButton(
+                                text = "查找",
+                                onClick = {
+                                    outlineOpen = false
+                                    onOpenSearch()
+                                },
+                                color = colors.inkSecondary,
+                                style = MaterialTheme.typography.labelMedium,
+                            )
+                        }
+                    },
                 )
 
                 Box(
@@ -397,6 +457,42 @@ fun PdfReaderScreen(
                 }
             },
         )
+    }
+
+    state.search?.let { search ->
+        ModalBottomSheet(
+            onDismissRequest = onCloseSearch,
+            containerColor = colors.paperElevated,
+            contentColor = colors.ink,
+        ) {
+            PdfSearchSheet(
+                state = search,
+                onQueryChange = onSearchQueryChange,
+                onScopeChange = onSearchScopeChange,
+                onSearch = onStartSearch,
+                onCancel = onCancelSearch,
+                onSelect = { result ->
+                    onCloseSearch()
+                    onJump((result.pageIndex + 1).toString())
+                },
+            )
+        }
+    }
+
+    if (outlineOpen && state.outline.isNotEmpty()) {
+        ModalBottomSheet(
+            onDismissRequest = { outlineOpen = false },
+            containerColor = colors.paperElevated,
+            contentColor = colors.ink,
+        ) {
+            PdfOutlineSheet(
+                entries = state.outline,
+                onSelect = { entry ->
+                    outlineOpen = false
+                    onJump((entry.pageIndex + 1).toString())
+                },
+            )
+        }
     }
 
     state.sheet?.let { sheet ->
@@ -541,6 +637,300 @@ private fun PdfPageCanvas(
                     translationY = offset.y
                 },
         )
+    }
+}
+
+@Composable
+private fun PdfSearchSheet(
+    state: PdfSearchUiState,
+    onQueryChange: (String) -> Unit,
+    onScopeChange: (PdfSearchScope) -> Unit,
+    onSearch: () -> Unit,
+    onCancel: () -> Unit,
+    onSelect: (PdfSearchResult) -> Unit,
+) {
+    val colors = PaperTheme.colors
+    val clear: (@Composable () -> Unit)? = if (state.query.isBlank()) {
+        null
+    } else {
+        {
+            PaperTextButton(
+                text = "清除",
+                onClick = { onQueryChange("") },
+                color = colors.inkTertiary,
+                style = MaterialTheme.typography.labelMedium,
+            )
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 22.dp)
+            .navigationBarsPadding()
+            .padding(bottom = 10.dp)
+            .testTag("pdf-search-sheet"),
+    ) {
+        Text(
+            text = "查找",
+            style = MaterialTheme.typography.titleMedium,
+            color = colors.ink,
+        )
+        Spacer(Modifier.height(8.dp))
+        PaperTextField(
+            value = state.query,
+            onValueChange = onQueryChange,
+            placeholder = "查找文本…",
+            keyboardOptions = KeyboardOptions(
+                keyboardType = KeyboardType.Text,
+                imeAction = ImeAction.Search,
+            ),
+            keyboardActions = KeyboardActions(onSearch = { onSearch() }),
+            trailing = clear,
+            modifier = Modifier.testTag("pdf-search-input"),
+        )
+        Spacer(Modifier.height(6.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            SearchScopeButton(
+                text = "全文",
+                selected = state.scope == PdfSearchScope.DOCUMENT,
+                onClick = { onScopeChange(PdfSearchScope.DOCUMENT) },
+            )
+            SearchScopeButton(
+                text = "本页",
+                selected = state.scope == PdfSearchScope.CURRENT_PAGE,
+                onClick = { onScopeChange(PdfSearchScope.CURRENT_PAGE) },
+            )
+            Spacer(Modifier.weight(1f))
+            if (state.running) {
+                PaperTextButton(
+                    text = "取消",
+                    onClick = onCancel,
+                    color = colors.inkSecondary,
+                    style = MaterialTheme.typography.labelMedium,
+                )
+            } else {
+                PaperTextButton(
+                    text = "搜索",
+                    onClick = onSearch,
+                    color = colors.accent,
+                    style = MaterialTheme.typography.labelMedium,
+                    enabled = state.query.isNotBlank(),
+                )
+            }
+        }
+        if (state.running) {
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = "正在搜索 ${state.scannedPages} / ${state.totalPages} 页",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.inkTertiary,
+                modifier = Modifier
+                    .semantics { liveRegion = LiveRegionMode.Polite }
+                    .testTag("pdf-search-progress"),
+            )
+            val fraction = if (state.totalPages > 0) {
+                state.scannedPages.toFloat() / state.totalPages
+            } else {
+                0f
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp)
+                    .height(2.dp)
+                    .background(colors.rule.copy(alpha = 0.5f)),
+            ) {
+                Box(
+                    Modifier
+                        .fillMaxWidth(fraction.coerceIn(0f, 1f))
+                        .height(2.dp)
+                        .background(colors.accent),
+                )
+            }
+        }
+        state.error?.let { error ->
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = error,
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.danger,
+                modifier = Modifier.testTag("pdf-search-error"),
+            )
+        }
+        state.note?.let { note ->
+            Spacer(Modifier.height(6.dp))
+            Text(
+                text = note,
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.inkTertiary,
+                modifier = Modifier.testTag("pdf-search-note"),
+            )
+        }
+        if (state.results.isNotEmpty()) {
+            Spacer(Modifier.height(8.dp))
+            Column(Modifier.fillMaxWidth()) {
+                state.results.forEach { result ->
+                    SearchResultRow(result = result, onSelect = onSelect)
+                }
+            }
+        } else if (!state.running && state.totalPages > 0 &&
+            state.error == null && state.note == null
+        ) {
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = "没有找到匹配的文字",
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.inkSecondary,
+                modifier = Modifier.testTag("pdf-search-empty"),
+            )
+        }
+        if (state.pagesWithoutText > 0) {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = "${state.pagesWithoutText} 页没有文字层，未参与搜索",
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.inkTertiary,
+            )
+        }
+        if (state.failedPages > 0) {
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = "${state.failedPages} 页读取失败，未参与搜索",
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.danger,
+            )
+        }
+    }
+}
+
+@Composable
+private fun SearchScopeButton(
+    text: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val colors = PaperTheme.colors
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelMedium,
+        color = if (selected) colors.accent else colors.inkTertiary,
+        modifier = Modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(if (selected) colors.washSelected else Color.Transparent)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 8.dp)
+            .testTag("pdf-search-scope-$text"),
+    )
+}
+
+@Composable
+private fun SearchResultRow(
+    result: PdfSearchResult,
+    onSelect: (PdfSearchResult) -> Unit,
+) {
+    val colors = PaperTheme.colors
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(role = Role.Button) { onSelect(result) }
+            .padding(vertical = 8.dp)
+            .testTag("pdf-search-result-${result.pageIndex}"),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = "第 ${result.pageIndex + 1} 页",
+                style = MaterialTheme.typography.labelLarge.copy(
+                    fontFeatureSettings = "tnum",
+                ),
+                color = colors.ink,
+            )
+            Spacer(Modifier.weight(1f))
+            Text(
+                text = "${result.hitCount} 处",
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.inkTertiary,
+            )
+        }
+        Text(
+            text = result.snippet,
+            style = MaterialTheme.typography.bodySmall,
+            color = colors.inkSecondary,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun PdfOutlineSheet(
+    entries: List<PdfOutlineEntry>,
+    onSelect: (PdfOutlineEntry) -> Unit,
+) {
+    val colors = PaperTheme.colors
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 22.dp)
+            .navigationBarsPadding()
+            .padding(bottom = 10.dp)
+            .testTag("pdf-outline-sheet"),
+    ) {
+        Text(
+            text = "目录",
+            style = MaterialTheme.typography.titleMedium,
+            color = colors.ink,
+        )
+        Text(
+            text = "共 ${entries.size} 项",
+            style = MaterialTheme.typography.labelSmall,
+            color = colors.inkTertiary,
+        )
+        Spacer(Modifier.height(8.dp))
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 420.dp),
+        ) {
+            itemsIndexed(items = entries) { _, entry ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(role = Role.Button) { onSelect(entry) }
+                        .heightIn(min = 44.dp)
+                        .padding(
+                            start = (entry.depth.coerceIn(0, PdfOutlineRules.MAX_DEPTH - 1) * 12).dp,
+                            end = 4.dp,
+                            top = 4.dp,
+                            bottom = 4.dp,
+                        )
+                        .testTag("pdf-outline-entry-${entry.pageIndex}"),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = entry.title,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = colors.ink,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        text = "第 ${entry.pageIndex + 1} 页",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFeatureSettings = "tnum",
+                        ),
+                        color = colors.inkTertiary,
+                    )
+                }
+            }
+        }
     }
 }
 

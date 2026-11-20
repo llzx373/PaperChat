@@ -17,58 +17,61 @@ class DatabaseMigrationTest {
     private val context = ApplicationProvider.getApplicationContext<Context>()
 
     @Test
-    fun migratesFromVersion14To21() = verifyMigration(startVersion = 14)
+    fun migratesFromVersion14To22() = verifyMigration(startVersion = 14)
 
     @Test
-    fun migratesFromVersion15To21() = verifyMigration(startVersion = 15)
+    fun migratesFromVersion15To22() = verifyMigration(startVersion = 15)
 
     @Test
-    fun migratesFromVersion1To21() = verifyMigration(startVersion = 1)
+    fun migratesFromVersion1To22() = verifyMigration(startVersion = 1)
 
     @Test
-    fun migratesFromVersion2To21() = verifyMigration(startVersion = 2)
+    fun migratesFromVersion2To22() = verifyMigration(startVersion = 2)
 
     @Test
-    fun migratesFromVersion3To21() = verifyMigration(startVersion = 3)
+    fun migratesFromVersion3To22() = verifyMigration(startVersion = 3)
 
     @Test
-    fun migratesFromVersion4To21() = verifyMigration(startVersion = 4)
+    fun migratesFromVersion4To22() = verifyMigration(startVersion = 4)
 
     @Test
-    fun migratesFromVersion5To21() = verifyMigration(startVersion = 5)
+    fun migratesFromVersion5To22() = verifyMigration(startVersion = 5)
 
     @Test
-    fun migratesFromVersion6To21() = verifyMigration(startVersion = 6)
+    fun migratesFromVersion6To22() = verifyMigration(startVersion = 6)
 
     @Test
-    fun migratesFromVersion7To21() = verifyMigration(startVersion = 7)
+    fun migratesFromVersion7To22() = verifyMigration(startVersion = 7)
 
     @Test
-    fun migratesFromVersion10To21() = verifyMigration(startVersion = 10)
+    fun migratesFromVersion10To22() = verifyMigration(startVersion = 10)
 
     @Test
-    fun migratesFromVersion11To21() = verifyMigration(startVersion = 11)
+    fun migratesFromVersion11To22() = verifyMigration(startVersion = 11)
 
     @Test
-    fun migratesFromVersion12To21() = verifyMigration(startVersion = 12)
+    fun migratesFromVersion12To22() = verifyMigration(startVersion = 12)
 
     @Test
-    fun migratesFromVersion13To21() = verifyMigration(startVersion = 13)
+    fun migratesFromVersion13To22() = verifyMigration(startVersion = 13)
 
     @Test
-    fun migratesFromVersion16To21() = verifyMigration(startVersion = 16)
+    fun migratesFromVersion16To22() = verifyMigration(startVersion = 16)
 
     @Test
-    fun migratesFromVersion17To21() = verifyMigration(startVersion = 17)
+    fun migratesFromVersion17To22() = verifyMigration(startVersion = 17)
 
     @Test
-    fun migratesFromVersion18To21() = verifyMigration(startVersion = 18)
+    fun migratesFromVersion18To22() = verifyMigration(startVersion = 18)
 
     @Test
-    fun migratesFromVersion19To21() = verifyMigration(startVersion = 19)
+    fun migratesFromVersion19To22() = verifyMigration(startVersion = 19)
 
     @Test
-    fun migratesFromVersion20To21() = verifyMigration(startVersion = 20)
+    fun migratesFromVersion20To22() = verifyMigration(startVersion = 20)
+
+    @Test
+    fun migratesFromVersion21To22() = verifyMigration(startVersion = 21)
 
     private fun verifyMigration(startVersion: Int) = runBlocking {
         val name = "migration-$startVersion.db"
@@ -349,6 +352,17 @@ class DatabaseMigrationTest {
             libraryDao.insert(document)
             assertThat(libraryDao.observeCount().first()).isEqualTo(1)
             assertThat(libraryDao.getByHash(hash)?.displayName).isEqualTo("迁移资料")
+            // R-15B：旧资料 sourceUrl 为 null；新资料可按来源 URL 查询。
+            assertThat(libraryDao.get("migration-library")?.sourceUrl).isNull()
+            val web = document.copy(
+                id = "migration-web",
+                contentHash = "b".repeat(64),
+                sourceUrl = "https://example.com/a",
+            )
+            libraryDao.insert(web)
+            assertThat(libraryDao.getBySourceUrl("https://example.com/a")?.id)
+                .isEqualTo("migration-web")
+            libraryDao.delete("migration-web")
             val duplicateHashRejected = runCatching {
                 libraryDao.insert(document.copy(id = "migration-library-dup"))
             }.isFailure

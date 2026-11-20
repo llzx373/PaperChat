@@ -25,8 +25,9 @@ internal object BackupCodec {
      * R-09：v6 增加长期记忆（`data.settings.memoryEnabled` / `memoryText`），旧备份缺省 false / 空。
      * R-14：v7 增加历史会话检索设置与历史来源字段
      * （`citations[].sourceConversationId` / `sourceMessageId` / `kind = "history"`），旧备份缺省 null。
+     * R-15B：v8 增加资料架网页来源 `libraryDocuments[].sourceUrl`，旧备份缺省 null。
      */
-    const val FORMAT_VERSION = 7
+    const val FORMAT_VERSION = 8
     private const val MANIFEST_ENTRY = "manifest.json"
     private const val DATA_ENTRY = "data.json"
     private const val MAX_METADATA_BYTES = 64L * 1024 * 1024
@@ -404,6 +405,12 @@ internal object BackupCodec {
                 com.paperchat.data.library.LibraryRules.MAX_TEXT_CHARS
             ) {
                 throw BackupException("备份资料提取文本过长：${document.displayName}")
+            }
+            if (document.sourceUrl != null &&
+                document.sourceUrl.length >
+                com.paperchat.data.library.LibraryRules.MAX_SOURCE_URL_CHARS
+            ) {
+                throw BackupException("备份资料来源链接过长：${document.displayName}")
             }
         }
     }

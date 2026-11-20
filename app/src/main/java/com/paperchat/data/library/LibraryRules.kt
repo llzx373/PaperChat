@@ -2,6 +2,7 @@ package com.paperchat.data.library
 
 import com.paperchat.data.attachments.AttachmentMimeTypes
 import com.paperchat.data.attachments.FileExtensions
+import com.paperchat.data.reader.ReaderUrls
 import java.io.File
 import java.security.MessageDigest
 import java.util.HexFormat
@@ -26,6 +27,7 @@ object LibraryRules {
     const val MAX_DISPLAY_NAME_CHARS = 120
     const val MAX_FILE_NAME_CHARS = 255
     const val MAX_TEXT_CHARS = 40_000
+    const val MAX_SOURCE_URL_CHARS = 2_048
 
     /** 扫描版 PDF 的统一拒绝文案。 */
     const val SCANNED_PDF_MESSAGE = "未提取到文字，扫描版请直接在会话中发送"
@@ -127,6 +129,22 @@ object LibraryRules {
         entry.startsWith("$ROOT_NAME/") && !entry.contains("\\") && !entry.contains("..")
 
     fun isContentHash(value: String): Boolean = HASH_PATTERN.matches(value.lowercase())
+
+    /**
+     * R-15B：网页来源 URL 规范化。
+     *
+     * 只接受 HTTP / HTTPS、无用户名密码、长度不超过 [MAX_SOURCE_URL_CHARS]；
+     * 非法值返回 null，备份恢复与资料架显示都按「没有来源」处理。
+     */
+    fun safeSourceUrl(raw: String?): String? {
+        val trimmed = raw?.trim().orEmpty()
+        if (trimmed.isEmpty() || trimmed.length > MAX_SOURCE_URL_CHARS) return null
+        return ReaderUrls.normalize(trimmed)
+    }
+
+    /** 资料架行副标题用的域名；解析失败返回 null。 */
+    fun sourceHost(sourceUrl: String?): String? =
+        sourceUrl?.let { ReaderUrls.parse(it)?.host }
 
     /** 同一内容哈希只保留一份；返回 true 表示应作为「已存在」跳过。 */
     fun isDuplicate(contentHash: String, existing: String?): Boolean =

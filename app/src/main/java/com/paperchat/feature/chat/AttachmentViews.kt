@@ -463,6 +463,8 @@ internal fun DocumentAttachmentDialog(
     truncated: Boolean,
     onDismiss: () -> Unit,
     onReadPdf: (() -> Unit)? = null,
+    /** R-15B：网页来源资料显示域名；普通附件不传。 */
+    subtitle: String? = null,
 ) {
     val colors = PaperTheme.colors
 
@@ -498,6 +500,14 @@ internal fun DocumentAttachmentDialog(
                         modifier = Modifier.size(17.dp),
                     )
                 }
+            }
+            subtitle?.takeIf { it.isNotBlank() }?.let { domain ->
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = domain,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.inkTertiary,
+                )
             }
             Spacer(Modifier.height(10.dp))
             if (text.isBlank()) {

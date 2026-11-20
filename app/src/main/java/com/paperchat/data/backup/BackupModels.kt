@@ -134,6 +134,8 @@ data class BackupLibraryDocument(
     val createdAt: Long,
     val lastUsedAt: Long? = null,
     val useCount: Int = 0,
+    /** R-15B：网页来源的规范化 URL；本地文件导入的资料与旧备份为 null。 */
+    val sourceUrl: String? = null,
 )
 
 @Serializable

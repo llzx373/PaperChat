@@ -2,17 +2,17 @@
 
 | 项目 | 内容 |
 | --- | --- |
-| 文档版本 | v1.0（当前实现基线） |
-| 日期 | 2026-11-18 |
-| 状态 | 与 `0.4.0-26` 实现同步 |
+| 文档版本 | v1.1（当前实现基线） |
+| 日期 | 2026-11-19 |
+| 状态 | 与 `0.4.0-27` 实现同步 |
 | 平台 | Android |
 | 应用名 | PaperChat |
 | 包名 | `com.paperchat` |
-| 当前版本 | `0.4.0-26`（仅 Debug） |
+| 当前版本 | `0.4.0-27`（仅 Debug） |
 | 目标版本 | `1.0.0` |
 | SDK | minSdk 35 / targetSdk 36 / compileSdk 37 |
-| 数据库 | Room v21 |
-| 备份格式 | `.paperchat` v7 |
+| 数据库 | Room v22 |
+| 备份格式 | `.paperchat` v8 |
 
 状态标记：`[x]` 当前已实现；`[~]` 已实现但仍有后续收尾；`[ ]` 当前版本未包含。
 
@@ -28,7 +28,7 @@
 - 版本名格式 `n.n.n-x`，例如 `0.4.0-22`；除非明确要求，否则只递增 `x`。
 - `versionCode` 每次构建递增，保持单调，避免覆盖安装失败。
 - APK 命名：`PaperChat-<versionName>-<variant>.apk`。
-- 当前 `versionCode = 30`，`versionName = 0.4.0-26`。
+- 当前 `versionCode = 31`，`versionName = 0.4.0-27`。
 - Release 变体已启用 R8、resource shrink、arm64-only 与原生库压缩；Baseline Profile、Macrobenchmark 已配置。`0.4.0-22` 以 Debug 签名 RC 形式手动发布到 Gitea，正式签名包尚未对外发布。
 
 ### 0.2 当前范围
@@ -151,6 +151,9 @@ v1.0 明确不做：
 | 会话 | 列表、新建、搜索、置顶、重命名、删除、清空 | `[x]` |
 | 会话 | 导出 Markdown（活动分支、来源、澄清记录） | `[x]` |
 | 检索 | 历史会话检索工具 `history_search`：默认关闭、首次开启隐私确认、`[hN]` 历史来源与跳转（R-14） | `[x]` |
+| 阅读 | 来源「问整篇」：把整篇作为 `.md` 文档草稿加入当前会话，不自动发送（R-15A） | `[x]` |
+| 资料 | 网页来源「存入资料架」：`md` + 可空 `sourceUrl`，Room v22 / 备份 v8（R-15B） | `[x]` |
+| 阅读 | PDF 目录（自带大纲）与文本层查找（全文 / 本页，可取消、结果跳页，R-15C） | `[x]` |
 | 摘抄 | 摘抄本页面：按天浏览、搜索、批注、复制、引用、删除、清空、导出 Markdown | `[x]` |
 | 摘抄 | 摘抄写入 API（去重 / 截断 / 来源快照），入口为助手回答的划词「摘抄」 | `[x]` |
 | 摘抄 | 随 `.paperchat` 备份导出与恢复，删除会话不删除摘抄 | `[x]` |
@@ -876,22 +879,23 @@ C-8（FR-MAP-16 会话包导出地图图片）已交付，见上文「FR-MAP-16 
 
 ### 3.11 本地备份与恢复
 
-#### FR-BACKUP-01 `.paperchat` v7 `[x]`
+#### FR-BACKUP-01 `.paperchat` v8 `[x]`
 
 - 通过 SAF 导出版本化 ZIP，包含 `manifest.json`、`data.json` 与附件 / 资料条目。
 - 清单记录应用 / 数据库 / 格式版本、数量（会话 / 消息 / 附件 / 澄清 / 摘抄 / 资料）、附件大小与 SHA-256。
-- 数据包含会话、消息、分支、引用、附件、自定义对话背景、供应商、模型、专家、上下文摘要、澄清记录、摘抄、资料架（原文 + 提取文本）、使用统计、模型单价（`settings.modelPricesJson`）、全局及会话级生成参数、地理参照（城市 / 可选经纬度）和其他非敏感设置。
+- 数据包含会话、消息、分支、引用、附件、自定义对话背景、供应商、模型、专家、上下文摘要、澄清记录、摘抄、资料架（原文 + 提取文本 + 可选网页来源 `sourceUrl`）、使用统计、模型单价（`settings.modelPricesJson`）、全局及会话级生成参数、地理参照（城市 / 可选经纬度）和其他非敏感设置。
 - 资料在备份内使用 `library/<id>/original.<ext>` 条目替代 `storedPath`；文件丢失的资料不进入导出，避免清单引用不存在的文件。
 - 不保存原设备绝对路径；不包含 API Key、搜索 Key 或 Keystore 密文。
-- 导入校验格式版本、JSON、实体引用、消息树循环、ZIP 路径、重复条目、附件与资料数量与校验值；资料另外校验 `id` 唯一、`contentHash` 为 64 位十六进制且不重复、`entry` 位于 `library/` 且唯一、`format` 白名单、`displayName` ≤ 120、`fileName` ≤ 255、`sizeBytes > 0`、`createdAt > 0`、`extractedText` 非空且 ≤ 40,000、清单计数一致。
+- 导入校验格式版本、JSON、实体引用、消息树循环、ZIP 路径、重复条目、附件与资料数量与校验值；资料另外校验 `id` 唯一、`contentHash` 为 64 位十六进制且不重复、`entry` 位于 `library/` 且唯一、`format` 白名单、`displayName` ≤ 120、`fileName` ≤ 255、`sizeBytes > 0`、`createdAt > 0`、`extractedText` 非空且 ≤ 40,000、`sourceUrl` 可空且 ≤ 2,048、清单计数一致。
 - 限制：元数据 64MB、解压总量 2GB、条目数 20,000；资料原文计入 2GB，超限导出直接失败并提示「备份超过 2GB，请先删除部分资料」，不生成半成品。
-- 合并恢复：为会话、消息与附件生成新 ID；复用已有供应商 / 模型 / 专家；统计按请求 ID 去重；摘抄的 `conversationId` / `messageId` 按映射重写、映射不到置空，`sourceTitle` 保留快照，按新消息 ID 重算去重键，与已有摘抄相同则跳过；资料按 `contentHash` 去重，相同哈希跳过文件与记录，新资料生成新 ID 并写入资料目录。
+- 合并恢复：为会话、消息与附件生成新 ID；复用已有供应商 / 模型 / 专家；统计按请求 ID 去重；摘抄的 `conversationId` / `messageId` 按映射重写、映射不到置空，`sourceTitle` 保留快照，按新消息 ID 重算去重键，与已有摘抄相同则跳过；资料先按 `contentHash`、再按规范化 `sourceUrl` 去重，命中任一即跳过文件与记录，新资料生成新 ID 并写入资料目录。
 - 替换恢复：二次确认，先写暂存附件与资料，再在 Room 事务中替换（含清空 `excerpts` 与 `library_documents`，摘抄与资料按原 ID 写回；资料文件写新生成的路径）；成功后清理旧附件、旧资料文件与旧密钥，失败回滚。
 - 恢复后校正默认供应商 / 模型、预览、设置与存储占用。
 - 模型单价（v5）：导出写当前价格 JSON；**替换**用备份值替换本地，**合并**以本地优先、只补充本地不存在的键；价格 JSON 单条非法只丢弃该条，整体非法视为空列表，不阻断恢复；价格是用户输入，不是密钥。
 - 长期记忆（v6）：`settings.memoryEnabled` / `settings.memoryText` 原样导出；**替换**用备份值；**合并**本地优先（仅本地文本为空时导入备份文本），开关取「本地或备份」的 OR；恢复时按 4,000 字截断。不导出 Token 估算。
 - 历史检索（v7）：`settings.historySearchEnabled` / `historySearchAcknowledged` 原样导出；引用新增 `sourceConversationId` / `sourceMessageId` 两个可空字段。**替换与合并**都在会话 / 消息 ID 重写后同步重写历史引用；映射不到源会话或消息时**丢弃该历史引用行**、保留助手消息，不阻断恢复。历史引用允许 `url` 为空，其余类型仍要求 URL 非空。
-- 兼容 v1–v6 备份：缺失的 `excerpts` / `excerptCount` / `libraryDocuments` / `libraryCount` / `modelPricesJson` / `memoryEnabled` / `memoryText` / `historySearchEnabled` / `historySearchAcknowledged` / 引用历史字段取默认值（空 / 0 / `"[]"` / `false` / `""` / `null`），不影响其他数据；专家规则恢复时补齐 `CLARIFY`。
+- 网页来源（v8）：`libraryDocuments[].sourceUrl` 原样导出；恢复时非法 URL（非 HTTP(S)、带用户名密码、超过 2,048 字）置空，不阻断整份备份；MERGE 同时按 URL 跳过重复资料。
+- 兼容 v1–v7 备份：缺失的 `excerpts` / `excerptCount` / `libraryDocuments` / `libraryCount` / `modelPricesJson` / `memoryEnabled` / `memoryText` / `historySearchEnabled` / `historySearchAcknowledged` / `sourceUrl` / 引用历史字段取默认值（空 / 0 / `"[]"` / `false` / `""` / `null`），不影响其他数据；专家规则恢复时补齐 `CLARIFY`。
 
 ### 3.12 隐私与安全
 
@@ -899,6 +903,7 @@ C-8（FR-MAP-16 会话包导出地图图片）已交付，见上文「FR-MAP-16 
 - 模型单价只保存在本机 `SettingsStore` 与 `.paperchat` 备份中；不发送给供应商，日志不记录价格数值与估算金额。
 - 长期记忆只保存在本机 `SettingsStore` 与 `.paperchat` 备份中；开启时每次对话请求都会把它作为 `<user_profile>` 块发送给当前供应商（切换供应商后同样发送），关闭后后续请求不再携带；不写入日志、统计、搜索索引与 Markdown 导出。
 - 历史检索默认关闭，首次开启需确认；开启后模型调用 `history_search` 时，命中消息的会话标题、时间、角色与片段会作为工具结果随本次对话请求发送给当前供应商；检索只在本机 Room 执行，不上传索引、不后台预取，关闭后新请求不再声明工具。
+- 网页来源存入资料架完全本地，不发起网络请求；`sourceUrl` 与正文只进入 Room 与 `.paperchat` 备份，不写日志、不进入 Markdown 导出或模型上下文。「问整篇」只把阅读页当前正文写成会话附件，发送前不进入模型上下文。
 - API Key 使用 Android Keystore 中的 AES-256-GCM 密钥加密后保存。
 - Key 不进入 Room、日志、崩溃信息、Markdown、`.paperchat` 备份或 Android 自动备份。
 - `allowBackup=false`。
@@ -1077,6 +1082,45 @@ C-8（FR-MAP-16 会话包导出地图图片）已交付，见上文「FR-MAP-16 
 - 编辑历史消息：进入前保存普通草稿，编辑文本不写草稿，取消编辑后按库里的普通草稿恢复。
 - 发送成功：删 `drafts` / `draft_attachments` 记录，**不删文件**（消息附件接管同一路径），清空内存草稿；发送失败（`restoreFailedSend`）：保留文件与记录并按 UI 内容重写一次。
 - 备份：草稿不进入 `.paperchat`，`BackupData` 与 `FORMAT_VERSION` 不变；REPLACE 恢复后 `DraftDao.clearAll()`，MERGE 不动本地草稿。
+
+---
+
+### 3.18 阅读闭环补全（R-15）
+
+详细设计、切片顺序与测试矩阵见 [R-15 阅读闭环补全](./roadmap/R-15-reading-loop.md)。本节记录当前实现口径。
+
+#### FR-R15-01 来源「问整篇」 `[x]`
+
+- 入口：来源阅读页副标题下方的动作行「问整篇」；只在正文就绪且专家允许附件时显示，没有会话时禁用并提示「请先打开一个会话」。
+- 行为：把当前正文写成 `attachments/<conversationId>/<UUID>.md`，生成 `AttachmentKind.DOCUMENT` 草稿附件；`.md` 保存完整正文（最多 100,000 字），`extractedText` 取前 40,000 字，`textTruncated` 记录截断，`sendPath = null`。
+- 结果：成功返回对话页并聚焦输入框，输入区显示文档卡片与「已把整篇来源加入草稿」/「文章较长，已截取前 40,000 字」；**不自动发送、不改写输入框**。
+- 门控：无会话、编辑历史消息、专家关闭附件、生成中、附件处理中均不加入；阅读页行内提示具体原因。导入期间切换会话会删除已生成草稿。
+- 无新增 Room / 备份字段；草稿随现有附件管道持久化，发送后进入模型上下文。
+
+#### FR-R15-02 网页来源「存入资料架」 `[x]`
+
+- 入口：来源阅读页动作行「存入资料架」；正文就绪即可用，不要求当前会话或专家附件规则。
+- 数据：`LibraryDocumentEntity.sourceUrl`（可空 TEXT，Room v22 新增索引）；正文写成 UTF-8 `.md`，`format = md`、`mimeType = text/markdown`、`extractedText` 前 40,000 字、`textTruncated` 记录截断，`sourceUrl` 为规范化 URL。
+- 去重：先按 `sourceUrl`、再按内容 SHA-256；命中任一返回「已在资料架」，不覆盖旧快照。配额沿用 500 份 / 1GB。
+- UI：资料行副标题以域名开头；搜索匹配显示名、文件名与 `sourceUrl`；预览弹窗显示域名；挂载 / 重命名 / 删除语义不变。
+- 备份 v8：导出 / 恢复 `sourceUrl`；旧 v1–v7 缺省 null；MERGE 同时按哈希与 URL 去重；非法 URL 恢复时置空，不阻断整份备份。
+- 隐私：保存完全本地、不发起网络请求；URL 只存 Room 与 `.paperchat`，不写日志、不进入 Markdown 导出或模型上下文。
+
+#### FR-R15-03 PDF 目录 `[x]`
+
+- 入口：PDF 阅读页顶栏「目录」，仅当 PDF 自带大纲可解析出至少一个页码时显示。
+- 提取：`PdfPageTextReader.outline()` 读取 `PDDocumentOutline`，按 `PDOutlineItem` 层级展开；标题折叠空白、最多 100 字；顶层深度 0，最深 3 层；最多 500 项；无法解析页码的条目本身跳过，其子项提升到该条目层级。
+- UI：底部弹层按层级缩进（0 / 12 / 24 / 36dp），行高 ≥ 44dp，显示页码；点击关闭弹层并复用跳页路径。无大纲、全部无法解析或读取失败时不显示入口，不报错。
+- 缓存：只在当前 PDF 阅读 ViewModel 内，不写数据库、不进入备份；关闭页面即释放。
+
+#### FR-R15-04 PDF 文本层查找 `[x]`
+
+- 入口：PDF 阅读页顶栏「查找」，打开底部弹层；范围「全文」（默认）/「本页」。
+- 归一化：查询与正文都折叠连续空白（解决 PDF 换行拆词），大小写不敏感，查询最多 128 字；空查询不搜索。
+- 扫描：用户点「搜索」或键盘搜索键后开始；全文先索引当前页并立即显示该页命中，再从第 1 页顺序补齐。每页只保留前 1 条命中片段与命中总数，结果按页升序，最多 200 页。
+- 上限：索引最多 5,000 页 / 8,000,000 字符 / 60 秒；超过即停止并说明。可取消，保留已找到结果；再次查询复用已建立的稀疏页索引。
+- 状态：显示「正在搜索 N / M 页」与细进度线；无结果、无文字层、单页无文字、读取失败都有明确行内说明；点结果关闭弹层并跳页。
+- 生命周期：索引与结果只在当前阅读 ViewModel 内；打开「本页文字」或「目录」会关闭查找，关闭 PDF / `onTrimMemory` 清空索引。不写数据库、不进入备份、不进入搜索历史或模型上下文。
 
 ---
 
@@ -1359,7 +1403,7 @@ InkPageTransition(
 | UI | Jetpack Compose + Material 3 |
 | 架构 | 单 Activity + ViewModel + 单向数据流；手动 `AppContainer` 依赖注入 |
 | 导航 | 自定义 `PaperPage` sealed interface + `InkPageTransition`，不使用 Navigation Compose |
-| 本地库 | Room 2.8.5（version 17） |
+| 本地库 | Room 2.8.5（version 22） |
 | 偏好 | SharedPreferences（`SettingsStore`） |
 | 密钥 | Android Keystore + AES-GCM（`SecretStore`） |
 | 网络 | OkHttp 5.5.1 + kotlinx.serialization；手写 SSE 解析 |
@@ -2020,12 +2064,13 @@ class AmapWebClient(
 - 使用成本估算（R-08）：`CostCalculatorTest`（公式、空 Token、缺失单价、零价 / 免费、混合币种、四档金额格式、部分 / 全部未设置、全部未回报、历史模型匹配、改名不迁移、同名不同供应商、行内金额与 TalkBack 文案、单价摘要与 6 位小数）、`ModelPricesTest`（归一化、JSON 往返、单条非法丢弃、整体非法为空、MERGE 本地优先、REPLACE 替换、输入清洗与解析）、`ModelPricesBackupTest`（v6 往返、v5 缺省空列表、REPLACE / MERGE、非法 JSON 不阻断、空列表）。
 - 长期记忆（R-09）：`MemoryPromptTest`（无专家 / 有专家的注入顺序、专家规则不门控、开关关闭与空文本不产生字符与空行、`</user_profile>` 转义、换行与 Markdown 原样保留、4,000 字按码点截断、内部请求不携带画像、设置入口副标题）、`MemoryUsageTest`（记忆 Token 只在开启且非空时 > 0、已含在 `systemTokens` 内不重复计入 `usedTokens`）、`MemoryBackupTest`（v6 往返、v5 缺省 `false` / 空、MERGE 本地优先与 OR 开关、REPLACE、超长文本截断、原文逐字导出）。
 - 来源阅读页（R-07）：`HtmlReaderTest`（脚本 / 样式 / 注释 / 模板 / SVG 移除、命名与数字实体、`li` 前缀、空白与连续空行折叠、`br` 与块级结束标签换行、标题与回退标题、HTTP charset 优先 / meta / GB18030 回退、100,000 字截断、无正文返回 null、约 2MB 页面提取耗时）、`ReaderUrlsTest`（协议、用户信息、私有与回环地址、`https` + 443、每一跳重定向、规范化与缓存键）、`ReaderCacheTest`（键、7 天 TTL、条数与字节 LRU、损坏文件清理、只清阅读缓存）、`ReaderRepositoryTest`（MockWebServer：供应商成功 / 超时 / 非 2xx / 空正文回退直连、两者都失败的原因、新鲜缓存跳过网络、过期缓存刷新失败保留旧内容、离线直接给过期缓存、并发合并成一次抓取、刷新忽略缓存）、`DirectPageFetcherTest`（MockWebServer：200、404、重定向链与超过 3 次、2MB 上限、错误 Content-Type、GB18030、无 Cookie / Authorization / Referer 与固定 UA）、`ReaderPageStateTest`（副标题时间与段落切分）、`ExcerptRulesTest`（来源标题优先于会话标题）。
+- 阅读闭环（R-15）：`ReaderArticleRulesTest`（标题折叠、文件名清洗、`.md` 后缀、40,000 字截断与代理对、SHA-256、门控顺序与文案）、`LibraryRulesTest` 新增 `safeSourceUrl` / `sourceHost`、`PdfOutlineRulesTest`（嵌套扁平化、未解析页码子项提升、深度 / 数量 / 标题上限）、`PdfSearchRulesTest`（空白折叠、大小写、命中计数、片段省略号、128 字查询）、`PdfSearchIndexTest`（空页与未索引区分、页数 / 字符上限、单页截断、清空）。
 
 #### 仪器测试（Room / Compose）
 
-- 数据库：`DatabaseMigrationTest`（1→20，含 `17→18`、`18→19`、`19→20` 与迁移后的摘抄、草稿、资料架读写及级联删除）、`ChatDaoTest`（含归档过滤）、`DraftDaoTest`（upsert、附件顺序、`deleteDraft`、级联删除、`getAllAttachmentPaths`、`clearAll`）、`ExcerptDaoTest`（唯一去重键、搜索转义、来源有效性投影、Flow 计数）、`LibraryDaoTest`（唯一哈希索引、rename、markUsed、排序、搜索只匹配名称、删除会话不影响资料）、`ConversationBranchTest`、`ProviderRepositoryTest`、`ExpertRepositoryTest`、`UsageRepositoryTest`。
-- 备份：`BackupServiceTest`（含摘抄 MERGE 映射与去重、REPLACE、v2 备份导入、资料架 MERGE 哈希去重 / REPLACE 按原 ID、文件丢失资料跳过导出）、`BackupRestoreDialogTest`。
-- 资料架：`LibraryPageTest`（空状态、搜索、预览对话框、重命名、删除确认、挂载入口、文件丢失标记）；本机无设备，仅编译未运行。
+- 数据库：`DatabaseMigrationTest`（1→22，含 `17→18`、`18→19`、`19→20`、`20→21`、`21→22` 与迁移后的摘抄、草稿、资料架读写、`sourceUrl` 与级联删除）、`ChatDaoTest`（含归档过滤）、`DraftDaoTest`（upsert、附件顺序、`deleteDraft`、级联删除、`getAllAttachmentPaths`、`clearAll`）、`ExcerptDaoTest`（唯一去重键、搜索转义、来源有效性投影、Flow 计数）、`LibraryDaoTest`（唯一哈希索引、rename、markUsed、排序、搜索匹配名称与 `sourceUrl`、删除会话不影响资料）、`ConversationBranchTest`、`ProviderRepositoryTest`、`ExpertRepositoryTest`、`UsageRepositoryTest`。
+- 备份：`BackupServiceTest`（含摘抄 MERGE 映射与去重、REPLACE、v2 备份导入、资料架 MERGE 哈希去重 / REPLACE 按原 ID、R-15B `sourceUrl` 往返与按 URL 去重、文件丢失资料跳过导出）、`BackupRestoreDialogTest`。
+- 资料架：`LibraryPageTest`（空状态、搜索、预览对话框、重命名、删除确认、挂载入口、文件丢失标记、网页来源域名副标题）；`LibraryReaderSaveTest`（R-15B：md 文件、40,000 字截断、按 URL / 哈希去重、非法 URL 与空正文）；本机无设备，仅编译未运行。
 - 对话：`ChatViewModelTest`、`DraftPersistenceTest`（切会话恢复、附件增删、丢失提示、发送成功清空记录但保留文件、发送失败保留、删除会话不恢复草稿）、`OfficeAttachmentTest`（选择器 MIME、CSV / XLSX / PPTX 导入为文档附件、截断标记、损坏与加密失败列表不中断同批、草稿卡片截断提示、消息附件纯文本预览；本机无设备，仅编译未运行）、`PaperComposerTest`、`MessageItemTest`、`ChatHeaderTest`、`ClarificationCardTest`、`ContextCapsuleViewTest`、`GenerationParamsEditorTest`、`SettingsPageTest`、`SearchProvidersPageTest`。
 - 供应商 / 专家：`AddProviderPageTest`、`ExpertDetailPageTest`。
 - 成本估算（R-08，本机无设备，仅编译未运行）：`ModelPricesPageTest`（保存解析值、清除、历史模型标注与搜索过滤）、`UsageStatsCostTest`（汇总金额、模型行金额、未设置单价 +「去设置」、用量未回报）、`ContextUsageCostTest`（本会话估算成本与未设置态）、`MessageCostLineTest`（单条金额追加在速度后、未设置时隐藏）。
@@ -2036,7 +2081,8 @@ class AmapWebClient(
 - 划词动作：`SelectionActionMenuTest`（注入自定义项后正文照常渲染、长按选区手势可用、`SelectionState.selectedTexts` 携带选区原文）；系统 `ActionMode` 里的菜单项本身查不到，需真机人工验收。
 - 会话内查找与大纲：`ConversationFindTest`（顶栏入口显隐与位置、查找栏开关、计数 / 无匹配 / 未加载提示、上一个 / 下一个 / 关闭回调、128 字输入截断、目录展开与收起、短回答与流式回答无目录）；本机无设备，仅编译未运行。
 - 动效 / 布局：`InkPageTransitionTest`、`PageCoverPageTransitionTest`、`InkBlurPageTransitionTest`、`InkBlurShaderTest`、`PaperAdaptivePageTest`。
-- 来源阅读页（R-07，本机无设备，仅编译未运行）：`ReaderPageTest`（加载态、成功态的标题 / 域名 / 段落 / 时间、缓存与过期缓存标记、失败原因与重试、在浏览器打开、更多菜单里的复制链接与刷新、截断提示、行内提示）。
+- 来源阅读页（R-07，本机无设备，仅编译未运行）：`ReaderPageTest`（加载态、成功态的标题 / 域名 / 段落 / 时间、缓存与过期缓存标记、失败原因与重试、在浏览器打开、更多菜单里的复制链接与刷新、截断提示、行内提示、R-15A「问整篇」动作、无会话提示、附件关闭时隐藏、R-15B「存入资料架」与失败提示）。
+- PDF 阅读页（R-15C，本机无设备，仅编译未运行）：`PdfReaderPageTest` 新增目录按钮显隐与条目跳页、查找按钮、查找弹层结果 / 进度 / 取消 / 无文字层说明；`PdfReaderInstrumentedTest` 新增真实 PDF 的大纲提取、全文 / 本页查找与扫描件无文字层。
 - 统计 / 设置：`UsageStatsPageTest`、`SettingsStoreTest`（含搜索历史）。
 
 #### 仍需补强
@@ -2125,6 +2171,15 @@ app/src/main/java/com/paperchat/
 │   ├── model/
 │   │   ├── ModelDefaults.kt
 │   │   └── ModelFallback.kt
+│   ├── pdf/
+│   │   ├── PdfOutline.kt
+│   │   ├── PdfPageMetrics.kt
+│   │   ├── PdfPagePreferences.kt
+│   │   ├── PdfPageRenderer.kt
+│   │   ├── PdfPageTextCache.kt
+│   │   ├── PdfPageTextReader.kt
+│   │   ├── PdfReaderRules.kt
+│   │   └── PdfSearch.kt
 │   ├── prompt/
 │   │   └── SystemPromptBuilder.kt
 │   ├── reader/
@@ -2133,6 +2188,7 @@ app/src/main/java/com/paperchat/
 │   │   ├── ReaderCache.kt
 │   │   ├── ReaderRepository.kt
 │   │   ├── ReaderText.kt
+│   │   ├── ReaderArticle.kt
 │   │   └── ReaderUrls.kt
 │   ├── settings/
 │   │   ├── Appearance.kt
@@ -2166,6 +2222,8 @@ app/src/main/java/com/paperchat/
 │   │   ├── PaperComposer.kt
 │   │   ├── PaperNavigationRow.kt
 │   │   ├── PaperTopBar.kt
+│   │   ├── PdfReaderPage.kt
+│   │   ├── PdfReaderViewModel.kt
 │   │   ├── PlaceCard.kt
 │   │   ├── ReaderPage.kt
 │   │   ├── ReaderViewModel.kt
@@ -2242,8 +2300,8 @@ app/src/main/java/com/paperchat/
         ├── Theme.kt
         └── Type.kt
 
-app/src/test/java/com/paperchat/          # 50 个单元测试（338 个用例）
-app/src/androidTest/java/com/paperchat/   # 28 个仪器测试
+app/src/test/java/com/paperchat/          # 93 个单元测试文件（739 个 @Test；本次实际运行 726 个用例）
+app/src/androidTest/java/com/paperchat/   # 53 个仪器测试文件（352 个 @Test）
 baselineprofile/                          # Baseline Profile 与 Macrobenchmark
 app/src/release/java/com/paperchat/benchmark/
 .github/workflows/release.yml
@@ -2298,11 +2356,12 @@ docs/
 - 草稿持久化（R-04，开发版）：`drafts` / `draft_attachments` 表与 `Migration(18→19)`、`DraftDao`、`DraftRules` / `DraftSaver`（500ms 防抖 + `Mutex` 串行 + 关键时刻立即写）、切会话 / 冷启动恢复（输入优先）、草稿附件即时写入与丢失校验、`ON_STOP` 与离开页面落库、发送成功只删记录不删文件、REPLACE 恢复后 `clearAll()`；无备份格式、权限与网络变更。
 - CSV / XLSX / PPTX 附件（R-10，开发版）：`data/attachments/office/` 下的纯 JVM 解析器（`CsvParser` / `XlsxParser` / `PptxParser` / `OfficeZip` / `XmlScanner`）、选择器 MIME 与 `AttachmentMimeTypes` 同步扩展、`AttachmentProcessor` 三个新分支统一产出 `DOCUMENT` 附件；ZIP 白名单与解压上限、DTD / 外部实体不解析；无第三方依赖、无权限、无 Room / 备份格式变更。
 - 资料架（R-06，开发版）：`library_documents` 表与 `Migration(19→20)`、`LibraryDao`、`LibraryStore`（`filesDir/library/`，孤儿清理只删不在库中的文件）、`LibraryRules`（格式 / 扩展名 / 配额 / 备份 entry / SHA-256）、`DocumentTextExtractor` + `DocumentTextDensity`（从 `AttachmentProcessor` 抽出，聊天附件与资料架共用）、`LibraryRepository`（导入去重 / 文本提取 / 扫描版拒绝 / 取消回滚 / 挂载复制 / 删除）、`PaperPage.Library(fromChat)` 页面与 `LibraryViewModel`（250ms 搜索防抖、导入进度与结果）、设置「数据 → 资料架」与输入区附件菜单「从资料架选择」、`StorageUsage.libraryBytes`、`.paperchat` v4（含 `libraryDocuments`，兼容 v1 / v2 / v3）；无新权限、无网络请求、无第三方库。
-- 本地使用统计与年度热力图、`.paperchat` v3 / v4 / v5 / v6 备份与恢复。
+- 本地使用统计与年度热力图、`.paperchat` v3–v8 备份与恢复。
 - 长期记忆（R-09，开发版）：`SettingsStore.memory_enabled` / `memory_text`（无新表）+ `MemoryText`（4,000 字码点截断、`active()` 门控、入口副标题）+ `MemoryRestore`（REPLACE / MERGE 语义）、`SystemPromptBuilder.build(memory)` 与 `memoryBlock()`（`<user_profile>` 块、闭合标签转义、空文本零字符）、`ChatViewModel.saveMemory` / `buildApiMessages` 注入、`PaperPage.Memory` 与 `MemoryPage`（开关、编辑器、字数与防抖 Token、清空二次确认、350ms 自动保存、退出立即保存）、`ContextUsage.memoryTokens` 与弹窗「其中长期记忆」行；`.paperchat` v6（`settings.memoryEnabled` / `memoryText`，旧备份缺省 `false` / 空）；无新权限、无网络请求、无第三方库、不进 Room / 日志 / 统计 / 搜索 / Markdown 导出。
 - 使用成本估算（R-08，开发版）：`ModelPrice` / `ModelPrices`（`SettingsStore` key `model_prices`，无新表）、`PriceCurrency` / `PriceInput`（6 位小数与数字键盘清洗）、纯函数 `CostCalculator`（`CostLine` / `CostSummary` / 公式 / 四档格式 / 混合币种分组）、`UsageDao` 成本聚合与 `usage_records` 模型键、`UsageRepository.withCosts`、`PaperPage.ModelPrices` 与 `ModelPricesViewModel`（350ms 防抖、历史模型行、搜索）、`UsageStatsPage` 估算成本行与模型行金额、`ContextUsageDialog` 本会话估算成本、`MessageItem.AssistantUsageLine` 单条金额；`.paperchat` v5（`settings.modelPricesJson`，REPLACE 替换 / MERGE 本地优先，非法 JSON 容错）；无新权限、无网络请求、无第三方库、不改 `UsageRecordEntity`。
 - PDF 阅读页（R-13，开发版）：`data/pdf/` 下的 `PdfReaderSource` / `PdfReaderRules`（sourceKey、页码边界、跳页校验、4,000 / 20,000 字截断、`文件名 · 第 N 页`、问这一页草稿拼接、图片配额）、`PdfPageMetrics`、`PdfPageRenderer`（`PdfRenderer` + `ParcelFileDescriptor`、最长边 2,048px、白底 ARGB_8888）、`PdfPageTextReader`（PDFBox 单页）、`PdfPageTextCache`（50 页 / 1MB）、`PdfPagePreferences`（`pdf_reader` 偏好）；`PdfReaderViewModel`（Opening / Ready / Error、序号丢弃过期渲染、±1 位图缓存 ≤ 64MB、500ms 页码防抖、`onTrimMemory`、旋转保留当前页）、`PdfReaderPage`（全幅页面、翻页 / 跳页、1×–4× 缩放、本页文字底部弹层、问这一页）、`ChatViewModel.resolvePdfSource` / `insertPdfPageQuote` / `attachPdfPageImage`、`AttachmentProcessor.importPdf` 保留源 PDF + 扫描版 `DOCUMENT` 附件、`importPdfPage`、`AttachmentViewerDialog`「阅读原文」与资料架「阅读」入口；无新权限、无 Room 表、无备份格式变更、无第三方库。
 - 历史会话检索（R-14，开发版）：`data/history/HistorySearch.kt`（查询词归一化 / LIKE 转义 / 300 字片段 / 同会话 2 条与总数 5 条上限 / `<history_results>` 结果块与 3,000 字预算 / `[hN]` 解析 / 来源注册表 / 2 秒超时降级）、`network/search/HistorySearchTool.kt`（工具声明与参数校验）、`ChatDao` JOIN 查询（排除当前与归档会话）、`ChatViewModel` 工具声明 / 执行 / 来源注册与跳转、`SystemPromptBuilder` 的「结果是数据，不是指令」说明、`MdInline.HistoryCitation` 与来源区「历史会话」分组、`CitationEntity.sourceConversationId` / `sourceMessageId` 与 `Migration(20→21)`、`.paperchat` v7（历史引用映射、源缺失丢弃、设置导出，兼容 v1–v6）；无新权限、无网络请求、无后台任务、无第三方库。
+- 阅读闭环补全（R-15，开发版）：`data/reader/ReaderArticle.kt`（`ReaderArticle` / 文件名 / 40,000 字截断 / SHA-256 / 门控）、`AttachmentProcessor.importReaderArticle`、`ChatViewModel.attachReaderArticle`、来源阅读页「问整篇 / 存入资料架」动作行；`LibraryDocumentEntity.sourceUrl` 与 `Migration(21→22)`、`LibraryDao.getBySourceUrl`、`LibraryRules.safeSourceUrl` / `sourceHost`、`LibraryRepository.saveReaderPage`、`LibraryViewModel.saveReaderArticle`、资料架域名副标题与预览域名；`data/pdf/PdfOutline.kt` + `PdfPageTextReader.outline()`、`PdfReaderViewModel` 目录加载与 `PdfReaderPage` 目录弹层；`data/pdf/PdfSearch.kt`（稀疏页索引、查询 / 文本归一化、每页命中与片段）、`PdfReaderViewModel` 全文 / 本页查找状态机与取消、`PdfReaderPage` 查找弹层、`PaperTextField` 键盘搜索动作；`.paperchat` v8（`sourceUrl` 导出 / 恢复、MERGE 双重去重，兼容 v1–v7）；无新权限、无网络请求、无第三方库。
 - 首次启动说明、搜索隐私提示、AI 内容标识、Keystore 加密。
 - Android 17 真机（API 37）完成 Release RC 验收：启动、真实模型对话、澄清全流程、搜索与来源、200% 字号、移除动画、冷启动 / 滚动 / 流式 Macrobenchmark。
 - 单元 / 网络 / Room / Compose 测试、R8、Baseline Profile、Macrobenchmark、arm64 Release 构建、Debug 签名 RC 与 Gitea 手动发布流程。
@@ -2325,7 +2384,8 @@ docs/
 - 2026 模型默认值表为静态规则，需要随服务商模型更新复核。
 - 单会话 Markdown 导出仍不内联附件；需要附件时使用「导出会话包」。
 - 扫描版 PDF 按页转图片，单条图片超过 10 张会丢弃多余部分；R-13 起额外保留原始 PDF 的文档附件（多占一份文件体积，可换取阅读原文）。
-- PDF 阅读页（R-13）只做逐页阅读：不识别目录、不做 OCR、不支持连续滚动 / 横滑翻页 / 全文搜索 / 页面旋转 / 夜间反色 / 批注 / 加密解密；复杂版式还原取决于系统 `PdfRenderer`。位图缓存只保留当前页 ±1（`LruCache` 上限 64MB，内存紧张时按堆上限下调），快速连续翻页时上一页会停留到新页渲染完成。页码偏好记在 `pdf_reader` 且不进备份，资料被替换后页码越界回第 1 页，删除附件 / 资料后的残留键不主动清理。
+- PDF 阅读页（R-13 / R-15C）只做逐页阅读：目录只读 PDF 自带大纲，无法解析页码或没有大纲时不显示入口；查找只覆盖文本层，不做 OCR，不支持连续滚动 / 横滑翻页 / 页面旋转 / 夜间反色 / 批注 / 加密解密；复杂版式还原取决于系统 `PdfRenderer`。位图缓存只保留当前页 ±1（`LruCache` 上限 64MB，内存紧张时按堆上限下调），快速连续翻页时上一页会停留到新页渲染完成。页码偏好记在 `pdf_reader` 且不进备份，资料被替换后页码越界回第 1 页，删除附件 / 资料后的残留键不主动清理。全文查找先索引当前页再顺序补齐，结果上限 200 页、索引上限 5,000 页 / 8,000,000 字符 / 60 秒；超限部分不保证可搜，扫描件没有文字层时不会产生结果。
+- 网页来源存入资料架（R-15B）保存的是点击时的正文快照：同一 URL 更新后再次保存会提示「已在资料架」，不会自动覆盖；如需新版本，先删除旧资料再保存。正文完整写入 `.md`（最多 100,000 字），模型可见文本截断到 40,000 字。资料架搜索匹配来源 URL，但不会抓取或刷新网页。
 - 相机依赖系统相机应用（FileProvider 临时文件），未声明 CAMERA 权限。
 - 「清理缓存」删除图片磁盘缓存、临时文件与相机临时文件，不删除已发送附件。
 - 图片列表缩略图由 Coil 即时解码，未单独生成缩略图文件。
@@ -2343,6 +2403,7 @@ docs/
 - 资料架（R-06）只跑了 JVM 单测（`LibraryRulesTest` / `DocumentTextDensityTest` / `BackupCodecTest`）、`assembleDebug` 与仪器测试编译：`LibraryDaoTest`、`LibraryPageTest`、`BackupServiceTest` 的资料用例与 `DatabaseMigrationTest` 的 19→20 均未在设备上执行；20MB PDF、1GB 配额、字体 200%、TalkBack、杀进程恢复与大文件导入耗时属人工验收项。一期挂载采用复制而非引用，同一资料在多个会话会重复占用存储（可接受，换取删除语义简单）。
 - 历史检索（R-14）只跑了 JVM 单测、`assembleDebug` 与仪器测试编译：真机 10 万条消息的 LIKE 性能、2 秒超时的实际触发、跨分支跳转、TalkBack、字体 200%、深色与抓包确认请求内容属人工验收项。LIKE 只做字面匹配，同义表达召回有限；每轮最多 2 条查询且与网页 / 地图工具共享 3 轮上限，混排时可能互相挤占。
 - PDF 阅读页（R-13）只跑了 JVM 单测（`PdfReaderRulesTest`）、`assembleDebug` 与仪器测试编译：`PdfReaderInstrumentedTest`（打开 / 翻页 / 跳页 / 记住页码 / 本页文字 / 问这一页文字与图片 / 扫描件保留原文 / 加密 · 损坏 · 丢失错误态）与 `PdfReaderPageTest`（页面状态、跳页校验、文本弹层、入口按钮）未在设备上执行；20MB / 500 页性能、翻页耗时、字体 200%、TalkBack、深色夜纸、旋转、低内存与真实论文排版属人工验收项。扫描版 PDF 现在同时保留源文件与最多 10 张页面图，附件目录体积约翻倍（R-13 文档已注明）。
+- 阅读闭环（R-15）只跑了 JVM 单测（`ReaderArticleRulesTest` / `PdfOutlineRulesTest` / `PdfSearchRulesTest` / `PdfSearchIndexTest` / `LibraryRulesTest`）、`assembleDebug` 与仪器测试编译；`ReaderPageTest`、`LibraryPageTest`、`PdfReaderPageTest`、`PdfReaderInstrumentedTest`、`DatabaseMigrationTest` 的 R-15 用例未在设备上执行。真实文章保存 / 去重 / 备份恢复、真实 PDF 大纲与 500 页全文查找性能、字体 200%、深色夜纸、TalkBack 与低内存属人工验收项；超大 PDF 的文本索引上限与扫描件提示需要真机确认。
 
 ### 7.3 后续候选（未排期）
 
@@ -2468,6 +2529,10 @@ docs/
 | D-47 | 资料架不接收扫描版 PDF：资料架没有「先转图片再发送」的上下文，明确拒绝并提示直接在会话中发送（视觉模型路径）；文本层判定与聊天附件共用 `DocumentTextDensity` |
 | D-48 | 资料随 `.paperchat` 升到 v4：`BackupLibraryDocument.entry = library/<id>/original.<ext>` 替代绝对路径，MERGE 按 `contentHash` 去重、REPLACE 按原 ID 写回新路径；v1–v3 缺省 `libraryDocuments` 为空 |
 | D-49 | PDF 阅读页只缓存当前页 ±1 且不回收正在显示的位图：翻页保留上一页避免闪白，位图交给 GC，`LruCache` 只控制引用数与 64MB 上限；扫描版 PDF 保留源文件并额外生成 `DOCUMENT` 附件（`sendPath = null`、`textTruncated = false`），计入文档、不占图片配额；问这一页的图片直接以 JPEG 字节走 `importPdfPage`，不落临时文件 |
+| D-50 | 「问整篇」以 `DOCUMENT` 草稿附件加入，不把正文写进输入框；`.md` 保存完整正文、`extractedText` 截断到 40,000 字，成功不自动发送、不改写输入框 |
+| D-51 | 「存入资料架」生成 `md` 资料并新增可空 `sourceUrl`；Room v22、备份 v8；先按 URL、再按内容哈希去重，同一 URL 不覆盖旧快照 |
+| D-52 | PDF「页内搜索」实现为文本层全文查找 +「本页」范围；先索引当前页再顺序补齐，可取消，结果 200 页、索引 5,000 页 / 8,000,000 字符 / 60 秒上限；不建持久索引、不做 OCR |
+| D-53 | PDF 目录只读自带大纲：最多 500 项、最深 3 层、标题 100 字；无大纲或全部无法解析页码时不显示入口，不解析正文标题 |
 
 ### 10.2 仍需确认
 

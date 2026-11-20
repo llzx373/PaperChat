@@ -212,6 +212,7 @@ fun LibraryPage(
             title = document.displayName,
             text = document.extractedText,
             truncated = document.textTruncated,
+            subtitle = LibraryRules.sourceHost(document.sourceUrl),
             onDismiss = { previewing = null },
         )
     }
@@ -378,6 +379,9 @@ private fun LibraryRow(
     val canRead = PdfReaderRules.canReadPdf(document.mimeType, document.storedPath)
     var menuOpen by remember(document.id) { mutableStateOf(false) }
     val subtitle = buildString {
+        LibraryRules.sourceHost(document.sourceUrl)?.let { host ->
+            append(host).append(" · ")
+        }
         append(formatSize(document.sizeBytes))
         append(" · ").append(formatDate(document.createdAt))
         append(" · 使用 ").append(document.useCount).append(" 次")

@@ -65,6 +65,9 @@ import com.paperchat.data.pdf.PdfPageImageLimit
 import com.paperchat.data.pdf.PdfReaderRules
 import com.paperchat.data.pdf.PdfReaderSource
 import com.paperchat.data.prompt.SystemPromptBuilder
+import com.paperchat.data.reader.ReaderArticle
+import com.paperchat.data.reader.ReaderArticleAttachResult
+import com.paperchat.data.reader.ReaderArticleRules
 import com.paperchat.data.settings.DarkMode
 import com.paperchat.data.settings.FontScale
 import com.paperchat.data.settings.GenerationOverrides
@@ -1863,6 +1866,73 @@ class ChatViewModel(
             onResult(
                 if (added) PdfPageAttachResult.ADDED else PdfPageAttachResult.LIMIT_REACHED,
             )
+        }
+    }
+
+    /**
+     * R-15A：把来源阅读页的整篇文章作为文档草稿加入当前会话。
+     *
+     * 门控与现有附件一致；成功只加入草稿、不发送、不改写输入框。结果通过
+     * [onResult] 回到阅读页：成功由 `ChatScreen` 返回对话页并聚焦输入框，
+     * 失败 / 不可用在阅读页行内提示。
+     */
+    fun attachReaderArticle(
+        article: ReaderArticle,
+        onResult: (ReaderArticleAttachResult) -> Unit = {},
+    ) {
+        val snapshot = _state.value
+        val conversationId = snapshot.conversationId
+        ReaderArticleRules.attachBlockReason(
+            hasConversation = conversationId != null,
+            editing = snapshot.editingMessageId != null,
+            attachmentsAllowed = snapshot.allowsAttachments,
+            streaming = snapshot.isStreaming,
+            busy = snapshot.attachmentsBusy,
+            text = article.text,
+        )?.let { reason ->
+            _state.update { it.copy(attachmentNotice = reason) }
+            onResult(ReaderArticleAttachResult.Unavailable(reason))
+            return
+        }
+        if (conversationId == null) return
+
+        _state.update { it.copy(attachmentsBusy = true, error = null, attachmentNotice = null) }
+        viewModelScope.launch {
+            val draft = try {
+                attachmentProcessor.importReaderArticle(conversationId, article)
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (error: Exception) {
+                val message = error.message ?: "整篇文章加入失败"
+                _state.update {
+                    it.copy(attachmentsBusy = false, attachmentNotice = message)
+                }
+                onResult(ReaderArticleAttachResult.Failed(message))
+                return@launch
+            }
+            if (currentConversationId != conversationId) {
+                deleteDrafts(listOf(draft))
+                _state.update { it.copy(attachmentsBusy = false) }
+                onResult(ReaderArticleAttachResult.Unavailable("会话已切换，整篇文章未加入"))
+                return@launch
+            }
+            applyImported(ImportOutcome(drafts = listOf(draft)))
+            val added = _state.value.draftAttachments.any { it.id == draft.id }
+            if (added) {
+                _state.update {
+                    it.copy(
+                        attachmentNotice = if (draft.textTruncated) {
+                            "文章较长，已截取前 ${ReaderArticleRules.MAX_EXTRACTED_CHARS} 字"
+                        } else {
+                            "已把整篇来源加入草稿"
+                        },
+                    )
+                }
+                onResult(ReaderArticleAttachResult.Added)
+            } else {
+                deleteDrafts(listOf(draft))
+                onResult(ReaderArticleAttachResult.Failed("整篇文章加入失败"))
+            }
         }
     }
 

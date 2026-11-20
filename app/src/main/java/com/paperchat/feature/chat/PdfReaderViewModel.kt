@@ -14,6 +14,8 @@ import com.paperchat.data.pdf.PdfAskAction
 import com.paperchat.data.pdf.PdfAskPayload
 import com.paperchat.data.pdf.PdfDocumentException
 import com.paperchat.data.pdf.PdfDocumentSource
+import com.paperchat.data.pdf.PdfOutlineEntry
+import com.paperchat.data.pdf.PdfOutlineRules
 import com.paperchat.data.pdf.PdfPageMetrics
 import com.paperchat.data.pdf.PdfPageRenderer
 import com.paperchat.data.pdf.PdfPageTextCache
@@ -21,10 +23,16 @@ import com.paperchat.data.pdf.PdfPageTextReader
 import com.paperchat.data.pdf.PdfPagePreferences
 import com.paperchat.data.pdf.PdfReaderRules
 import com.paperchat.data.pdf.PdfReaderSource
+import com.paperchat.data.pdf.PdfSearchIndex
+import com.paperchat.data.pdf.PdfSearchResult
+import com.paperchat.data.pdf.PdfSearchRules
+import com.paperchat.data.pdf.PdfSearchScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
@@ -61,6 +69,20 @@ data class PdfPageTextSheet(
     val state: PdfPageTextState,
 )
 
+/** R-15C：查找弹层的状态。 */
+data class PdfSearchUiState(
+    val query: String = "",
+    val scope: PdfSearchScope = PdfSearchScope.DOCUMENT,
+    val running: Boolean = false,
+    val scannedPages: Int = 0,
+    val totalPages: Int = 0,
+    val results: List<PdfSearchResult> = emptyList(),
+    val pagesWithoutText: Int = 0,
+    val failedPages: Int = 0,
+    val note: String? = null,
+    val error: String? = null,
+)
+
 data class PdfReaderUiState(
     val sourceKey: String = "",
     val title: String = "",
@@ -71,6 +93,9 @@ data class PdfReaderUiState(
     val sheet: PdfPageTextSheet? = null,
     val notice: String? = null,
     val filePath: String? = null,
+    val outline: List<PdfOutlineEntry> = emptyList(),
+    val outlineLoaded: Boolean = false,
+    val search: PdfSearchUiState? = null,
 ) {
     val ready: PdfReaderStatus.Ready? get() = status as? PdfReaderStatus.Ready
 
@@ -114,6 +139,10 @@ class PdfReaderViewModel(
     private var renderJob: Job? = null
     private var textJob: Job? = null
     private var pageSaveJob: Job? = null
+    private var outlineJob: Job? = null
+    private var searchJob: Job? = null
+    private var searchSeq = 0
+    private val searchIndex = PdfSearchIndex()
     private var renderSeq = 0
     private var viewportWidthDp = 0f
     private var lastRenderedWidthPx = 0
@@ -141,6 +170,7 @@ class PdfReaderViewModel(
         lastRenderedWidthPx = 0
         bitmapCache.evictAll()
         textCache.clear()
+        searchIndex.clear()
         _state.value = PdfReaderUiState(
             sourceKey = source.sourceKey,
             status = PdfReaderStatus.Opening,
@@ -194,6 +224,22 @@ class PdfReaderViewModel(
             it.copy(status = PdfReaderStatus.Ready(pageIndex = pageIndex, pageCount = pageCount))
         }
         renderPage(pageIndex)
+        loadOutline(resolved)
+    }
+
+    /**
+     * R-15C：异步读取 PDF 自带大纲；失败或没有大纲时保持空列表，界面不显示入口。
+     */
+    private fun loadOutline(resolved: PdfDocumentSource) {
+        outlineJob?.cancel()
+        outlineJob = viewModelScope.launch {
+            val entries = withContext(textDispatcher) {
+                runCatching {
+                    PdfOutlineRules.flatten(textReaderFor(resolved).outline())
+                }.getOrDefault(emptyList())
+            }
+            _state.update { it.copy(outline = entries, outlineLoaded = true) }
+        }
     }
 
     private fun fail(reason: String, fileMissing: Boolean) {
@@ -362,12 +408,14 @@ class PdfReaderViewModel(
         screenWidthPx = appContext.resources.displayMetrics.widthPixels,
     )
 
-    /** 打开本页文字弹层（Loading → 内容 / 空 / 失败）。 */
+    /** 打开本页文字弹层（Loading → 内容 / 空 / 失败）；与查找弹层互斥。 */
     fun openPageText(pageIndex: Int) {
+        cancelSearchJob()
         _state.update {
             it.copy(
                 sheet = PdfPageTextSheet(pageIndex, PdfPageTextState.Loading),
                 notice = null,
+                search = null,
             )
         }
         extractPageText(pageIndex)
@@ -383,6 +431,310 @@ class PdfReaderViewModel(
         textJob?.cancel()
         textJob = null
         _state.update { it.copy(sheet = null) }
+    }
+
+    // ---- R-15C：PDF 文本层查找 ----
+
+    /** 打开查找弹层；与「本页文字」和目录弹层互斥。 */
+    fun openSearch() {
+        cancelSearchJob()
+        textJob?.cancel()
+        textJob = null
+        _state.update {
+            it.copy(sheet = null, notice = null, search = PdfSearchUiState())
+        }
+    }
+
+    fun closeSearch() {
+        cancelSearchJob()
+        _state.update { it.copy(search = null) }
+    }
+
+    fun setSearchQuery(value: String) {
+        resetSearch { it.copy(query = value.take(PdfSearchRules.MAX_QUERY_CHARS)) }
+    }
+
+    fun setSearchScope(scope: PdfSearchScope) {
+        resetSearch { it.copy(scope = scope) }
+    }
+
+    /**
+     * 用户明确点「搜索」后开始；编辑查询 / 切换范围不会自动全量扫描。
+     *
+     * 全文模式先索引当前页并立即给出该页命中，再按页号顺序补齐其余页面；
+     * 已建立的索引在本次 PDF 阅读会话内复用。
+     */
+    fun startSearch() {
+        val current = _state.value.search ?: return
+        val ready = _state.value.ready ?: return
+        if (document == null) {
+            _state.update { it.copy(search = it.search?.copy(error = "PDF 尚未打开")) }
+            return
+        }
+        val query = PdfSearchRules.normalizeQuery(current.query) ?: run {
+            _state.update {
+                it.copy(search = it.search?.copy(error = "请输入要查找的文字", note = null))
+            }
+            return
+        }
+
+        val scope = current.scope
+        cancelSearchJob()
+        val seq = searchSeq
+        _state.update {
+            it.copy(
+                search = it.search?.copy(
+                    running = true,
+                    scannedPages = 0,
+                    totalPages = if (scope == PdfSearchScope.CURRENT_PAGE) 1 else ready.pageCount,
+                    results = emptyList(),
+                    pagesWithoutText = 0,
+                    failedPages = 0,
+                    note = null,
+                    error = null,
+                ),
+            )
+        }
+        searchJob = viewModelScope.launch {
+            if (scope == PdfSearchScope.CURRENT_PAGE) {
+                searchCurrentPage(seq, ready.pageIndex, query)
+            } else {
+                searchDocument(seq, ready.pageCount, query, ready.pageIndex)
+            }
+        }
+    }
+
+    /** 用户主动停止：保留已经找到的结果。 */
+    fun cancelSearch() {
+        val search = _state.value.search ?: return
+        cancelSearchJob()
+        _state.update {
+            it.copy(
+                search = it.search?.copy(
+                    running = false,
+                    note = "已停止搜索，显示已找到的 ${search.results.size} 页",
+                ),
+            )
+        }
+    }
+
+    private fun resetSearch(transform: (PdfSearchUiState) -> PdfSearchUiState) {
+        cancelSearchJob()
+        _state.update { current ->
+            val search = current.search ?: return@update current
+            current.copy(
+                search = transform(search).copy(
+                    running = false,
+                    scannedPages = 0,
+                    totalPages = 0,
+                    results = emptyList(),
+                    pagesWithoutText = 0,
+                    failedPages = 0,
+                    note = null,
+                    error = null,
+                ),
+            )
+        }
+    }
+
+    private suspend fun searchCurrentPage(seq: Int, pageIndex: Int, query: String) {
+        val raw = pageTextForSearch(pageIndex)
+        if (seq != searchSeq) return
+        if (raw == null) {
+            updateSearch(seq) {
+                it.copy(
+                    running = false,
+                    totalPages = 1,
+                    scannedPages = 0,
+                    error = "本页文字读取失败",
+                )
+            }
+            return
+        }
+        val normalized = PdfSearchRules.normalizeText(raw)
+        searchIndex.put(pageIndex, normalized)
+        val result = PdfSearchRules.resultFor(pageIndex, normalized, query)
+        updateSearch(seq) {
+            it.copy(
+                running = false,
+                scannedPages = 1,
+                totalPages = 1,
+                results = listOfNotNull(result),
+                pagesWithoutText = if (normalized.isBlank()) 1 else 0,
+                failedPages = 0,
+                note = if (normalized.isBlank()) "本页没有可搜索的文字" else null,
+                error = null,
+            )
+        }
+    }
+
+    private suspend fun searchDocument(
+        seq: Int,
+        pageCount: Int,
+        query: String,
+        currentPage: Int,
+    ) {
+        val results = mutableListOf<PdfSearchResult>()
+        var pagesWithoutText = 0
+        var failedPages = 0
+
+        fun recomputeExisting() {
+            results.clear()
+            pagesWithoutText = 0
+            for (index in 0 until pageCount) {
+                val stored = searchIndex.get(index) ?: continue
+                if (stored.isBlank()) {
+                    pagesWithoutText++
+                } else {
+                    PdfSearchRules.resultFor(index, stored, query)?.let { results += it }
+                }
+            }
+        }
+
+        fun report(running: Boolean = true, note: String? = null) {
+            updateSearch(seq) {
+                it.copy(
+                    running = running,
+                    scannedPages = searchIndex.indexedPages,
+                    totalPages = pageCount,
+                    results = results.sortedBy { result -> result.pageIndex },
+                    pagesWithoutText = pagesWithoutText,
+                    failedPages = failedPages,
+                    note = note,
+                )
+            }
+        }
+
+        recomputeExisting()
+        report()
+
+        // 先索引当前页，让用户立刻看到当前页的命中；扫描循环随后从第 1 页补齐。
+        if (searchIndex.get(currentPage) == null) {
+            val raw = pageTextForSearch(currentPage)
+            if (seq != searchSeq) return
+            if (raw == null) {
+                failedPages++
+            } else {
+                val normalized = PdfSearchRules.normalizeText(raw)
+                if (searchIndex.put(currentPage, normalized)) {
+                    val stored = searchIndex.get(currentPage).orEmpty()
+                    if (stored.isBlank()) {
+                        pagesWithoutText++
+                    } else {
+                        PdfSearchRules.resultFor(currentPage, stored, query)?.let { results += it }
+                    }
+                } else {
+                    report(running = false, note = "文档内容较多，仅搜索已读取的部分")
+                    return
+                }
+            }
+            report()
+        }
+
+        val startedAt = System.currentTimeMillis()
+        var note: String? = null
+        var lastReported = searchIndex.indexedPages
+        for (index in 0 until pageCount) {
+            if (seq != searchSeq) return
+            currentCoroutineContext().ensureActive()
+            if (results.size >= PdfSearchRules.MAX_RESULT_PAGES) {
+                note = "结果过多，仅显示前 ${PdfSearchRules.MAX_RESULT_PAGES} 页"
+                break
+            }
+            if (searchIndex.isFull) {
+                note = "文档过长，仅搜索已读取的部分"
+                break
+            }
+            if (System.currentTimeMillis() - startedAt > PdfSearchRules.TIME_BUDGET_MS) {
+                note = "搜索时间较长，已搜索 ${searchIndex.indexedPages} / $pageCount 页"
+                break
+            }
+            if (searchIndex.get(index) != null) continue
+
+            val raw = pageTextForSearch(index)
+            if (seq != searchSeq) return
+            if (raw == null) {
+                failedPages++
+                continue
+            }
+            val normalized = PdfSearchRules.normalizeText(raw)
+            if (!searchIndex.put(index, normalized)) {
+                note = "文档内容较多，仅搜索已读取的部分"
+                break
+            }
+            val stored = searchIndex.get(index).orEmpty()
+            if (stored.isBlank()) {
+                pagesWithoutText++
+            } else {
+                PdfSearchRules.resultFor(index, stored, query)?.let { results += it }
+            }
+            if (searchIndex.indexedPages - lastReported >= 10) {
+                lastReported = searchIndex.indexedPages
+                report()
+            }
+        }
+        if (seq != searchSeq) return
+
+        val sorted = results.sortedBy { it.pageIndex }
+        val noText = pageCount > 0 &&
+            searchIndex.indexedPages > 0 &&
+            pagesWithoutText == pageCount
+        val finalNote = note ?: when {
+            noText -> "这份 PDF 没有可搜索的文字层"
+            sorted.isEmpty() && pagesWithoutText > 0 ->
+                "$pagesWithoutText 页没有文字层，未参与搜索"
+
+            else -> null
+        }
+        updateSearch(seq) {
+            it.copy(
+                running = false,
+                scannedPages = searchIndex.indexedPages,
+                totalPages = pageCount,
+                results = sorted,
+                pagesWithoutText = pagesWithoutText,
+                failedPages = failedPages,
+                note = finalNote,
+                error = if (sorted.isEmpty() && searchIndex.indexedPages == 0 && failedPages > 0) {
+                    "PDF 文字读取失败"
+                } else {
+                    null
+                },
+            )
+        }
+    }
+
+    private suspend fun pageTextForSearch(pageIndex: Int): String? {
+        textCache.get(pageIndex)?.let { return it }
+        val resolved = document ?: return null
+        val text = withContext(textDispatcher) {
+            try {
+                textReaderFor(resolved).pageText(pageIndex)
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (_: Exception) {
+                null
+            }
+        } ?: return null
+        textCache.put(pageIndex, text)
+        return text
+    }
+
+    private fun updateSearch(
+        seq: Int,
+        transform: (PdfSearchUiState) -> PdfSearchUiState,
+    ) {
+        if (seq != searchSeq) return
+        _state.update { current ->
+            val search = current.search ?: return@update current
+            current.copy(search = transform(search))
+        }
+    }
+
+    private fun cancelSearchJob() {
+        searchJob?.cancel()
+        searchJob = null
+        searchSeq++
     }
 
     private fun extractPageText(pageIndex: Int) {
@@ -572,9 +924,22 @@ class PdfReaderViewModel(
     /** 内存压力：清空非当前页的位图缓存，当前页保留。 */
     fun onTrimMemory(level: Int) {
         if (level < ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW) return
-        val current = _state.value.ready?.pageIndex ?: return
-        bitmapCache.snapshot().keys.toList().forEach { key ->
-            if (key != current) bitmapCache.remove(key)
+        val current = _state.value.ready?.pageIndex
+        if (current != null) {
+            bitmapCache.snapshot().keys.toList().forEach { key ->
+                if (key != current) bitmapCache.remove(key)
+            }
+        }
+        cancelSearchJob()
+        searchIndex.clear()
+        textCache.clear()
+        _state.update {
+            it.copy(
+                search = it.search?.copy(
+                    running = false,
+                    note = "内存不足，搜索已停止",
+                ),
+            )
         }
     }
 
@@ -587,16 +952,30 @@ class PdfReaderViewModel(
         document = null
         bitmapCache.evictAll()
         textCache.clear()
-        _state.update { it.copy(sheet = null, notice = null) }
+        searchIndex.clear()
+        _state.update {
+            it.copy(
+                sheet = null,
+                notice = null,
+                outline = emptyList(),
+                outlineLoaded = false,
+                search = null,
+            )
+        }
     }
 
     private fun cancelJobs() {
         openJob?.cancel()
         renderJob?.cancel()
         textJob?.cancel()
+        outlineJob?.cancel()
+        searchJob?.cancel()
         openJob = null
         renderJob = null
         textJob = null
+        outlineJob = null
+        searchJob = null
+        searchSeq++
         renderSeq++
     }
 
@@ -619,6 +998,7 @@ class PdfReaderViewModel(
         closeResources()
         bitmapCache.evictAll()
         textCache.clear()
+        searchIndex.clear()
         super.onCleared()
     }
 

@@ -75,6 +75,31 @@ class LibraryRulesTest {
     }
 
     @Test
+    fun safeSourceUrlNormalizesAndRejectsInvalidValues() {
+        assertThat(LibraryRules.safeSourceUrl("https://example.com/a#frag"))
+            .isEqualTo("https://example.com/a")
+        assertThat(LibraryRules.safeSourceUrl("  https://example.com/a?q=1  "))
+            .isEqualTo("https://example.com/a?q=1")
+        assertThat(LibraryRules.safeSourceUrl("http://example.com/a"))
+            .isEqualTo("http://example.com/a")
+        assertThat(LibraryRules.safeSourceUrl("https://user:pass@example.com/a")).isNull()
+        assertThat(LibraryRules.safeSourceUrl("javascript:alert(1)")).isNull()
+        assertThat(LibraryRules.safeSourceUrl("not a url")).isNull()
+        assertThat(LibraryRules.safeSourceUrl("https://example.com/" + "a".repeat(3_000))).isNull()
+        assertThat(LibraryRules.safeSourceUrl(null)).isNull()
+        assertThat(LibraryRules.safeSourceUrl("   ")).isNull()
+    }
+
+    @Test
+    fun sourceHostReturnsDomainOrNull() {
+        assertThat(LibraryRules.sourceHost("https://example.com/a/b")).isEqualTo("example.com")
+        assertThat(LibraryRules.sourceHost("https://sub.example.com:8443/a"))
+            .isEqualTo("sub.example.com")
+        assertThat(LibraryRules.sourceHost("javascript:alert(1)")).isNull()
+        assertThat(LibraryRules.sourceHost(null)).isNull()
+    }
+
+    @Test
     fun duplicateDetectionComparesContentHashOnly() {
         val hash = LibraryRules.sha256("同一份文件".toByteArray())
         assertThat(LibraryRules.isDuplicate(hash, null)).isFalse()

@@ -44,7 +44,7 @@ class ModelPricesBackupTest {
         )
         val restored = BackupCodec.read(ByteArrayInputStream(output.toByteArray()))
 
-        assertThat(restored.manifest.formatVersion).isEqualTo(7)
+        assertThat(restored.manifest.formatVersion).isEqualTo(8)
         assertThat(ModelPrices.decode(restored.data.settings.modelPricesJson)).isEqualTo(prices)
     }
 
@@ -53,7 +53,7 @@ class ModelPricesBackupTest {
         val archive = transformZip(validArchive()) { name, bytes ->
             when (name) {
                 "manifest.json" -> bytes.toString(Charsets.UTF_8)
-                    .replace("\"formatVersion\":7", "\"formatVersion\":5")
+                    .replace("\"formatVersion\":${BackupCodec.FORMAT_VERSION}", "\"formatVersion\":5")
                     .toByteArray(Charsets.UTF_8)
 
                 "data.json" -> bytes.toString(Charsets.UTF_8)

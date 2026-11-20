@@ -11,6 +11,7 @@ import com.paperchat.data.attachments.AttachmentProcessor
 import com.paperchat.data.attachments.AttachmentStore
 import com.paperchat.feature.chat.PdfPageTextState
 import com.paperchat.feature.chat.PdfReaderStatus
+import com.paperchat.data.pdf.PdfSearchScope
 import com.paperchat.feature.chat.PdfReaderUiState
 import com.paperchat.feature.chat.PdfReaderViewModel
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
@@ -20,6 +21,9 @@ import com.tom_roush.pdfbox.pdmodel.PDPageContentStream
 import com.tom_roush.pdfbox.pdmodel.encryption.AccessPermission
 import com.tom_roush.pdfbox.pdmodel.encryption.StandardProtectionPolicy
 import com.tom_roush.pdfbox.pdmodel.font.PDType1Font
+import com.tom_roush.pdfbox.pdmodel.interactive.documentnavigation.destination.PDPageFitDestination
+import com.tom_roush.pdfbox.pdmodel.interactive.documentnavigation.outline.PDDocumentOutline
+import com.tom_roush.pdfbox.pdmodel.interactive.documentnavigation.outline.PDOutlineItem
 import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.CompletableDeferred
@@ -219,6 +223,70 @@ class PdfReaderInstrumentedTest {
     }
 
     @Test
+    fun readsPdfOutlineIntoFlatEntries() {
+        val pdf = writeOutlinePdf(File(workDir, "outline.pdf"))
+        val viewModel = newViewModel()
+        open(viewModel, pdf, displayName = "outline.pdf")
+        awaitReady(viewModel)
+
+        val state = awaitStatus(viewModel) { it.outlineLoaded }
+        assertThat(state.outline.map { it.title })
+            .containsExactly("1 Introduction", "1.1 Background", "2 Method")
+            .inOrder()
+        assertThat(state.outline.map { it.pageIndex })
+            .containsExactly(0, 1, 2)
+            .inOrder()
+        assertThat(state.outline.map { it.depth })
+            .containsExactly(0, 1, 0)
+            .inOrder()
+    }
+
+    @Test
+    fun searchesTextLayerByDocumentAndCurrentPage() {
+        val pdf = writeTextPdf(File(workDir, "search.pdf"), pages = 3)
+        val viewModel = newViewModel()
+        open(viewModel, pdf, displayName = "search.pdf")
+        awaitReady(viewModel)
+
+        viewModel.openSearch()
+        viewModel.setSearchQuery("Page 2")
+        viewModel.startSearch()
+        val documentSearch = awaitStatus(viewModel) {
+            it.search?.running == false && it.search?.totalPages == 3
+        }
+        assertThat(documentSearch.search?.results).hasSize(1)
+        assertThat(documentSearch.search?.results?.single()?.pageIndex).isEqualTo(1)
+        assertThat(documentSearch.search?.results?.single()?.snippet).contains("Page 2")
+
+        viewModel.setSearchQuery("Page 1")
+        viewModel.setSearchScope(PdfSearchScope.CURRENT_PAGE)
+        viewModel.startSearch()
+        val currentPageSearch = awaitStatus(viewModel) {
+            it.search?.running == false && it.search?.totalPages == 1
+        }
+        assertThat(currentPageSearch.search?.results).hasSize(1)
+        assertThat(currentPageSearch.search?.results?.single()?.pageIndex).isEqualTo(0)
+    }
+
+    @Test
+    fun scannedPdfSearchReportsNoTextLayer() {
+        val pdf = writeScannedPdf(File(workDir, "scan-search.pdf"), pages = 2)
+        val viewModel = newViewModel()
+        open(viewModel, pdf, displayName = "scan-search.pdf")
+        awaitReady(viewModel)
+
+        viewModel.openSearch()
+        viewModel.setSearchQuery("anything")
+        viewModel.startSearch()
+        val state = awaitStatus(viewModel) {
+            it.search?.running == false && it.search?.totalPages == 2
+        }
+
+        assertThat(state.search?.results).isEmpty()
+        assertThat(state.search?.note).isEqualTo("这份 PDF 没有可搜索的文字层")
+    }
+
+    @Test
     fun trimMemoryKeepsCurrentPageOnly() {
         val pdf = writeTextPdf(File(workDir, "paper.pdf"), pages = 3)
         val viewModel = newViewModel()
@@ -311,6 +379,32 @@ class PdfReaderInstrumentedTest {
                     stream.endText()
                 }
             }
+            document.save(file)
+        }
+        return file
+    }
+
+    /** 带两级大纲的文本 PDF，用于验证目录提取。 */
+    private fun writeOutlinePdf(file: File): File {
+        PDDocument().use { document ->
+            repeat(3) { document.addPage(PDPage()) }
+            val outline = PDDocumentOutline()
+            document.documentCatalog.documentOutline = outline
+            val chapter = PDOutlineItem().apply {
+                title = "1 Introduction"
+                destination = PDPageFitDestination().apply { page = document.getPage(0) }
+            }
+            outline.addLast(chapter)
+            val section = PDOutlineItem().apply {
+                title = "1.1 Background"
+                destination = PDPageFitDestination().apply { page = document.getPage(1) }
+            }
+            chapter.addLast(section)
+            val method = PDOutlineItem().apply {
+                title = "2 Method"
+                destination = PDPageFitDestination().apply { page = document.getPage(2) }
+            }
+            outline.addLast(method)
             document.save(file)
         }
         return file

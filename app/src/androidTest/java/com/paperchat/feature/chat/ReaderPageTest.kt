@@ -11,6 +11,9 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.google.common.truth.Truth.assertThat
+import com.paperchat.data.library.LibrarySaveResult
+import com.paperchat.data.reader.ReaderArticle
+import com.paperchat.data.reader.ReaderArticleAttachResult
 import com.paperchat.data.reader.ReaderMethod
 import com.paperchat.data.reader.ReaderPage
 import com.paperchat.ui.theme.PaperChatTheme
@@ -50,18 +53,27 @@ class ReaderPageTest {
     private fun content(
         state: ReaderUiState,
         uriHandler: UriHandler = FakeUriHandler(),
+        hasConversation: Boolean = true,
+        attachmentsAllowed: Boolean = true,
+        onAskArticle: (ReaderArticle, (ReaderArticleAttachResult) -> Unit) -> Unit = { _, _ -> },
+        onSaveArticle: (ReaderArticle, (LibrarySaveResult) -> Unit) -> Unit = { _, _ -> },
         onRetry: () -> Unit = {},
         onRefresh: () -> Unit = {},
+        onNotice: (String) -> Unit = {},
     ) {
         compose.setContent {
             PaperChatTheme(motionScale = 0f) {
                 CompositionLocalProvider(LocalUriHandler provides uriHandler) {
                     ReaderScreen(
                         state = state,
+                        hasConversation = hasConversation,
+                        attachmentsAllowed = attachmentsAllowed,
+                        onAskArticle = onAskArticle,
+                        onSaveArticle = onSaveArticle,
                         onBack = {},
                         onRetry = onRetry,
                         onRefresh = onRefresh,
-                        onNotice = {},
+                        onNotice = onNotice,
                     )
                 }
             }
@@ -243,5 +255,109 @@ class ReaderPageTest {
         )
 
         compose.onNodeWithText("将联网读取该页面").assertIsDisplayed()
+    }
+
+    @Test
+    fun askWholeArticleSendsCurrentPage() {
+        var captured: ReaderArticle? = null
+        content(
+            ReaderUiState(
+                url = page.url,
+                title = "来源标题",
+                domain = "example.com",
+                status = ReaderStatus.Content(page, fromCache = false, stale = false),
+            ),
+            onAskArticle = { article, onResult ->
+                captured = article
+                onResult(ReaderArticleAttachResult.Added)
+            },
+        )
+
+        compose.onNodeWithText("问整篇").performClick()
+
+        assertThat(captured).isNotNull()
+        assertThat(captured?.url).isEqualTo(page.url)
+        assertThat(captured?.title).isEqualTo("来源标题")
+        assertThat(captured?.text).isEqualTo(page.text)
+        assertThat(captured?.truncated).isFalse()
+    }
+
+    @Test
+    fun hidesAskWholeArticleWhenAttachmentsDisabled() {
+        content(
+            ReaderUiState(
+                url = page.url,
+                title = "来源标题",
+                domain = "example.com",
+                status = ReaderStatus.Content(page, fromCache = false, stale = false),
+            ),
+            attachmentsAllowed = false,
+        )
+
+        compose.onNodeWithTag("reader-actions").assertExists()
+        compose.onNodeWithText("问整篇").assertDoesNotExist()
+        compose.onNodeWithText("存入资料架").assertIsDisplayed()
+    }
+
+    @Test
+    fun saveArticleSendsCurrentPageAndShowsFailure() {
+        var captured: ReaderArticle? = null
+        var notice: String? = null
+        content(
+            ReaderUiState(
+                url = page.url,
+                title = "来源标题",
+                domain = "example.com",
+                status = ReaderStatus.Content(page, fromCache = false, stale = false),
+            ),
+            onSaveArticle = { article, onResult ->
+                captured = article
+                onResult(LibrarySaveResult.Failed("保存资料失败"))
+            },
+            onNotice = { notice = it },
+        )
+
+        compose.onNodeWithText("存入资料架").performClick()
+
+        assertThat(captured?.url).isEqualTo(page.url)
+        assertThat(captured?.text).isEqualTo(page.text)
+        assertThat(notice).isEqualTo("保存资料失败")
+    }
+
+    @Test
+    fun showsConversationHintWhenAskingWithoutConversation() {
+        content(
+            ReaderUiState(
+                url = page.url,
+                title = "来源标题",
+                domain = "example.com",
+                status = ReaderStatus.Content(page, fromCache = false, stale = false),
+            ),
+            hasConversation = false,
+        )
+
+        compose.onNodeWithText("问整篇").assertIsDisplayed()
+        compose.onNodeWithText("请先打开一个会话").assertIsDisplayed()
+    }
+
+    @Test
+    fun showsAskWholeArticleFailure() {
+        var notice: String? = null
+        content(
+            ReaderUiState(
+                url = page.url,
+                title = "来源标题",
+                domain = "example.com",
+                status = ReaderStatus.Content(page, fromCache = false, stale = false),
+            ),
+            onAskArticle = { _, onResult ->
+                onResult(ReaderArticleAttachResult.Failed("整篇文章加入失败"))
+            },
+            onNotice = { notice = it },
+        )
+
+        compose.onNodeWithText("问整篇").performClick()
+
+        assertThat(notice).isEqualTo("整篇文章加入失败")
     }
 }

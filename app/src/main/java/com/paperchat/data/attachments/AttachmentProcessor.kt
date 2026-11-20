@@ -13,6 +13,8 @@ import android.os.ParcelFileDescriptor
 import android.webkit.MimeTypeMap
 import com.paperchat.data.AttachmentKind
 import com.paperchat.data.attachments.DocumentTextExtractor.DocumentText
+import com.paperchat.data.reader.ReaderArticle
+import com.paperchat.data.reader.ReaderArticleRules
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -167,6 +169,43 @@ class AttachmentProcessor(
             width = saved.width,
             height = saved.height,
         )
+    }
+
+    /**
+     * R-15A：把来源阅读页的整篇文章写成文档草稿。
+     *
+     * `.md` 文件保存完整正文（最多 100,000 字），`extractedText` 只取前 40,000 字，
+     * 与现有 PDF / DOCX 附件一致；`sendPath = null`，发送走提取文本。
+     */
+    suspend fun importReaderArticle(
+        conversationId: String,
+        article: ReaderArticle,
+    ): DraftAttachment = withContext(Dispatchers.IO) {
+        val bytes = article.text.toByteArray(Charsets.UTF_8)
+        require(bytes.isNotEmpty()) { "正文为空，无法加入" }
+        require(bytes.size <= MAX_FILE_BYTES) { "文件超过 20MB" }
+
+        val file = store.newFile(conversationId, "md")
+        try {
+            file.writeBytes(bytes)
+            DraftAttachment(
+                id = UUID.randomUUID().toString(),
+                kind = AttachmentKind.DOCUMENT,
+                fileName = ReaderArticleRules.fileName(article.title),
+                mimeType = "text/markdown",
+                sizeBytes = file.length(),
+                localPath = file.absolutePath,
+                sendPath = null,
+                extractedText = ReaderArticleRules.extractedText(article.text),
+                textTruncated = ReaderArticleRules.isTruncated(
+                    text = article.text,
+                    sourceTruncated = article.truncated,
+                ),
+            )
+        } catch (error: Exception) {
+            file.delete()
+            throw error
+        }
     }
 
     private fun mapSnapshotFileName(base: String): String {

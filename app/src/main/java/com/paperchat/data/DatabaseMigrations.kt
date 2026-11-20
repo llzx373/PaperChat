@@ -526,6 +526,19 @@ object DatabaseMigrations {
         }
     }
 
+    /**
+     * R-15B：网页来源资料。新增可空 `sourceUrl` 与索引，旧资料保持 NULL。
+     */
+    val MIGRATION_21_22 = object : Migration(21, 22) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE library_documents ADD COLUMN sourceUrl TEXT")
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS `index_library_documents_sourceUrl` " +
+                    "ON `library_documents` (`sourceUrl`)",
+            )
+        }
+    }
+
     val ALL = arrayOf(
         MIGRATION_1_2,
         MIGRATION_2_3,
@@ -547,5 +560,6 @@ object DatabaseMigrations {
         MIGRATION_18_19,
         MIGRATION_19_20,
         MIGRATION_20_21,
+        MIGRATION_21_22,
     )
 }
