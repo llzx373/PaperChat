@@ -128,6 +128,9 @@ private sealed interface PaperPage {
     data object Conversations : PaperPage
     data object Excerpts : PaperPage
     data object Settings : PaperPage
+    data object GenerationParams : PaperPage
+    data object ContextSettings : PaperPage
+    data object StorageSettings : PaperPage
     data object UsageStats : PaperPage
     data object ModelPrices : PaperPage
     data object SearchProviders : PaperPage
@@ -138,7 +141,15 @@ private sealed interface PaperPage {
     data object AddProvider : PaperPage
     data class Experts(val fromChat: Boolean = false) : PaperPage
     data class ExpertDetail(val expertId: String?, val fromChat: Boolean = false) : PaperPage
-    data class Library(val fromChat: Boolean = false) : PaperPage
+    /**
+     * 资料架。管理入口有三个：设置 → 数据、宽屏左栏头部、手机会话列表头部；
+     * 挂载入口是输入区附件菜单。返回目标由 [returnTo] 决定，与 [fromChat] 解耦。
+     */
+    data class Library(
+        /** true = 点一行即挂载并回对话；管理入口一律 false。 */
+        val fromChat: Boolean = false,
+        val returnTo: LibraryReturn = LibraryReturn.Settings,
+    ) : PaperPage
 
     /**
      * R-13：PDF 阅读页。
@@ -150,6 +161,7 @@ private sealed interface PaperPage {
         val source: PdfReaderSource,
         val returnTo: PdfReaderReturn = PdfReaderReturn.Chat,
         val libraryFromChat: Boolean = false,
+        val libraryReturn: LibraryReturn = LibraryReturn.Settings,
     ) : PaperPage
 
     /**
@@ -169,6 +181,9 @@ private sealed interface PaperPage {
 
 /** R-13：PDF 阅读页的返回目标。 */
 private enum class PdfReaderReturn { Chat, Library }
+
+/** 资料架的返回目标：从哪个入口进来就回哪一层。 */
+private enum class LibraryReturn { Chat, Settings, Conversations }
 
 @Composable
 fun ChatScreen(
@@ -212,6 +227,7 @@ fun ChatScreen(
     var savedPdfSourceKey by rememberSaveable { mutableStateOf<String?>(null) }
     var savedPdfReturn by rememberSaveable { mutableStateOf(PdfReaderReturn.Chat.name) }
     var savedPdfLibraryFromChat by rememberSaveable { mutableStateOf(false) }
+    var savedPdfLibraryReturn by rememberSaveable { mutableStateOf(LibraryReturn.Settings.name) }
     // 只有「从阅读页离开」才关闭解析器；旋转导致 page 重建时不关闭。
     var pdfReaderOpen by remember { mutableStateOf(false) }
 
@@ -220,6 +236,7 @@ fun ChatScreen(
             savedPdfSourceKey = target.source.sourceKey
             savedPdfReturn = target.returnTo.name
             savedPdfLibraryFromChat = target.libraryFromChat
+            savedPdfLibraryReturn = target.libraryReturn.name
         } else {
             savedPdfSourceKey = null
         }
@@ -244,8 +261,10 @@ fun ChatScreen(
         } ?: return@LaunchedEffect
         val returnTo = runCatching { PdfReaderReturn.valueOf(savedPdfReturn) }
             .getOrDefault(PdfReaderReturn.Chat)
+        val libraryReturn = runCatching { LibraryReturn.valueOf(savedPdfLibraryReturn) }
+            .getOrDefault(LibraryReturn.Settings)
         pageTransition = PageTransitionMotion.FADE
-        page = PaperPage.PdfReader(source, returnTo, savedPdfLibraryFromChat)
+        page = PaperPage.PdfReader(source, returnTo, savedPdfLibraryFromChat, libraryReturn)
     }
 
     // R-04：应用进入后台（ON_STOP）时立即落库，进程被系统回收后仍能恢复草稿。
@@ -345,7 +364,11 @@ fun ChatScreen(
                 )
 
                 is PaperPage.Library -> navigateTo(
-                    if (current.fromChat) PaperPage.Chat else PaperPage.Settings,
+                    when (current.returnTo) {
+                        LibraryReturn.Chat -> PaperPage.Chat
+                        LibraryReturn.Settings -> PaperPage.Settings
+                        LibraryReturn.Conversations -> PaperPage.Conversations
+                    },
                     PageTransitionMotion.EXIT_TO_RIGHT,
                 )
 
@@ -358,6 +381,11 @@ fun ChatScreen(
                     PaperPage.Settings,
                     PageTransitionMotion.EXIT_TO_RIGHT,
                 )
+
+                PaperPage.GenerationParams,
+                PaperPage.ContextSettings,
+                PaperPage.StorageSettings,
+                -> navigateTo(PaperPage.Settings, PageTransitionMotion.EXIT_TO_RIGHT)
 
                 PaperPage.ModelPrices -> navigateTo(PaperPage.UsageStats, PageTransitionMotion.EXIT_TO_RIGHT)
 
@@ -376,7 +404,8 @@ fun ChatScreen(
                 is PaperPage.PdfReader -> navigateTo(
                     when (current.returnTo) {
                         PdfReaderReturn.Chat -> PaperPage.Chat
-                        PdfReaderReturn.Library -> PaperPage.Library(current.libraryFromChat)
+                        PdfReaderReturn.Library ->
+                            PaperPage.Library(current.libraryFromChat, current.libraryReturn)
                     },
                     PageTransitionMotion.EXIT_TO_RIGHT,
                 )
@@ -430,7 +459,10 @@ fun ChatScreen(
                                 when (current.returnTo) {
                                     PdfReaderReturn.Chat -> PaperPage.Chat
                                     PdfReaderReturn.Library ->
-                                        PaperPage.Library(current.libraryFromChat)
+                                        PaperPage.Library(
+                                            current.libraryFromChat,
+                                            current.libraryReturn,
+                                        )
                                 },
                                 PageTransitionMotion.EXIT_TO_RIGHT,
                             )
@@ -483,6 +515,16 @@ fun ChatScreen(
                                 onOpenExcerpts = {
                                     navigateTo(
                                         PaperPage.Excerpts,
+                                        PageTransitionMotion.COVER_FROM_RIGHT,
+                                    )
+                                },
+                                onOpenLibrary = {
+                                    // 宽屏左栏常驻，返回直接回双栏聊天。
+                                    navigateTo(
+                                        PaperPage.Library(
+                                            fromChat = false,
+                                            returnTo = LibraryReturn.Chat,
+                                        ),
                                         PageTransitionMotion.COVER_FROM_RIGHT,
                                     )
                                 },
@@ -567,7 +609,10 @@ fun ChatScreen(
                             },
                             onOpenLibrary = {
                                 navigateTo(
-                                    PaperPage.Library(fromChat = true),
+                                    PaperPage.Library(
+                                        fromChat = true,
+                                        returnTo = LibraryReturn.Chat,
+                                    ),
                                     PageTransitionMotion.COVER_FROM_RIGHT,
                                 )
                             },
@@ -637,6 +682,15 @@ fun ChatScreen(
                         onOpenExcerpts = {
                             navigateTo(PaperPage.Excerpts, PageTransitionMotion.COVER_FROM_RIGHT)
                         },
+                        onOpenLibrary = {
+                            navigateTo(
+                                PaperPage.Library(
+                                    fromChat = false,
+                                    returnTo = LibraryReturn.Conversations,
+                                ),
+                                PageTransitionMotion.COVER_FROM_RIGHT,
+                            )
+                        },
                         onSelect = { id ->
                             val transition = if (id == state.conversationId) {
                                 PageTransitionMotion.EXIT_TO_LEFT
@@ -701,9 +755,7 @@ fun ChatScreen(
                         initial = state.settings,
                         activeProvider = state.activeProvider,
                         activeModel = state.activeModel,
-                        enabledModels = state.enabledModels,
                         storageUsage = state.storageUsage,
-                        settingsNotice = state.settingsNotice,
                         defaultExpertName = state.experts
                             .firstOrNull { it.id == state.settings.defaultExpertId }
                             ?.name,
@@ -714,6 +766,18 @@ fun ChatScreen(
                             viewModel.clearError()
                             navigateTo(
                                 PaperPage.Experts(fromChat = false),
+                                PageTransitionMotion.COVER_FROM_RIGHT,
+                            )
+                        },
+                        onOpenGeneration = {
+                            navigateTo(
+                                PaperPage.GenerationParams,
+                                PageTransitionMotion.COVER_FROM_RIGHT,
+                            )
+                        },
+                        onOpenContext = {
+                            navigateTo(
+                                PaperPage.ContextSettings,
                                 PageTransitionMotion.COVER_FROM_RIGHT,
                             )
                         },
@@ -729,6 +793,12 @@ fun ChatScreen(
                                 PageTransitionMotion.COVER_FROM_RIGHT,
                             )
                         },
+                        onOpenStorage = {
+                            navigateTo(
+                                PaperPage.StorageSettings,
+                                PageTransitionMotion.COVER_FROM_RIGHT,
+                            )
+                        },
                         onOpenMemory = {
                             navigateTo(PaperPage.Memory, PageTransitionMotion.COVER_FROM_RIGHT)
                         },
@@ -736,11 +806,38 @@ fun ChatScreen(
                             navigateTo(PaperPage.Chat, PageTransitionMotion.EXIT_TO_RIGHT)
                         },
                         onSave = viewModel::saveSettings,
+                    )
+
+                    PaperPage.GenerationParams -> GenerationParamsPage(
+                        initial = state.settings,
+                        activeProvider = state.activeProvider,
+                        activeModel = state.activeModel,
+                        onBack = {
+                            navigateTo(PaperPage.Settings, PageTransitionMotion.EXIT_TO_RIGHT)
+                        },
+                        onSave = viewModel::saveSettings,
+                    )
+
+                    PaperPage.ContextSettings -> ContextSettingsPage(
+                        initial = state.settings,
+                        enabledModels = state.enabledModels,
+                        onBack = {
+                            navigateTo(PaperPage.Settings, PageTransitionMotion.EXIT_TO_RIGHT)
+                        },
+                        onSave = viewModel::saveSettings,
+                    )
+
+                    PaperPage.StorageSettings -> StorageSettingsPage(
+                        storageUsage = state.storageUsage,
+                        settingsNotice = state.settingsNotice,
+                        backupState = backupViewModel.state.collectAsStateWithLifecycle().value,
+                        onBack = {
+                            navigateTo(PaperPage.Settings, PageTransitionMotion.EXIT_TO_RIGHT)
+                        },
                         onRefreshStorage = viewModel::refreshStorageUsage,
                         onClearCache = viewModel::clearCache,
                         onDeleteAllConversations = viewModel::clearAllConversations,
                         onClearNotice = viewModel::clearSettingsNotice,
-                        backupState = backupViewModel.state.collectAsStateWithLifecycle().value,
                         onBackup = backupViewModel::export,
                         onInspectBackup = backupViewModel::inspect,
                         onRestoreBackup = { mode ->
@@ -1062,7 +1159,11 @@ fun ChatScreen(
                             !state.attachmentsBusy,
                         onBack = {
                             navigateTo(
-                                if (current.fromChat) PaperPage.Chat else PaperPage.Settings,
+                                when (current.returnTo) {
+                                    LibraryReturn.Chat -> PaperPage.Chat
+                                    LibraryReturn.Settings -> PaperPage.Settings
+                                    LibraryReturn.Conversations -> PaperPage.Conversations
+                                },
                                 PageTransitionMotion.EXIT_TO_RIGHT,
                             )
                         },
@@ -1084,6 +1185,7 @@ fun ChatScreen(
                                     source = PdfReaderSource.Library(id),
                                     returnTo = PdfReaderReturn.Library,
                                     libraryFromChat = current.fromChat,
+                                    libraryReturn = current.returnTo,
                                 ),
                                 PageTransitionMotion.COVER_FROM_RIGHT,
                             )

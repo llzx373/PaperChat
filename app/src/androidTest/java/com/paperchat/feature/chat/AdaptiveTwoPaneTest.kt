@@ -100,6 +100,7 @@ class AdaptiveTwoPaneTest {
             onQueryChange = onQueryChange,
             onClearSearchHistory = {},
             onOpenExcerpts = {},
+            onOpenLibrary = {},
             onNew = onNew,
             onOpenSettings = {},
             onSelect = onSelect,

@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.LibraryBooks
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -16,7 +17,7 @@ import com.paperchat.data.ConversationEntity
 import com.paperchat.ui.theme.PaperTheme
 
 /**
- * 手机布局下的全页会话列表：顶栏（返回 / 「会话」/ 新建）+ 共用列表内容。
+ * 手机布局下的全页会话列表：顶栏（返回 / 「会话」/ 新建 + 资料架）+ 共用列表内容。
  *
  * R-11 把列表内容抽到 [ConversationListContent]，本页只保留顶栏与页面骨架，
  * 布局与交互保持原样（22dp 内边距、圆角卡片行、列表末尾的摘抄本入口）。
@@ -33,6 +34,7 @@ fun ConversationsPage(
     onQueryChange: (String) -> Unit,
     onClearSearchHistory: () -> Unit,
     onOpenExcerpts: () -> Unit,
+    onOpenLibrary: () -> Unit,
     onSelect: (String) -> Unit,
     onNew: () -> Unit,
     onDelete: (String) -> Unit,
@@ -67,6 +69,11 @@ fun ConversationsPage(
                     icon = Icons.Rounded.Add,
                     contentDescription = "新对话",
                     onClick = onNew,
+                )
+                PaperIcon(
+                    icon = Icons.Rounded.LibraryBooks,
+                    contentDescription = "资料架",
+                    onClick = onOpenLibrary,
                 )
             },
         )

@@ -10,6 +10,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.LibraryBooks
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -24,7 +25,7 @@ import com.paperchat.data.ConversationEntity
 import com.paperchat.ui.theme.PaperTheme
 
 /**
- * R-11 宽屏左栏：标题「纸页」+ 新建 + 设置，下面是与手机页共用的会话列表，底部固定摘抄本入口。
+ * R-11 宽屏左栏：标题「纸页」+ 新建 + 资料架 + 设置，下面是与手机页共用的会话列表，底部固定摘抄本入口。
  *
  * 左栏不是抽屉：没有遮罩与滑入滑出动画，宽度变化时直接重排。
  * 列表内容（搜索、排序、置顶、归档、会话管理）全部复用 [ConversationListContent]，不改搜索逻辑。
@@ -41,6 +42,7 @@ fun ConversationPane(
     onQueryChange: (String) -> Unit,
     onClearSearchHistory: () -> Unit,
     onOpenExcerpts: () -> Unit,
+    onOpenLibrary: () -> Unit,
     onNew: () -> Unit,
     onOpenSettings: () -> Unit,
     onSelect: (String) -> Unit,
@@ -77,6 +79,11 @@ fun ConversationPane(
                     icon = Icons.Rounded.Add,
                     contentDescription = "新对话",
                     onClick = onNew,
+                )
+                PaperIcon(
+                    icon = Icons.Rounded.LibraryBooks,
+                    contentDescription = "资料架",
+                    onClick = onOpenLibrary,
                 )
                 PaperIcon(
                     icon = Icons.Rounded.Settings,

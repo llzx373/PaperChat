@@ -366,7 +366,8 @@ v1.0 明确不做：
 
 #### FR-INPUT-05 资料架（R-06） `[x]`
 
-- 入口：设置 → 数据 → 资料架（`PaperPage.Library(fromChat = false)`）；输入区附件菜单「从资料架选择」（`fromChat = true`，点击一行即挂载并返回）。仅在专家启用附件、非编辑消息、非生成中、`attachmentsBusy == false` 时可用。
+- 入口有三个：会话列表头部资料架图标（手机「会话」页 `ConversationsPage` 与宽屏左栏 `ConversationPane` 的 `PaperTopBar.end`）、设置 → 数据 → 资料架、输入区附件菜单「从资料架选择」（`fromChat = true`，点击一行即挂载并返回）。Header 与设置入口是 `fromChat = false`，只管理资料；附件菜单仅在专家启用附件、非编辑消息、非生成中、`attachmentsBusy == false` 时可用。
+- 返回目标与挂载模式解耦：`PaperPage.Library(fromChat, returnTo)`，`returnTo` 取 `LibraryReturn.Chat / Settings / Conversations`。宽屏左栏入口给 `Chat`（左栏常驻，避免被 `twoPane` 的自动弹页规则先跳到 `Conversations` 再弹回），手机全页列表给 `Conversations`，设置给 `Settings`。`PaperPage.PdfReader` 同步携带 `libraryReturn`，从资料架阅读 PDF 后返回仍回到同一层。
 - 导入：`OpenMultipleDocuments`，一次最多 10 个，过滤 `.pdf` / `.docx` / `.txt` / `.md` / `.csv` / `.xlsx` / `.pptx`；单文件 ≤ 20MB；流程为「读元数据 → 复制临时文件 + SHA-256 → 哈希去重 → `DocumentTextExtractor` 提取文本 → 写入 `filesDir/library/<id>.<ext>` 与 Room」。
 - 与聊天附件共用解析：`AttachmentProcessor` 的文档文本提取抽成 `DocumentTextExtractor`（PDF 文本层判定见 `DocumentTextDensity`），资料架不复制第二套解析代码。
 - 扫描版 PDF（文本密度低于每页 30 字）与提取为空的文档拒绝入库，提示「未提取到文字，扫描版请直接在会话中发送」。
@@ -1268,6 +1269,8 @@ InkPageTransition(
 约定：
 
 - 新增页面只增加页面枚举值和对应 `when` 分支。
+- 设置页拆成 6 个可折叠分区（`ui/component/PaperForm.kt` 的 `PaperCollapsibleSection`），默认展开 AI 服务 / 外观 / 对话，折叠状态用 `rememberSaveable` 保留。三个二级页 `PaperPage.GenerationParams` / `ContextSettings` / `StorageSettings` 都从设置页 `COVER_FROM_RIGHT` 进入、`EXIT_TO_RIGHT` 返回设置页。
+- 折叠内容用 `if (expanded)` 直接不组合，不使用 `AnimatedVisibility`（与 `ModelPricesPage` 的行内手风琴一致）。
 - 当前阶段仅开放 `MotionScale.REDUCED` + `PageTransitionStyle.PAGE_COVER`，运行层强制使用。
 - 导航事件必须显式指定 `PageTransitionMotion`：左 / 右覆盖进入、左 / 右退出显露或淡化；不得按页面层级自动推断方向。
 - 会话列表从左侧覆盖并向左退出；选择其他会话或新建会话从右侧进入；选择当前会话只关闭列表。设置与详情页从右侧覆盖并向右退出。

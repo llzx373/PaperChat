@@ -32,6 +32,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
+import com.paperchat.BuildConfig
 import com.paperchat.data.SearchMode
 import com.paperchat.data.settings.SettingsStore
 import com.paperchat.network.NetworkSecurity
@@ -57,6 +58,7 @@ fun SearchProvidersPage(
     var revealDeepSeekKey by remember { mutableStateOf(false) }
     var revealBochaKey by remember { mutableStateOf(false) }
     var validationError by remember { mutableStateOf<String?>(null) }
+    var showMapPicker by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
@@ -69,6 +71,13 @@ fun SearchProvidersPage(
                     icon = Icons.AutoMirrored.Rounded.ArrowBack,
                     contentDescription = "返回",
                     onClick = onBack,
+                )
+            },
+            center = {
+                Text(
+                    text = "搜索服务",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = colors.ink,
                 )
             },
             end = {
@@ -318,7 +327,83 @@ fun SearchProvidersPage(
                 style = MaterialTheme.typography.bodySmall,
                 color = colors.inkTertiary,
             )
+
+            Spacer(Modifier.height(38.dp))
+            PaperSectionTitle("默认搜索行为")
+
+            PaperFieldLabel("新会话默认搜索")
+            Spacer(Modifier.height(9.dp))
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                PaperChoiceChip(
+                    label = "搜索开",
+                    selected = SearchMode.isOn(draft.defaultSearchMode),
+                    onClick = { draft = draft.copy(defaultSearchMode = SearchMode.AUTO) },
+                )
+                PaperChoiceChip(
+                    label = "搜索关",
+                    selected = draft.defaultSearchMode == SearchMode.OFF,
+                    onClick = { draft = draft.copy(defaultSearchMode = SearchMode.OFF) },
+                )
+            }
+
+            Spacer(Modifier.height(22.dp))
+            Text(
+                text = "搜索会把你的问题发送给所选服务商。DeepSeek 搜索与正文抓取按次计费，每次搜索默认最多 2 条查询、抓取前 3 篇正文。",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.inkTertiary,
+            )
+
+            Spacer(Modifier.height(38.dp))
+            PaperSectionTitle("地理参照")
+
+            PaperTextField(
+                value = draft.mapCity,
+                onValueChange = { draft = draft.copy(mapCity = it) },
+                placeholder = "城市名，例如 杭州",
+                singleLine = true,
+            )
+            Spacer(Modifier.height(12.dp))
+            NavigationRow(
+                title = "在地图上选点",
+                subtitle = pickerSubtitle(draft.mapLatitude, draft.mapLongitude),
+                onClick = { showMapPicker = true },
+            )
+            if (draft.mapLatitude != null && draft.mapLongitude != null) {
+                PaperTextButton(
+                    text = "清除坐标",
+                    onClick = { draft = draft.copy(mapLatitude = null, mapLongitude = null) },
+                    color = colors.inkTertiary,
+                    style = MaterialTheme.typography.labelMedium,
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            Text(
+                text = "只用于让「附近」「这边」有参照：周边检索会把所选坐标当作圆心。不会申请定位权限，也不会上报真实位置。",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.inkTertiary,
+            )
         }
+    }
+
+    if (showMapPicker) {
+        MapPickerDialog(
+            initialCity = draft.mapCity,
+            initialLatitude = draft.mapLatitude,
+            initialLongitude = draft.mapLongitude,
+            apiKey = BuildConfig.AMAP_WEB_KEY,
+            onConfirm = { city, latitude, longitude ->
+                draft = draft.copy(
+                    mapCity = city,
+                    mapLatitude = latitude,
+                    mapLongitude = longitude,
+                )
+                showMapPicker = false
+            },
+            onDismiss = { showMapPicker = false },
+        )
     }
 }
 
