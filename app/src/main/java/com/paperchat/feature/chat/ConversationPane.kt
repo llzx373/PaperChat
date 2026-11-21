@@ -10,6 +10,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.FormatQuote
 import androidx.compose.material.icons.rounded.LibraryBooks
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.MaterialTheme
@@ -79,6 +80,11 @@ fun ConversationPane(
                     icon = Icons.Rounded.Add,
                     contentDescription = "新对话",
                     onClick = onNew,
+                )
+                PaperIcon(
+                    icon = Icons.Rounded.FormatQuote,
+                    contentDescription = "摘抄本",
+                    onClick = onOpenExcerpts,
                 )
                 PaperIcon(
                     icon = Icons.Rounded.LibraryBooks,

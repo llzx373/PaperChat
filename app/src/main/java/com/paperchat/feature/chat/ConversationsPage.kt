@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.FormatQuote
 import androidx.compose.material.icons.rounded.LibraryBooks
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -69,6 +70,11 @@ fun ConversationsPage(
                     icon = Icons.Rounded.Add,
                     contentDescription = "新对话",
                     onClick = onNew,
+                )
+                PaperIcon(
+                    icon = Icons.Rounded.FormatQuote,
+                    contentDescription = "摘抄本",
+                    onClick = onOpenExcerpts,
                 )
                 PaperIcon(
                     icon = Icons.Rounded.LibraryBooks,
