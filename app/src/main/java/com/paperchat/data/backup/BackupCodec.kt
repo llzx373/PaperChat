@@ -16,6 +16,9 @@ import java.util.zip.ZipOutputStream
 
 internal const val CHAT_BACKGROUND_ENTRY = "appearance/chat-background"
 
+/** 解压总量超过本次上限时的文案；`BackupService.restore` 据此把失败翻译成空间不足提示。 */
+internal const val BACKUP_TOO_LARGE_MESSAGE = "备份解压后过大"
+
 class BackupException(message: String, cause: Throwable? = null) : IOException(message, cause)
 
 internal object BackupCodec {
@@ -103,13 +106,15 @@ internal object BackupCodec {
     @OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
     fun read(
         input: InputStream,
+        // 本次允许的解压总量：restore 按设备剩余空间收紧，inspect 用默认的 MAX_TOTAL_BYTES。
+        maxTotalBytes: Long = MAX_TOTAL_BYTES,
         attachmentSink: (entry: String, input: InputStream) -> Unit = { _, _ -> },
     ): ParsedBackup {
         var manifestBytes: ByteArray? = null
         var dataBytes: ByteArray? = null
         val entries = mutableSetOf<String>()
         val receivedFiles = mutableMapOf<String, BackupFileManifest>()
-        val counter = Counter()
+        val counter = Counter(maxTotalBytes)
         try {
             ZipInputStream(input.buffered()).use { zip ->
                 while (true) {
@@ -493,13 +498,13 @@ internal object BackupCodec {
         return output.toByteArray()
     }
 
-    private class Counter {
+    private class Counter(private val maxTotalBytes: Long) {
         var value = 0L
             private set
 
         fun add(count: Int) {
             value += count
-            if (value > MAX_TOTAL_BYTES) throw BackupException("备份解压后过大")
+            if (value > maxTotalBytes) throw BackupException(BACKUP_TOO_LARGE_MESSAGE)
         }
     }
 

@@ -168,14 +168,13 @@ class BackupService(
 
     suspend fun restore(input: InputStream, mode: BackupRestoreMode): BackupRestoreResult =
         withContext(Dispatchers.IO) {
+            // 解压 staging 与随后的附件 / 资料落盘都要写盘：先按剩余空间预检，
+            // 避免超大备份写满磁盘后再触发「存储满 → 数据库异常」链。
+            val maxTotalBytes = restoreByteBudget()
             val staging = File(appContext.cacheDir, "backup-restore-${UUID.randomUUID()}")
             var plan: RestorePlan? = null
             try {
-                val parsed = BackupCodec.read(input) { entry, source ->
-                    val target = File(staging, entry)
-                    target.parentFile?.mkdirs()
-                    target.outputStream().buffered().use { source.copyTo(it) }
-                }
+                val parsed = readBackup(input, staging, maxTotalBytes)
                 val restorePlan = prepareRestore(parsed.data, staging, mode)
                 plan = restorePlan
                 database.withTransaction {
@@ -239,6 +238,51 @@ class BackupService(
                 staging.deleteRecursively()
             }
         }
+
+    /**
+     * 恢复前的剩余空间预检：返回本次允许解压的总字节数。
+     *
+     * staging 解压、附件与资料的最终副本都写在应用私有目录（同一分区），因此统一按
+     * `cacheDir` 的可用空间做预算；预留 [RESTORE_SPACE_RESERVE_BYTES] 给解压期间的
+     * 数据库 WAL、文件系统元数据等写入，并保留下限，避免预算被压成 0。
+     */
+    private fun restoreByteBudget(): Long {
+        val usableSpace = appContext.cacheDir.usableSpace
+        if (usableSpace < RESTORE_MIN_FREE_BYTES) {
+            throw BackupException(insufficientSpaceMessage(RESTORE_MIN_FREE_BYTES))
+        }
+        val budget = (usableSpace - RESTORE_SPACE_RESERVE_BYTES)
+            .coerceAtLeast(RESTORE_MIN_BUDGET_BYTES)
+        return minOf(BackupCodec.MAX_TOTAL_BYTES, budget)
+    }
+
+    /** 解压到 staging，解压总量受本次剩余空间预算限制。 */
+    private fun readBackup(input: InputStream, staging: File, maxTotalBytes: Long): ParsedBackup =
+        try {
+            BackupCodec.read(input, maxTotalBytes) { entry, source ->
+                val target = File(staging, entry)
+                target.parentFile?.mkdirs()
+                target.outputStream().buffered().use { source.copyTo(it) }
+            }
+        } catch (error: BackupException) {
+            // 预算来自剩余空间：超限说明设备装不下，给可行动的提示而不是内部限额。
+            if (maxTotalBytes >= BackupCodec.MAX_TOTAL_BYTES ||
+                error.message != BACKUP_TOO_LARGE_MESSAGE
+            ) {
+                throw error
+            }
+            throw BackupException(exceedsSpaceBudgetMessage(maxTotalBytes), error)
+        }
+
+    /** 预检失败：可用空间低于确定的门槛。只说明需要多少空间，不暴露内部目录。 */
+    private fun insufficientSpaceMessage(requiredBytes: Long): String =
+        "设备可用空间不足，需要约 ${megabytes(requiredBytes)} MB 可用空间，请清理后重试"
+
+    /** 解压中途超限：备份真实大小未知，只能说超过当前可用的解压预算。 */
+    private fun exceedsSpaceBudgetMessage(budgetBytes: Long): String =
+        "设备可用空间不足，解压后需要超过约 ${megabytes(budgetBytes)} MB，请清理后重试"
+
+    private fun megabytes(bytes: Long): Long = (bytes + MEBIBYTE - 1) / MEBIBYTE
 
     private suspend fun prepareRestore(
         input: BackupData,
@@ -657,5 +701,18 @@ class BackupService(
         fun deleteNewFiles() {
             newFiles.forEach { it.delete() }
         }
+    }
+
+    private companion object {
+        /** 恢复前至少需要的可用空间；低于该值直接失败，不创建 staging、不写任何文件。 */
+        const val RESTORE_MIN_FREE_BYTES = 64L * 1024 * 1024
+
+        /** 解压期间预留给数据库 WAL、文件系统元数据等写入的空间。 */
+        const val RESTORE_SPACE_RESERVE_BYTES = 64L * 1024 * 1024
+
+        /** 空间紧张时仍允许的最小解压预算，避免预算被压成 0 后只读几十字节就失败。 */
+        const val RESTORE_MIN_BUDGET_BYTES = 16L * 1024 * 1024
+
+        const val MEBIBYTE = 1024L * 1024
     }
 }
