@@ -177,6 +177,12 @@ data class BackupRestoreResult(
     val libraryCount: Int = 0,
 )
 
+data class BackupExportResult(
+    val attachmentCount: Int,
+    val skippedAttachmentCount: Int,
+    val skippedFileNames: List<String> = emptyList(),
+)
+
 enum class BackupRestoreMode {
     MERGE,
     REPLACE,

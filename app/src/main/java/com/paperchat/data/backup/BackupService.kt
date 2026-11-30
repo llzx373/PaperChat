@@ -36,7 +36,7 @@ class BackupService(
     private val appContext = context.applicationContext
     private val dao = database.backupDao()
 
-    suspend fun exportTo(output: OutputStream) = withContext(Dispatchers.IO) {
+    suspend fun exportTo(output: OutputStream): BackupExportResult = withContext(Dispatchers.IO) {
         val entities = database.withTransaction {
             BackupEntities(
                 conversations = dao.getConversations(),
@@ -54,13 +54,29 @@ class BackupService(
             )
         }
         val files = mutableMapOf<String, File>()
-        val attachments = entities.attachments.map { attachment ->
+        val skippedAttachments = mutableListOf<String>()
+        val attachments = entities.attachments.mapNotNull { attachment ->
+            val localFile = File(attachment.localPath)
+            if (!localFile.isFile) {
+                // 旧记录对应的文件可能已被清理工具或手工操作删除。备份应继续完成，
+                // 只跳过这一条并在结果里明确告知，不能因为一条坏记录让整次备份失败。
+                skippedAttachments += attachment.fileName
+                return@mapNotNull null
+            }
             val localEntry = localEntry(attachment.id)
-            files[localEntry] = File(attachment.localPath)
+            files[localEntry] = localFile
             val sendEntry = when {
                 attachment.sendPath.isNullOrBlank() -> null
                 attachment.sendPath == attachment.localPath -> localEntry
-                else -> sendEntry(attachment.id).also { files[it] = File(attachment.sendPath) }
+                else -> {
+                    val sendFile = File(attachment.sendPath)
+                    if (sendFile.isFile) {
+                        sendEntry(attachment.id).also { files[it] = sendFile }
+                    } else {
+                        // 发送副本缺失不影响本地原文；省略后发送会回退到 localPath。
+                        null
+                    }
+                }
             }
             BackupAttachment(
                 id = attachment.id,
@@ -121,7 +137,7 @@ class BackupService(
         )
         val backgroundFile = if (data.settings.chatBackground) exportChatBackground() else null
         if (backgroundFile != null) files[CHAT_BACKGROUND_ENTRY] = backgroundFile
-        try {
+        val manifest = try {
             // 资料原文 + 提取文本可能接近上限：先按文件总量预估，超限直接失败，不写半成品。
             val totalBytes = files.values.sumOf { it.length() }
             if (totalBytes > BackupCodec.MAX_TOTAL_BYTES) {
@@ -138,6 +154,11 @@ class BackupService(
         } finally {
             backgroundFile?.delete()
         }
+        BackupExportResult(
+            attachmentCount = manifest.attachmentCount,
+            skippedAttachmentCount = skippedAttachments.size,
+            skippedFileNames = skippedAttachments.distinct().take(3),
+        )
     }
 
     suspend fun inspect(input: InputStream): BackupPreview = withContext(Dispatchers.IO) {

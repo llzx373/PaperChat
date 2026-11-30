@@ -43,8 +43,16 @@ class BackupViewModel(
             runCatching {
                 context.contentResolver.openOutputStream(uri, "wt")?.use { service.exportTo(it) }
                     ?: throw IllegalStateException("无法打开备份目标")
-            }.onSuccess {
-                _state.update { it.copy(operation = null, notice = "备份已完成，不包含 API Key") }
+            }.onSuccess { result ->
+                val skipped = result.skippedAttachmentCount
+                val names = result.skippedFileNames.joinToString("、")
+                val notice = if (skipped > 0) {
+                    "备份已完成，已跳过 $skipped 个缺失附件" +
+                        if (names.isNotBlank()) "：$names" else ""
+                } else {
+                    "备份已完成，不包含 API Key"
+                }
+                _state.update { it.copy(operation = null, notice = notice) }
             }.onFailure { error ->
                 _state.update {
                     it.copy(operation = null, notice = error.message ?: "备份失败")
