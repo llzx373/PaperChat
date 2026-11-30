@@ -50,6 +50,16 @@ interface DraftDao {
     @Query("DELETE FROM draft_attachments WHERE conversationId = :conversationId")
     suspend fun deleteAllAttachments(conversationId: String)
 
+    /** 整表替换必须在同一事务里完成，避免进程死在“已删未插”之间丢掉全部草稿附件。 */
+    @Transaction
+    suspend fun replaceAttachments(
+        conversationId: String,
+        attachments: List<DraftAttachmentEntity>,
+    ) {
+        deleteAllAttachments(conversationId)
+        if (attachments.isNotEmpty()) insertAttachments(attachments)
+    }
+
     /** 文本 + 附件记录一起删除；文件由调用方决定是否删除（发送成功时不删文件）。 */
     @Transaction
     suspend fun deleteDraft(conversationId: String) {

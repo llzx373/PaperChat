@@ -1297,14 +1297,12 @@ class ChatViewModel(
             draftMutex.withLock {
                 withContext(Dispatchers.IO) {
                     val now = System.currentTimeMillis()
-                    dao.deleteAllAttachments(conversationId)
-                    if (attachments.isNotEmpty()) {
-                        dao.insertAttachments(
-                            attachments.mapIndexed { index, draft ->
-                                draft.copy(sortOrder = index).toEntity(conversationId, now)
-                            },
-                        )
-                    }
+                    dao.replaceAttachments(
+                        conversationId,
+                        attachments.mapIndexed { index, draft ->
+                            draft.copy(sortOrder = index).toEntity(conversationId, now)
+                        },
+                    )
                 }
             }
             true
@@ -1680,15 +1678,13 @@ class ChatViewModel(
                 }
                 if (conversationId != null && dao != null) {
                     withContext(Dispatchers.IO) {
-                        dao.deleteAllAttachments(conversationId)
-                        if (remaining.isNotEmpty()) {
-                            val now = System.currentTimeMillis()
-                            dao.insertAttachments(
-                                remaining.mapIndexed { index, attachment ->
-                                    attachment.copy(sortOrder = index).toEntity(conversationId, now)
-                                },
-                            )
-                        }
+                        val now = System.currentTimeMillis()
+                        dao.replaceAttachments(
+                            conversationId,
+                            remaining.mapIndexed { index, attachment ->
+                                attachment.copy(sortOrder = index).toEntity(conversationId, now)
+                            },
+                        )
                     }
                 }
                 withContext(Dispatchers.IO) { attachmentProcessor.deleteDraft(draft) }
@@ -2021,9 +2017,9 @@ class ChatViewModel(
             draftMutex.withLock {
                 val ok = try {
                     withContext(Dispatchers.IO) {
-                        dao.deleteAllAttachments(conversationId)
                         val now = System.currentTimeMillis()
-                        dao.insertAttachments(
+                        dao.replaceAttachments(
+                            conversationId,
                             accepted.map { it.toEntity(conversationId, now) },
                         )
                     }
