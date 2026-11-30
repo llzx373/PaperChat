@@ -52,7 +52,7 @@ interface ChatDao {
             "WHERE cl.conversationId = c.id AND cl.status = 'ANSWERED' " +
             "AND cl.answersText LIKE '%' || :query || '%' ESCAPE '\\'" +
             ") " +
-            "ORDER BY c.pinned DESC, c.updatedAt DESC",
+            "ORDER BY c.pinned DESC, c.updatedAt DESC LIMIT 100",
     )
     fun searchConversations(query: String, rawQuery: String): Flow<List<ConversationSearchHit>>
 
@@ -144,7 +144,7 @@ interface ChatDao {
             "FROM clarifications cl WHERE cl.messageId IS NOT NULL " +
             "AND cl.status = 'ANSWERED' " +
             "AND cl.answersText LIKE '%' || :query || '%' ESCAPE '\\'" +
-            ") ORDER BY conversationId ASC, createdAt ASC, sortRowid ASC",
+            ") ORDER BY conversationId ASC, createdAt ASC, sortRowid ASC LIMIT 200",
     )
     suspend fun findBranchTargets(query: String): List<ConversationBranchTarget>
 

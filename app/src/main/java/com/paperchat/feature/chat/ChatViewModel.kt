@@ -903,11 +903,14 @@ class ChatViewModel(
         }
         conversationSearchJob = viewModelScope.launch {
             delay(CONVERSATION_SEARCH_DEBOUNCE_MS)
-            repository.observeSearchConversations(query.trim()).collect { hits ->
-                val term = query.trim()
-                val targets = withContext(Dispatchers.IO) {
-                    repository.getBranchTargets(term)
-                }
+            val term = query.trim()
+            if (term.isBlank()) return@launch
+            // 分支目标只跟查询词有关；放到 collect 外，避免流式回答每 5 秒落库时
+            // 反复跑一次跨全库 LIKE。
+            val targets = withContext(Dispatchers.IO) {
+                repository.getBranchTargets(term)
+            }
+            repository.observeSearchConversations(term).collect { hits ->
                 val history = if (hits.isNotEmpty()) {
                     withContext(Dispatchers.IO) { settingsStore.recordSearch(term) }
                 } else {
