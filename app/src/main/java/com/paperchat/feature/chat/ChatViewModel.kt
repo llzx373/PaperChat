@@ -1454,11 +1454,16 @@ class ChatViewModel(
         _state.update { it.copy(attachmentsBusy = true, error = null, attachmentNotice = null) }
 
         viewModelScope.launch {
+            val remainingImages = (
+                AttachmentProcessor.MAX_TOTAL_IMAGES -
+                    snapshot.draftAttachments.count { AttachmentKind.isImage(it.kind) }
+                ).coerceAtLeast(0)
             val outcome = runImport {
                 attachmentProcessor.importDocuments(
                     conversationId = conversationId,
                     uris = uris,
                     supportsVision = snapshot.activeModel?.supportsVision == true,
+                    maxImages = remainingImages,
                 )
             } ?: return@launch
             if (currentConversationId != conversationId) {

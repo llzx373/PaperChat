@@ -59,18 +59,24 @@ class AttachmentProcessor(
         conversationId: String,
         uris: List<Uri>,
         supportsVision: Boolean,
+        /** 当前草稿还能再收多少张图片；扫描 PDF 只渲染放得下的页数。 */
+        maxImages: Int = MAX_TOTAL_IMAGES,
     ): ImportOutcome = withContext(Dispatchers.IO) {
         val drafts = mutableListOf<DraftAttachment>()
         val failures = mutableListOf<String>()
         val notices = mutableListOf<String>()
+        var remainingImages = maxImages.coerceAtLeast(0)
 
         uris.forEach { uri ->
             runCatching {
-                importDocument(conversationId, uri, supportsVision, notices)
+                importDocument(conversationId, uri, supportsVision, notices, remainingImages)
             }.onSuccess { imported ->
                 imported.forEach { draft ->
                     drafts += draft.copy(sortOrder = drafts.size)
                 }
+                remainingImages = (remainingImages - imported.count {
+                    AttachmentKind.isImage(it.kind)
+                }).coerceAtLeast(0)
             }.onFailure { error ->
                 failures += error.message ?: "文件读取失败"
             }
@@ -267,6 +273,7 @@ class AttachmentProcessor(
         uri: Uri,
         supportsVision: Boolean,
         notices: MutableList<String>,
+        maxImages: Int,
     ): List<DraftAttachment> {
         confirmSize(uri)
 
@@ -276,6 +283,7 @@ class AttachmentProcessor(
 
         if (mime.startsWith("image/") || extension in IMAGE_EXTENSIONS) {
             if (!supportsVision) error("当前模型不支持图片输入")
+            if (maxImages <= 0) error("图片数量已达上限")
             return listOf(importImage(conversationId, uri, displayName))
         }
 
@@ -295,6 +303,7 @@ class AttachmentProcessor(
                     displayName = displayName,
                     supportsVision = supportsVision,
                     notices = notices,
+                    maxImages = maxImages,
                 )
 
                 extension == "docx" || mime == DOCX_MIME -> {
@@ -402,6 +411,7 @@ class AttachmentProcessor(
         displayName: String,
         supportsVision: Boolean,
         notices: MutableList<String>,
+        maxImages: Int,
     ): List<DraftAttachment> {
         val pdf = textExtractor.readPdf(file)
         notices += pdf.notices
@@ -425,12 +435,15 @@ class AttachmentProcessor(
         if (!supportsVision) {
             error("扫描版 PDF 需要图片能力，当前模型不支持")
         }
+        if (maxImages <= 0) {
+            error("图片数量已达上限，无法加入扫描版 PDF")
+        }
 
-        val pages = renderPdfPages(conversationId, file, displayName)
+        val pages = renderPdfPages(conversationId, file, displayName, maxImages)
         if (pages.isEmpty()) error("PDF 页面渲染失败")
         notices += "扫描版 PDF 已转为 ${pages.size} 页图片发送"
         // R-13：不再删除源 PDF。额外保留一个文档附件用于阅读原文；它计入文档数量、
-        // 不占图片配额，发送时只随消息进入「扫描版 PDF，共 N 页」这一行上下文。
+        // 不占图片配额。正文明确写出本次实际发送的页数，避免模型以为收到了全部页。
         val document = DraftAttachment(
             id = UUID.randomUUID().toString(),
             kind = AttachmentKind.DOCUMENT,
@@ -439,7 +452,8 @@ class AttachmentProcessor(
             sizeBytes = file.length(),
             localPath = file.absolutePath,
             sendPath = null,
-            extractedText = "扫描版 PDF，共 ${pdf.pageCount} 页。原始文件保留用于阅读。",
+            extractedText = "扫描版 PDF，共 ${pdf.pageCount} 页，本次已发送 ${pages.size} 页图片。" +
+                "原始文件保留用于阅读。",
             textTruncated = false,
             sortOrder = pages.size,
         )
@@ -450,42 +464,49 @@ class AttachmentProcessor(
         conversationId: String,
         file: File,
         displayName: String,
+        maxPages: Int,
     ): List<DraftAttachment> {
         val pages = mutableListOf<DraftAttachment>()
-        ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { descriptor ->
-            PdfRenderer(descriptor).use { renderer ->
-                val count = minOf(renderer.pageCount, MAX_PDF_PAGES)
-                repeat(count) { index ->
-                    renderer.openPage(index).use { page ->
-                        val scale = minOf(
-                            1f,
-                            TARGET_LONG_EDGE.toFloat() / max(page.width, page.height),
-                        )
-                        val width = (page.width * scale).roundToInt().coerceAtLeast(1)
-                        val height = (page.height * scale).roundToInt().coerceAtLeast(1)
-                        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
-                        try {
-                            Canvas(bitmap).drawColor(Color.WHITE)
-                            page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                            val saved = writeJpeg(conversationId, bitmap)
-                            pages += DraftAttachment(
-                                id = UUID.randomUUID().toString(),
-                                kind = AttachmentKind.IMAGE,
-                                fileName = "$displayName · 第 ${index + 1} 页",
-                                mimeType = SEND_IMAGE_MIME,
-                                sizeBytes = saved.file.length(),
-                                localPath = saved.file.absolutePath,
-                                sendPath = saved.file.absolutePath,
-                                width = saved.width,
-                                height = saved.height,
-                                sortOrder = pages.size,
+        try {
+            ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY).use { descriptor ->
+                PdfRenderer(descriptor).use { renderer ->
+                    val count = minOf(renderer.pageCount, MAX_PDF_PAGES, maxPages.coerceAtLeast(0))
+                    repeat(count) { index ->
+                        renderer.openPage(index).use { page ->
+                            val scale = minOf(
+                                1f,
+                                TARGET_LONG_EDGE.toFloat() / max(page.width, page.height),
                             )
-                        } finally {
-                            bitmap.recycle()
+                            val width = (page.width * scale).roundToInt().coerceAtLeast(1)
+                            val height = (page.height * scale).roundToInt().coerceAtLeast(1)
+                            val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+                            try {
+                                Canvas(bitmap).drawColor(Color.WHITE)
+                                page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                                val saved = writeJpeg(conversationId, bitmap)
+                                pages += DraftAttachment(
+                                    id = UUID.randomUUID().toString(),
+                                    kind = AttachmentKind.IMAGE,
+                                    fileName = "$displayName · 第 ${index + 1} 页",
+                                    mimeType = SEND_IMAGE_MIME,
+                                    sizeBytes = saved.file.length(),
+                                    localPath = saved.file.absolutePath,
+                                    sendPath = saved.file.absolutePath,
+                                    width = saved.width,
+                                    height = saved.height,
+                                    sortOrder = pages.size,
+                                )
+                            } finally {
+                                bitmap.recycle()
+                            }
                         }
                     }
                 }
             }
+        } catch (error: Exception) {
+            // 已写出的页图还没有对应 DB 行；失败时必须一起清掉，否则成为孤儿文件。
+            pages.forEach { store.deleteFile(it.localPath) }
+            throw error
         }
         return pages
     }
