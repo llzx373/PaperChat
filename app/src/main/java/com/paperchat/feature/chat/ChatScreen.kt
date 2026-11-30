@@ -1265,9 +1265,12 @@ private fun ChatPage(
     val hasHistoryOmitted = state.historyOmittedMessages > 0 && messages.isNotEmpty()
     val clarifyBusy = state.clarifyPhase != ClarifyPhase.IDLE
     // R-01：划词动作只写输入框，插入后按「保持键盘」开关决定是否弹出键盘。
-    val requestComposerFocus: () -> Unit = {
-        focusRequester.requestFocus()
-        if (state.settings.keepKeyboardEnabled) keyboard?.show()
+    val keepKeyboardEnabled = state.settings.keepKeyboardEnabled
+    val requestComposerFocus: () -> Unit = remember(keepKeyboardEnabled) {
+        {
+            focusRequester.requestFocus()
+            if (keepKeyboardEnabled) keyboard?.show()
+        }
     }
     // R-13：PDF 阅读页写入引用后回到聊天，焦点与光标落在输入框末尾（不自动发送）。
     LaunchedEffect(focusComposerSignal) {
@@ -1691,8 +1694,37 @@ private fun ChatPage(
                 items(
                     items = messages,
                     key = { message -> message.id },
+                    // 用户气泡与助手消息/澄清卡片的高度差异很大，声明类型有助于复用测量结果。
+                    contentType = { message -> message.role },
                 ) { message ->
                     val shouldEmerge = remember(message.id) { message.id !in emergedMessageIds }
+                    val selectionEnabled = selectionActionsEnabled(
+                        streaming = state.streamingMessageId == message.id,
+                        clarifyActive = clarifyBusy,
+                        editing = state.editingMessageId != null,
+                    )
+                    val selectionActions = remember(
+                        message.id,
+                        selectionEnabled,
+                        requestComposerFocus,
+                    ) {
+                        if (selectionEnabled) {
+                            buildSelectionActions { action, text ->
+                                if (action == SelectionAction.EXCERPT) {
+                                    viewModel.excerptSelection(message.id, text)
+                                } else {
+                                    if (action == SelectionAction.QUOTE) {
+                                        viewModel.insertSelectionQuote(text)
+                                    } else {
+                                        viewModel.insertSelectionInstruction(action, text)
+                                    }
+                                    requestComposerFocus()
+                                }
+                            }
+                        } else {
+                            emptyList()
+                        }
+                    }
                     MessageItem(
                         message = message,
                         animateEntrance = shouldEmerge,
@@ -1749,28 +1781,7 @@ private fun ChatPage(
                         onSwitchBranch = viewModel::switchBranch,
                         actionsEnabled = !clarifyBusy,
                         usage = state.messageUsage[message.id],
-                        selectionActions = if (
-                            selectionActionsEnabled(
-                                streaming = state.streamingMessageId == message.id,
-                                clarifyActive = clarifyBusy,
-                                editing = state.editingMessageId != null,
-                            )
-                        ) {
-                            buildSelectionActions { action, text ->
-                                if (action == SelectionAction.EXCERPT) {
-                                    viewModel.excerptSelection(message.id, text)
-                                } else {
-                                    if (action == SelectionAction.QUOTE) {
-                                        viewModel.insertSelectionQuote(text)
-                                    } else {
-                                        viewModel.insertSelectionInstruction(action, text)
-                                    }
-                                    requestComposerFocus()
-                                }
-                            }
-                        } else {
-                            emptyList()
-                        },
+                        selectionActions = selectionActions,
                         focusCitationIdx = focusTarget?.takeIf { it.first == message.id }?.second,
                         onFocusConsumed = { focusTarget = null },
                         focusHighlight = highlightedMessageId == message.id,
