@@ -215,7 +215,10 @@ class ChatCompletionsClient(
                                 inputKey = "prompt_tokens",
                                 outputKey = "completion_tokens",
                                 totalKey = "total_tokens",
-                            )?.let { usage = it }
+                            )?.let {
+                                usage = it
+                                send(ChatStreamEvent.UsageUpdated(it))
+                            }
                             val choice = root["choices"]?.jsonArray?.firstOrNull()?.jsonObject
                                 ?: continue
 

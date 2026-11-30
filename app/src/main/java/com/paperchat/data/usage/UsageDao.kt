@@ -60,6 +60,20 @@ interface UsageDao {
 
     @Query(
         """
+        UPDATE usage_records SET inputTokens = :inputTokens, outputTokens = :outputTokens,
+            totalTokens = :totalTokens
+        WHERE id = :id
+        """,
+    )
+    suspend fun updateUsage(
+        id: String,
+        inputTokens: Long?,
+        outputTokens: Long?,
+        totalTokens: Long?,
+    )
+
+    @Query(
+        """
         UPDATE usage_records SET status = 'INTERRUPTED', completedAt = :completedAt,
             errorKind = 'PROCESS_INTERRUPTED'
         WHERE status = 'RUNNING'

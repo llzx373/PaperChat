@@ -60,6 +60,27 @@ class AnthropicClientTest {
     }
 
     @Test
+    fun emitsUsageFromMessageDelta() = runBlocking {
+        server.enqueue(
+            sse(
+                """
+                data: {"type":"message_start","message":{"usage":{"input_tokens":11,"output_tokens":0}}}
+                data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"x"}}
+                data: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"input_tokens":11,"output_tokens":4}}
+                data: {"type":"message_stop"}
+                """.trimIndent(),
+            ),
+        )
+
+        val events = collect("m")
+
+        val usages = events.filterIsInstance<ChatStreamEvent.UsageUpdated>()
+        assertThat(usages).hasSize(2)
+        assertThat(usages.last().usage.inputTokens).isEqualTo(11L)
+        assertThat(usages.last().usage.outputTokens).isEqualTo(4L)
+    }
+
+    @Test
     fun acceptsDoneWithoutMessageStop() = runBlocking {
         server.enqueue(
             sse(

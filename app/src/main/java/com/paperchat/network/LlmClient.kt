@@ -47,6 +47,8 @@ sealed interface ChatStreamEvent {
     data class Reasoning(val text: String) : ChatStreamEvent
     data class ReasoningItem(val item: JsonObject) : ChatStreamEvent
     data class ToolCallsReady(val calls: List<ToolCall>) : ChatStreamEvent
+    /** 供应商在流中途回报的用量；停止/失败时也要能记账。 */
+    data class UsageUpdated(val usage: TokenUsage) : ChatStreamEvent
     data class Completed(val finishReason: String?, val usage: TokenUsage? = null) : ChatStreamEvent
     data class Failed(val message: String) : ChatStreamEvent
 }

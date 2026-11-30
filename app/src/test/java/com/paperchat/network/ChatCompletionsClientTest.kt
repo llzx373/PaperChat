@@ -151,6 +151,25 @@ class ChatCompletionsClientTest {
     }
 
     @Test
+    fun emitsUsageUpdateBeforeDone() = runBlocking {
+        server.enqueue(
+            sse(
+                """
+                data: {"choices":[{"delta":{"content":"hi"}}],"usage":{"prompt_tokens":10,"completion_tokens":2,"total_tokens":12}}
+                data: [DONE]
+                """.trimIndent(),
+            ),
+        )
+
+        val events = collect("m")
+
+        val usage = events.filterIsInstance<ChatStreamEvent.UsageUpdated>().single().usage
+        assertThat(usage.inputTokens).isEqualTo(10L)
+        assertThat(usage.outputTokens).isEqualTo(2L)
+        assertThat(usage.totalTokens).isEqualTo(12L)
+    }
+
+    @Test
     fun streamErrorEventFailsInsteadOfCompleting() = runBlocking {
         server.enqueue(
             sse(

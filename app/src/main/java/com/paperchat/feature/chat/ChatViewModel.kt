@@ -80,6 +80,7 @@ import com.paperchat.data.settings.PaperTone
 import com.paperchat.data.settings.SettingsStore
 import com.paperchat.data.usage.ConversationUsage
 import com.paperchat.data.usage.UsageKind
+import com.paperchat.network.TokenUsage
 import com.paperchat.data.usage.UsageRecorder
 import com.paperchat.data.usage.UsageRepository
 import com.paperchat.data.usage.UsageRequest
@@ -3224,6 +3225,8 @@ class ChatViewModel(
             var lastReasoningUiUpdateAt = 0L
             var persistenceJob: Job? = null
             var runningUsage: UsageSession? = null
+            // 流中途回报的用量：取消/异常时也要能记账，不能只依赖 Completed。
+            var lastRoundUsage: TokenUsage? = null
 
             fun isVisibleStream(): Boolean =
                 currentConversationId == conversationId &&
@@ -3370,6 +3373,7 @@ class ChatViewModel(
                     var roundFailure: String? = null
                     var completion: ChatStreamEvent.Completed? = null
                     var roundFirstTokenAt: Long? = null
+                    lastRoundUsage = null
                     runningUsage = usageRecorder?.start(
                         UsageRequest(
                             conversationId = conversationId,
@@ -3431,6 +3435,10 @@ class ChatViewModel(
 
                             is ChatStreamEvent.ReasoningItem -> roundReasoningItems += event.item
                             is ChatStreamEvent.ToolCallsReady -> calls = event.calls
+                            is ChatStreamEvent.UsageUpdated -> {
+                                lastRoundUsage = event.usage
+                                usageRecorder?.updateUsage(runningUsage, event.usage)
+                            }
                             is ChatStreamEvent.Failed -> roundFailure = event.message
                             is ChatStreamEvent.Completed -> completion = event
                         }
@@ -3443,6 +3451,7 @@ class ChatViewModel(
                             roundFirstTokenAt,
                         )
                     } else {
+                        usageRecorder?.updateUsage(runningUsage, lastRoundUsage)
                         usageRecorder?.fail(runningUsage, "REQUEST_FAILED")
                     }
                     runningUsage = null
@@ -3586,6 +3595,7 @@ class ChatViewModel(
                 }
             } catch (cancel: CancellationException) {
                 withContext(NonCancellable) {
+                    usageRecorder?.updateUsage(runningUsage, lastRoundUsage)
                     usageRecorder?.stop(runningUsage)
                     runningUsage = null
                     if (!preserveCitations) {
@@ -3608,6 +3618,7 @@ class ChatViewModel(
                 throw cancel
             } catch (error: Exception) {
                 withContext(NonCancellable) {
+                    usageRecorder?.updateUsage(runningUsage, lastRoundUsage)
                     usageRecorder?.fail(runningUsage, "REQUEST_EXCEPTION")
                     runningUsage = null
                     if (!preserveCitations) {

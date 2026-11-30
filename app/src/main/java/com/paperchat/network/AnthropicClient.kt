@@ -170,6 +170,7 @@ class AnthropicClient(
                                             outputKey = "output_tokens",
                                             totalKey = "total_tokens",
                                         )
+                                    usage?.let { send(ChatStreamEvent.UsageUpdated(it)) }
                                 }
 
                                 "content_block_start" -> {
@@ -238,6 +239,7 @@ class AnthropicClient(
                                                 usage?.totalTokens
                                             },
                                         )
+                                        usage?.let { send(ChatStreamEvent.UsageUpdated(it)) }
                                     }
                                     event["delta"]?.jsonObject
                                         ?.get("stop_reason")

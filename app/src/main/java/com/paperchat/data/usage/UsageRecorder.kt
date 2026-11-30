@@ -66,6 +66,23 @@ class UsageRecorder(private val dao: UsageDao) {
         }
     }
 
+    /** 流中途收到的用量先落库；之后 stop/fail 只改状态，不会把已回报的 Token 抹掉。 */
+    suspend fun updateUsage(session: UsageSession?, usage: TokenUsage?) {
+        session ?: return
+        usage ?: return
+        if (usage.inputTokens == null && usage.outputTokens == null && usage.totalTokens == null) return
+        withContext(NonCancellable + Dispatchers.IO) {
+            runCatching {
+                dao.updateUsage(
+                    id = session.id,
+                    inputTokens = usage.inputTokens,
+                    outputTokens = usage.outputTokens,
+                    totalTokens = usage.totalTokens,
+                )
+            }
+        }
+    }
+
     suspend fun fail(session: UsageSession?, errorKind: String) = finish(
         session = session,
         status = UsageStatus.FAILED,
