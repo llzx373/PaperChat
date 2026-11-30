@@ -91,6 +91,7 @@ $env:JAVA_HOME='F:\SDK\jdk-21'
 - 来源阅读页（R-07）的抓取与缓存只走 `data/reader/`：URL 安全与规范化在 `ReaderUrls`、HTML → 文本在纯 JVM 的 `HtmlReader`、缓存在 `ReaderCache`（`cacheDir/reader/`）、顺序与回退在 `ReaderRepository`、直连传输规则在 `DirectPageFetcher`。不要在页面里另写一套 URL 判断或正文提取；阅读页不引入 WebView、不加载图片 / 脚本，缓存不进入 `.paperchat`、备份、统计与模型上下文。来源行点击只走 `MessageItem(onOpenWebSource)`，`[n]` 上标仍只展开来源。
 - PDF 阅读页（R-13）的纯规则只在 `data/pdf/PdfReaderRules.kt`（sourceKey、页码边界、跳页校验、4,000 / 20,000 字截断、`文件名 · 第 N 页`、问这一页草稿拼接、图片配额判定），渲染在 `PdfPageRenderer`（`PdfRenderer` + `ParcelFileDescriptor`，单线程 + 锁，最长边 2,048px、白底 ARGB_8888、`RENDER_MODE_FOR_DISPLAY`），本页文字在 `PdfPageTextReader`（PDFBox `PDFTextStripper` 单页），页码偏好在 `PdfPagePreferences`（`pdf_reader` SharedPreferences，仅按 `attachment:<id>` / `library:<id>` 记录页码，不进备份）。`PaperPage.PdfReader` 与地图一样是全幅特例，放在 `PaperAdaptivePage` 之外；`AttachmentViewerDialog` 与资料架只在「PDF 且本地文件可读」（`PdfReaderRules.canReadPdf`）时显示阅读入口，旧扫描件没有原始 PDF 时自然不显示。扫描版导入保留源 PDF 与额外 `DOCUMENT` 附件的行为在 `AttachmentProcessor.importPdf`，不要改回删除源文件。
 - 阅读闭环（R-15）的纯规则集中在 `ReaderArticleRules`（文件名 / 40,000 字截断 / 哈希 / 门控）、`PdfOutlineRules`（目录扁平化与上限）、`PdfSearchRules` / `PdfSearchIndex`（查找归一化、命中、片段与稀疏索引）。「问整篇」只走 `AttachmentProcessor.importReaderArticle` 生成 `DOCUMENT` 草稿，不写输入框、不自动发送；「存入资料架」只走 `LibraryRepository.saveReaderPage`，先按 URL 再按内容哈希去重，`sourceUrl` 随 Room v22 / `.paperchat` v8 迁移。PDF 目录只读自带大纲；查找先索引当前页再顺序补齐，索引与结果不写数据库、不进备份。不要把正文直接塞进输入框，也不要在调用点另写第二套去重 / 截断规则。
+- **本地二进制依赖（`app/libs/*.aar`）必须通过 `.\scripts\verify-local-libs.ps1` 校验**：校验和、用途与来源记录在 `app/libs/README.md`，替换 AAR 后必须重新计算校验和、更新该文件并跑 Mermaid 相关测试。
 
 ## 测试与发布
 
