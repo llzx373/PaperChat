@@ -51,6 +51,7 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.paperchat.data.ModelEntity
+import com.paperchat.data.ModelSource
 import com.paperchat.data.ProviderEntity
 import com.paperchat.feature.chat.PaperIcon
 import com.paperchat.feature.chat.PaperTextButton
@@ -591,6 +592,7 @@ private fun ModelRow(
     onRestore: () -> Unit,
 ) {
     val colors = PaperTheme.colors
+    var confirmDelete by remember(model.id) { mutableStateOf(false) }
 
     Row(
         modifier = Modifier
@@ -670,9 +672,49 @@ private fun ModelRow(
                 icon = Icons.Rounded.DeleteOutline,
                 contentDescription = "删除模型",
                 tint = colors.inkTertiary,
-                onClick = onDelete,
+                onClick = {
+                    // 拉取来的模型只是隐藏，可恢复；自定义模型会永久删除并清空会话绑定。
+                    if (model.source == ModelSource.FETCHED) {
+                        onDelete()
+                    } else {
+                        confirmDelete = true
+                    }
+                },
             )
         }
+    }
+
+    if (confirmDelete) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            containerColor = colors.paperElevated,
+            titleContentColor = colors.ink,
+            textContentColor = colors.inkSecondary,
+            title = { Text("删除模型？", style = MaterialTheme.typography.titleMedium) },
+            text = {
+                Text(
+                    "“${model.displayName}”会被永久删除，历史会话中对它的模型选择也会被清空。",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            },
+            confirmButton = {
+                PaperTextButton(
+                    text = "删除",
+                    onClick = {
+                        confirmDelete = false
+                        onDelete()
+                    },
+                    color = colors.danger,
+                )
+            },
+            dismissButton = {
+                PaperTextButton(
+                    text = "取消",
+                    onClick = { confirmDelete = false },
+                    color = colors.inkTertiary,
+                )
+            },
+        )
     }
 }
 
