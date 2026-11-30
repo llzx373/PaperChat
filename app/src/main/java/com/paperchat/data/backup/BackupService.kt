@@ -17,6 +17,7 @@ import com.paperchat.data.library.LibraryRules
 import com.paperchat.data.library.LibraryStore
 import com.paperchat.data.settings.SecretStore
 import com.paperchat.data.settings.SettingsStore
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -227,6 +228,10 @@ class BackupService(
             } catch (error: BackupException) {
                 if (plan?.committed != true) plan?.deleteNewFiles()
                 throw error
+            } catch (cancel: CancellationException) {
+                // 用户离开页面导致的协程取消不是“恢复失败”，不能改成普通异常继续执行。
+                if (plan?.committed != true) plan?.deleteNewFiles()
+                throw cancel
             } catch (error: Exception) {
                 if (plan?.committed != true) plan?.deleteNewFiles()
                 throw BackupException("恢复失败，现有数据未更改", error)

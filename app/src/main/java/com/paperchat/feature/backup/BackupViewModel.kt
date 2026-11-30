@@ -85,10 +85,10 @@ class BackupViewModel(
         if (_state.value.operation != null) return
         viewModelScope.launch {
             _state.update { it.copy(operation = BackupOperation.RESTORE, notice = null) }
-            runCatching {
-                context.contentResolver.openInputStream(uri)?.use { service.restore(it, mode) }
-                    ?: throw IllegalStateException("无法重新打开备份文件")
-            }.onSuccess { result ->
+            try {
+                val result = context.contentResolver.openInputStream(uri)?.use {
+                    service.restore(it, mode)
+                } ?: throw IllegalStateException("无法重新打开备份文件")
                 pendingRestoreUri = null
                 onRestored()
                 _state.update {
@@ -98,7 +98,9 @@ class BackupViewModel(
                         notice = "已恢复 ${result.conversationCount} 个会话；请检查并重新填写 API Key",
                     )
                 }
-            }.onFailure { error ->
+            } catch (cancel: kotlinx.coroutines.CancellationException) {
+                throw cancel
+            } catch (error: Exception) {
                 _state.update { it.copy(operation = null, notice = error.message ?: "恢复失败") }
             }
         }
