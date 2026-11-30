@@ -214,6 +214,13 @@ data class ChatUiState(
     val paneNotice: String? = null,
     val paneError: String? = null,
     val paneErrorConversationId: String? = null,
+    /**
+     * 切换 / 新建会话时中断了上一会话进行中任务（生成、上下文整理、澄清分析）的瞬态提示。
+     *
+     * 单独一个字段，不复用 [error] 或 [searchNotice]：提示只说明「上一会话的回答被停掉了」，
+     * 既不该让后续错误覆盖它，也不该让它冒充错误。约 3 秒后由 ViewModel 自动清除。
+     */
+    val conversationNotice: String? = null,
 ) {
     val allowsSearch: Boolean
         get() = activeExpert?.let {

@@ -203,6 +203,8 @@ class ChatViewModel(
     )
     private var draftRestoreJob: Job? = null
     private var draftNoticeJob: Job? = null
+    // 切换会话中断生成后的瞬态提示：3 秒后自动清除，切走时立刻取消，避免残留到新会话。
+    private var conversationNoticeJob: Job? = null
 
     // 草稿附件记录与文件的写入串行化：保证「先删记录再删文件」的顺序不被并发打乱。
     private val draftMutex = Mutex()
@@ -596,9 +598,13 @@ class ChatViewModel(
             return
         }
         if (currentConversationId == conversationId) return
+        // 切换会话即停止生成（语义不变），但被停下的回答要明确告知用户，否则看起来像只是翻页。
+        // 取消是异步的：必须在 cancel 之前判断是否有活跃任务，cancel 之后 isActive 立刻为 false。
+        val stoppedNotice = stoppedWorkNotice()
         streamJob?.cancel()
         compactJob?.cancel()
         clarifyJob?.cancel()
+        conversationNoticeJob?.cancel()
         // R-04：先把当前会话草稿落库（文件与记录都保留），再切走并清空内存草稿；
         // 目标会话的草稿在下面异步读取，加载期间用户输入优先。
         saveCurrentDraftNow()
@@ -680,8 +686,12 @@ class ChatViewModel(
                 // R-12：换模型对话框只属于当前会话，切走即关闭。
                 modelSwitchFor = null,
                 modelSwitchError = null,
+                // 与切换同一个状态：要么换成新提示，要么清掉上一个会话残留的提示。
+                conversationNotice = stoppedNotice,
             )
         }
+        // 提示是瞬态的：约 3 秒后自动消失，不写库、不参与错误流。
+        stoppedNotice?.let { scheduleConversationNoticeClear(it) }
 
         observeMessagesWindow(conversationId)
 
@@ -738,6 +748,30 @@ class ChatViewModel(
         viewModelScope.launch { restorePendingClarification(conversationId) }
         // R-04：冷启动进入初始会话与普通切换都走这里恢复草稿。
         restoreDraftFor(conversationId)
+    }
+
+    /**
+     * 切换会话会取消 [streamJob] / [compactJob] / [clarifyJob]；按被中断的任务给出提示文案。
+     *
+     * 必须在取消之前调用：[Job.cancel] 之后 [Job.isActive] 立刻变为 false，事后判断不到。
+     * 没有进行中的任务时返回 null，切换会话不会凭空冒出提示。
+     */
+    private fun stoppedWorkNotice(): String? = when {
+        streamJob?.isActive == true -> CONVERSATION_STOPPED_NOTICE
+        compactJob?.isActive == true -> CONVERSATION_COMPACT_STOPPED_NOTICE
+        clarifyJob?.isActive == true -> CONVERSATION_CLARIFY_STOPPED_NOTICE
+        else -> null
+    }
+
+    /** 会话切换提示约 3 秒后自动消失；只清除仍是这条文案的值，不会抹掉后来的新提示。 */
+    private fun scheduleConversationNoticeClear(message: String) {
+        conversationNoticeJob?.cancel()
+        conversationNoticeJob = viewModelScope.launch {
+            delay(CONVERSATION_NOTICE_DURATION_MS)
+            if (_state.value.conversationNotice == message) {
+                _state.update { it.copy(conversationNotice = null) }
+            }
+        }
     }
 
     private suspend fun restorePendingClarification(conversationId: String) {
@@ -850,6 +884,10 @@ class ChatViewModel(
 
     fun newConversation() {
         if (_state.value.clarifyPhase != ClarifyPhase.IDLE) return
+        // 旧提示属于上一个会话，新建会话先收起，避免残留到新会话。
+        // 有消息时走下面的 selectConversation，中断生成的提示由它统一给出，这里不重复提示。
+        conversationNoticeJob?.cancel()
+        _state.update { it.copy(conversationNotice = null) }
         // R-04：当前会话没有消息时复用空会话并清空草稿；有消息时先落库再新建会话。
         draftRestoreJob?.cancel()
         if (_state.value.messages.isEmpty()) {
@@ -4947,6 +4985,12 @@ class ChatViewModel(
         _state.update { it.copy(paneNotice = null) }
     }
 
+    /** 手动收起「已停止上一会话的回答」提示；自动清除由 [scheduleConversationNoticeClear] 负责。 */
+    fun clearConversationNotice() {
+        conversationNoticeJob?.cancel()
+        _state.update { it.copy(conversationNotice = null) }
+    }
+
     fun clearPaneError() {
         _state.update { it.copy(paneError = null, paneErrorConversationId = null) }
     }
@@ -5297,6 +5341,11 @@ class ChatViewModel(
         // R-11：宽屏左栏的行内提示文案。
         private const val PANE_LOAD_FAILED = "会话加载失败，已保持上一个会话"
         private const val PANE_STOPPED_NOTICE = "已停止当前回答"
+        // 切换会话会停止生成；用一条瞬态提示说明停的是什么，避免用户以为只是切页。
+        private const val CONVERSATION_STOPPED_NOTICE = "已停止上一会话的回答"
+        private const val CONVERSATION_COMPACT_STOPPED_NOTICE = "已停止上一会话的上下文整理"
+        private const val CONVERSATION_CLARIFY_STOPPED_NOTICE = "已停止上一会话的澄清分析"
+        private const val CONVERSATION_NOTICE_DURATION_MS = 3_000L
         // 与划词动作共用同一组上限，避免消息级引用与选区引用出现两套截断规则。
         private const val QUOTE_MAX_CHARS = SELECTION_QUOTE_MAX_CHARS
         private const val QUOTE_MAX_LINES = SELECTION_QUOTE_MAX_LINES

@@ -190,6 +190,45 @@ class ChatViewModelTest {
     }
 
     @Test
+    fun switchingConversationWhileStreamingShowsTransientStopNotice() = runBlocking {
+        fakeClient.handler = {
+            flow {
+                emit(ChatStreamEvent.Delta("old"))
+                awaitCancellation()
+            }
+        }
+        viewModel.updateInput("first")
+        viewModel.send()
+        awaitState { it.streamingContent == "old" }
+        val other = repository.createConversation()
+        awaitState { state -> state.conversations.any { it.id == other.id } }
+
+        viewModel.selectConversation(other.id)
+
+        // 切换后仍保留「停止生成」语义，但状态里带上一条专门的提示，用户不会误以为只是翻页。
+        assertThat(viewModel.state.value.conversationId).isEqualTo(other.id)
+        assertThat(viewModel.state.value.conversationNotice).isEqualTo("已停止上一会话的回答")
+
+        // 提示是瞬态的：约 3 秒后自动清除，不需要用户手动关。
+        awaitState(timeoutMs = 8_000) { it.conversationNotice == null }
+    }
+
+    @Test
+    fun switchingConversationWithoutStreamingShowsNoNotice() = runBlocking {
+        fakeClient.respond("answer")
+        viewModel.updateInput("question")
+        viewModel.send()
+        awaitState { it.messages.lastOrNull()?.content == "answer" && !it.isStreaming }
+        val other = repository.createConversation()
+        awaitState { state -> state.conversations.any { it.id == other.id } }
+
+        viewModel.selectConversation(other.id)
+
+        assertThat(viewModel.state.value.conversationId).isEqualTo(other.id)
+        assertThat(viewModel.state.value.conversationNotice).isNull()
+    }
+
+    @Test
     fun failedPartialResponseCanContinueWithoutLosingReasoning() = runBlocking {
         fakeClient.handler = {
             flowOf(

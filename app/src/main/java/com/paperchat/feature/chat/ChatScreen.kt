@@ -1972,6 +1972,15 @@ private fun ChatPage(
                             )
                         }
 
+                        // 切换会话会停止生成，用一条约 3 秒后自动消失的行内提示说明刚才发生了什么。
+                        // 独立字段、独立位置：不会盖住上面的错误条，也不会被错误条盖住。
+                        state.conversationNotice?.let { notice ->
+                            SearchNotice(
+                                message = notice,
+                                onDismiss = viewModel::clearConversationNotice,
+                            )
+                        }
+
                         // R-11：宽屏切换会话的提示与失败重试，都是行内提示条。
                         state.paneNotice?.let { notice ->
                             SearchNotice(
