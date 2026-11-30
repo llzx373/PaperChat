@@ -10,6 +10,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -38,44 +39,48 @@ fun PaperSurface(
     val shape = RectangleShape
     val noise = remember { createNoiseImage() }
 
+    val baseBrush = remember(colors) {
+        Brush.verticalGradient(listOf(colors.paperTop, colors.paperBottom))
+    }
+    // 纸纹与径向光晕依赖尺寸；放进 drawWithCache，只在尺寸/主题变化时重建
+    // ImageShader 与 Brush，流式重组时不再每次绘制都分配原生物件。
+    val paperEffects = remember(colors, paperTone, noise) {
+        Modifier.drawWithCache {
+            val noiseBrush = ShaderBrush(ImageShader(noise, TileMode.Repeated, TileMode.Repeated))
+            val topGlow = Brush.radialGradient(
+                colors = listOf(
+                    Color.White.copy(alpha = if (colors.isDark) 0.035f else 0.06f),
+                    Color.Transparent,
+                ),
+                center = Offset(size.width * 0.5f, -size.height * 0.08f),
+                radius = size.width * 0.92f,
+            )
+            val vignette = Brush.radialGradient(
+                colors = listOf(
+                    Color.Transparent,
+                    Color.Black.copy(alpha = if (colors.isDark) 0.16f else 0.055f),
+                ),
+                center = Offset(size.width * 0.5f, size.height * 0.48f),
+                radius = max(size.width, size.height) * 0.78f,
+            )
+            onDrawBehind {
+                drawRect(
+                    brush = noiseBrush,
+                    alpha = if (colors.isDark) 0.02f else 0.035f,
+                )
+                drawRect(brush = topGlow)
+                drawRect(brush = vignette)
+                drawPrintedRules(paperTone, colors)
+            }
+        }
+    }
+
     Box(
         modifier = modifier
             .clip(shape)
-            .background(
-                Brush.verticalGradient(
-                    listOf(colors.paperTop, colors.paperBottom),
-                ),
-            ),
+            .background(baseBrush),
     ) {
-        Canvas(Modifier.matchParentSize()) {
-            drawRect(
-                brush = ShaderBrush(
-                    ImageShader(noise, TileMode.Repeated, TileMode.Repeated),
-                ),
-                alpha = if (colors.isDark) 0.02f else 0.035f,
-            )
-            drawRect(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        Color.White.copy(alpha = if (colors.isDark) 0.035f else 0.06f),
-                        Color.Transparent,
-                    ),
-                    center = Offset(size.width * 0.5f, -size.height * 0.08f),
-                    radius = size.width * 0.92f,
-                ),
-            )
-            drawRect(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        Color.Transparent,
-                        Color.Black.copy(alpha = if (colors.isDark) 0.16f else 0.055f),
-                    ),
-                    center = Offset(size.width * 0.5f, size.height * 0.48f),
-                    radius = max(size.width, size.height) * 0.78f,
-                ),
-            )
-            drawPrintedRules(paperTone, colors)
-        }
+        Box(Modifier.matchParentSize().then(paperEffects))
 
         Box(
             Modifier
