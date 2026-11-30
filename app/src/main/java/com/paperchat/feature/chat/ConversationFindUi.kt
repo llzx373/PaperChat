@@ -21,7 +21,10 @@ import androidx.compose.material.icons.rounded.FindInPage
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.Map
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -29,6 +32,9 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -70,6 +76,8 @@ internal fun ChatTopBarEnd(
     onOpenMap: () -> Unit,
     onNewChat: () -> Unit,
     onOpenSettings: () -> Unit,
+    /** 窄屏只保留一个溢出菜单，避免 4 个 48dp 图标把标题挤到 0 宽。 */
+    compact: Boolean = false,
 ) {
     if (findOpen) {
         PaperIcon(
@@ -79,6 +87,62 @@ internal fun ChatTopBarEnd(
             glass = true,
             opacity = opacity,
         )
+        return
+    }
+    if (compact) {
+        var menuOpen by remember { mutableStateOf(false) }
+        Box {
+            PaperIcon(
+                icon = Icons.Rounded.MoreVert,
+                contentDescription = "更多操作",
+                onClick = { menuOpen = true },
+                glass = true,
+                opacity = opacity,
+                enabled = enabled,
+            )
+            DropdownMenu(
+                expanded = menuOpen,
+                onDismissRequest = { menuOpen = false },
+                containerColor = PaperTheme.colors.paperElevated,
+            ) {
+                if (messageCount >= FIND_ENTRY_MIN_MESSAGES) {
+                    DropdownMenuItem(
+                        text = { Text("在会话中查找") },
+                        onClick = {
+                            menuOpen = false
+                            onOpenFind()
+                        },
+                        enabled = enabled,
+                    )
+                }
+                if (mapPlaceCount > 0) {
+                    DropdownMenuItem(
+                        text = { Text("会话地图") },
+                        onClick = {
+                            menuOpen = false
+                            onOpenMap()
+                        },
+                        enabled = enabled,
+                    )
+                }
+                DropdownMenuItem(
+                    text = { Text("新对话") },
+                    onClick = {
+                        menuOpen = false
+                        onNewChat()
+                    },
+                    enabled = enabled,
+                )
+                DropdownMenuItem(
+                    text = { Text("设置") },
+                    onClick = {
+                        menuOpen = false
+                        onOpenSettings()
+                    },
+                    enabled = enabled,
+                )
+            }
+        }
         return
     }
     if (insecure) {

@@ -70,6 +70,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -2084,6 +2085,7 @@ private fun ChatPage(
             end = {
                 ChatTopBarEnd(
                     findOpen = findOpen,
+                    compact = LocalConfiguration.current.screenWidthDp < 420,
                     messageCount = messages.size,
                     insecure = state.activeProvider?.let { provider ->
                         NetworkSecurity.isInsecureConnection(
