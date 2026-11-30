@@ -900,6 +900,7 @@ fun ChatScreen(
                             navigateTo(PaperPage.Settings, PageTransitionMotion.EXIT_TO_RIGHT)
                         },
                         onTest = viewModel::testSearch,
+                        onMapPrivacyDecision = viewModel::answerMapPrivacy,
                     )
 
                     PaperPage.Providers -> {
@@ -1768,7 +1769,13 @@ private fun ChatPage(
                                 }
                             }
                         },
-                        onOpenPlace = { citation -> viewerPlace = citation },
+                        onOpenPlace = { citation ->
+                            if (state.settings.amapPrivacyAgreed) {
+                                viewerPlace = citation
+                            } else {
+                                viewModel.requestMapPrivacy()
+                            }
+                        },
                         onOpenWebSource = onOpenWebSource,
                         onOpenHistory = { citation ->
                             onOpenHistory(citation.sourceConversationId, citation.sourceMessageId)
@@ -1800,6 +1807,11 @@ private fun ChatPage(
                             modelsLoading = !state.modelsLoaded,
                         ),
                         onSwitchModel = { viewModel.openModelSwitch(message.id) },
+                        mapApiKey = if (state.settings.amapPrivacyAgreed) {
+                            com.paperchat.BuildConfig.AMAP_WEB_KEY
+                        } else {
+                            ""
+                        },
                         modifier = if (shouldEmerge) Modifier.paperEmerge() else Modifier,
                     )
                     if (message.role == MessageRole.USER) {
@@ -2103,7 +2115,13 @@ private fun ChatPage(
                         findOpen = true
                     },
                     onCloseFind = { closeFindBar() },
-                    onOpenMap = onOpenMap,
+                    onOpenMap = {
+                        if (state.settings.amapPrivacyAgreed) {
+                            onOpenMap()
+                        } else {
+                            viewModel.requestMapPrivacy()
+                        }
+                    },
                     onNewChat = {
                         onNewChat()
                         focusRequester.requestFocus()
@@ -2232,6 +2250,13 @@ private fun ChatPage(
             onConfirm = viewModel::acknowledgeSearchPrivacy,
             onCancel = viewModel::cancelSearchPrivacy,
             onDismiss = viewModel::dismissSearchPrivacyPrompt,
+        )
+    }
+
+    if (state.showMapPrivacyPrompt) {
+        MapPrivacyDialog(
+            onAgree = { viewModel.answerMapPrivacy(true) },
+            onDecline = { viewModel.answerMapPrivacy(false) },
         )
     }
 

@@ -143,6 +143,8 @@ fun MessageItem(
     /** R-12：是否显示助手消息底部的「换模型」入口；门控在 [ModelSwitchRules]。 */
     showSwitchModel: Boolean = false,
     onSwitchModel: () -> Unit = {},
+    /** 未同意高德隐私政策时传空字符串，地点 / 路线卡不发起静态图请求。 */
+    mapApiKey: String = com.paperchat.BuildConfig.AMAP_WEB_KEY,
     modifier: Modifier = Modifier,
 ) {
     val content = streamingContent ?: message.content
@@ -194,6 +196,7 @@ fun MessageItem(
                 onOutlineExpandedChange = onOutlineExpandedChange,
                 showSwitchModel = showSwitchModel,
                 onSwitchModel = onSwitchModel,
+                mapApiKey = mapApiKey,
                 modifier = Modifier,
             )
         } else {
@@ -359,6 +362,8 @@ private fun AssistantMessage(
     onOutlineExpandedChange: (Boolean) -> Unit = {},
     showSwitchModel: Boolean = false,
     onSwitchModel: () -> Unit = {},
+    /** 未同意高德隐私政策时传空字符串，地点 / 路线卡不发起静态图请求。 */
+    mapApiKey: String = com.paperchat.BuildConfig.AMAP_WEB_KEY,
     modifier: Modifier = Modifier,
 ) {
     val colors = PaperTheme.colors
@@ -625,6 +630,7 @@ private fun AssistantMessage(
                         onOpenPlace = onOpenPlace,
                         onOpenWebSource = onOpenWebSource,
                         onOpenHistory = onOpenHistory,
+                        mapApiKey = mapApiKey,
                     )
                 }
 
@@ -795,6 +801,7 @@ private fun SourcesSection(
     onOpenPlace: (CitationEntity) -> Unit,
     onOpenWebSource: (CitationEntity) -> Unit,
     onOpenHistory: (CitationEntity) -> Unit,
+    mapApiKey: String,
 ) {
     val colors = PaperTheme.colors
     // R-14：网页 / 地点 / 路线在前，历史来源在后；组内按 idx 升序。
@@ -835,14 +842,14 @@ private fun SourcesSection(
             when {
                 citation.isRoute -> RouteCard(
                     citation = citation,
-                    apiKey = com.paperchat.BuildConfig.AMAP_WEB_KEY,
+                    apiKey = mapApiKey,
                     onOpen = { onOpenPlace(citation) },
                     modifier = Modifier.padding(vertical = 3.dp),
                 )
 
                 citation.isPlace -> PlaceCard(
                     citation = citation,
-                    apiKey = com.paperchat.BuildConfig.AMAP_WEB_KEY,
+                    apiKey = mapApiKey,
                     onOpen = { onOpenPlace(citation) },
                     // 高亮沿用来源行那一套（wash 加深 240ms），从会话地图跳回来时能看出是哪一条。
                     highlighted = highlighted == citation.idx,

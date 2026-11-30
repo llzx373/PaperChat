@@ -52,6 +52,8 @@ fun SearchProvidersPage(
     onBack: () -> Unit,
     onSave: (ChatSettings) -> Unit,
     onTest: (ChatSettings) -> Unit,
+    /** 高德隐私选择由 ChatViewModel 持久化并同步 SDK，不触发本页的“保存并返回”。 */
+    onMapPrivacyDecision: (Boolean) -> Unit = {},
 ) {
     val colors = PaperTheme.colors
     var draft by remember(initial) { mutableStateOf(initial) }
@@ -59,6 +61,7 @@ fun SearchProvidersPage(
     var revealBochaKey by remember { mutableStateOf(false) }
     var validationError by remember { mutableStateOf<String?>(null) }
     var showMapPicker by remember { mutableStateOf(false) }
+    var showMapPrivacy by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
@@ -368,8 +371,18 @@ fun SearchProvidersPage(
             Spacer(Modifier.height(12.dp))
             NavigationRow(
                 title = "在地图上选点",
-                subtitle = pickerSubtitle(draft.mapLatitude, draft.mapLongitude),
-                onClick = { showMapPicker = true },
+                subtitle = if (draft.amapPrivacyAgreed) {
+                    pickerSubtitle(draft.mapLatitude, draft.mapLongitude)
+                } else {
+                    "需要先同意高德地图隐私政策"
+                },
+                onClick = {
+                    if (draft.amapPrivacyAgreed) {
+                        showMapPicker = true
+                    } else {
+                        showMapPrivacy = true
+                    }
+                },
             )
             if (draft.mapLatitude != null && draft.mapLongitude != null) {
                 PaperTextButton(
@@ -386,6 +399,22 @@ fun SearchProvidersPage(
                 color = colors.inkTertiary,
             )
         }
+    }
+
+    if (showMapPrivacy) {
+        MapPrivacyDialog(
+            onAgree = {
+                onMapPrivacyDecision(true)
+                draft = draft.copy(amapPrivacyDecided = true, amapPrivacyAgreed = true)
+                showMapPrivacy = false
+                showMapPicker = true
+            },
+            onDecline = {
+                onMapPrivacyDecision(false)
+                draft = draft.copy(amapPrivacyDecided = true, amapPrivacyAgreed = false)
+                showMapPrivacy = false
+            },
+        )
     }
 
     if (showMapPicker) {

@@ -167,6 +167,7 @@ class ChatViewModel(
     private val draftDao: DraftDao? = null,
     private val libraryRepository: com.paperchat.data.library.LibraryRepository? = null,
     private val recoverLocalData: () -> Unit = {},
+    private val onMapPrivacyChanged: (Boolean) -> Unit = {},
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(ChatUiState())
@@ -257,6 +258,9 @@ class ChatViewModel(
                         activeServiceReady = isServiceReady(active),
                     isOnline = networkStatus.isOnline(),
                     showOnboarding = !boot.onboardingDone,
+                    showMapPrivacyPrompt = boot.onboardingDone &&
+                        !boot.settings.amapPrivacyDecided &&
+                        !boot.databaseRecoveryRequired,
                     storageUsage = boot.storageUsage,
                     searchHistory = boot.searchHistory,
                     error = initError,
@@ -346,6 +350,8 @@ class ChatViewModel(
         mapCity = settingsStore.mapCity,
         mapLatitude = settingsStore.mapLatitude,
         mapLongitude = settingsStore.mapLongitude,
+        amapPrivacyDecided = settingsStore.amapPrivacyDecided,
+        amapPrivacyAgreed = settingsStore.amapPrivacyAgreed,
         memoryEnabled = settingsStore.memoryEnabled,
         memoryText = settingsStore.memoryText,
         historySearchEnabled = settingsStore.historySearchEnabled,
@@ -1580,6 +1586,12 @@ class ChatViewModel(
             return
         }
 
+        if (!snapshot.settings.amapPrivacyAgreed) {
+            _state.update {
+                it.copy(attachmentNotice = "请先同意高德隐私政策后再使用地图")
+            }
+            return
+        }
         val mapKey = BuildConfig.AMAP_WEB_KEY
         if (mapKey.isBlank()) {
             _state.update { it.copy(attachmentNotice = "地图服务未配置") }
@@ -2875,7 +2887,35 @@ class ChatViewModel(
 
     fun completeOnboarding() {
         settingsStore.onboardingDone = true
-        _state.update { it.copy(showOnboarding = false) }
+        _state.update {
+            it.copy(
+                showOnboarding = false,
+                showMapPrivacyPrompt = !it.settings.amapPrivacyDecided,
+            )
+        }
+    }
+
+    /** 用户对高德地图 SDK 隐私政策的选择；同意后才允许创建原生地图与地图工具。 */
+    fun answerMapPrivacy(agreed: Boolean) {
+        settingsStore.amapPrivacyDecided = true
+        settingsStore.amapPrivacyAgreed = agreed
+        onMapPrivacyChanged(agreed)
+        _state.update {
+            it.copy(
+                showMapPrivacyPrompt = false,
+                settings = it.settings.copy(
+                    amapPrivacyDecided = true,
+                    amapPrivacyAgreed = agreed,
+                ),
+            )
+        }
+    }
+
+    /** 用户尝试使用地图但尚未同意时，重新弹出同一个确认对话框。 */
+    fun requestMapPrivacy() {
+        if (!_state.value.settings.amapPrivacyAgreed) {
+            _state.update { it.copy(showMapPrivacyPrompt = true) }
+        }
     }
 
     fun acknowledgeSearchPrivacy() {
@@ -3372,7 +3412,7 @@ class ChatViewModel(
                         roundsLeft
                     val tools = buildList {
                         if (allowTools) add(WEB_SEARCH_TOOL)
-                        if (allowTools && expertAllowsMap(expert)) {
+                        if (allowTools && expertAllowsMap(expert) && settings.amapPrivacyAgreed) {
                             add(MAP_SEARCH_TOOL)
                             add(ROUTE_PLAN_TOOL)
                             add(GEOCODE_TOOL)
@@ -3744,10 +3784,15 @@ class ChatViewModel(
             .take(MAX_QUERIES_PER_ROUND)
         if (mapCalls.isNotEmpty()) {
             anyAttempted = true
-            val mapResult = executeMapSearch(mapCalls, userQuestion, mapKey, mapReference, context)
-            bodiesByCallId += mapResult.bodies
-            anySuccess = anySuccess || mapResult.anySuccess
-            remoteFailed = remoteFailed || !mapResult.anySuccess
+            if (!settings.amapPrivacyAgreed) {
+                bodiesByCallId += mapCalls.associate { it.id to MAP_PRIVACY_REQUIRED }
+                remoteFailed = true
+            } else {
+                val mapResult = executeMapSearch(mapCalls, userQuestion, mapKey, mapReference, context)
+                bodiesByCallId += mapResult.bodies
+                anySuccess = anySuccess || mapResult.anySuccess
+                remoteFailed = remoteFailed || !mapResult.anySuccess
+            }
         }
 
         val routeCalls = supported
@@ -3755,10 +3800,15 @@ class ChatViewModel(
             .take(MAX_QUERIES_PER_ROUND)
         if (routeCalls.isNotEmpty()) {
             anyAttempted = true
-            val routeResult = executeRoutePlan(routeCalls, mapKey, context)
-            bodiesByCallId += routeResult.bodies
-            anySuccess = anySuccess || routeResult.anySuccess
-            remoteFailed = remoteFailed || !routeResult.anySuccess
+            if (!settings.amapPrivacyAgreed) {
+                bodiesByCallId += routeCalls.associate { it.id to MAP_PRIVACY_REQUIRED }
+                remoteFailed = true
+            } else {
+                val routeResult = executeRoutePlan(routeCalls, mapKey, context)
+                bodiesByCallId += routeResult.bodies
+                anySuccess = anySuccess || routeResult.anySuccess
+                remoteFailed = remoteFailed || !routeResult.anySuccess
+            }
         }
 
         val geocodeCalls = supported
@@ -3766,10 +3816,15 @@ class ChatViewModel(
             .take(MAX_QUERIES_PER_ROUND)
         if (geocodeCalls.isNotEmpty()) {
             anyAttempted = true
-            val geocodeResult = executeGeocode(geocodeCalls, mapKey, context)
-            bodiesByCallId += geocodeResult.bodies
-            anySuccess = anySuccess || geocodeResult.anySuccess
-            remoteFailed = remoteFailed || !geocodeResult.anySuccess
+            if (!settings.amapPrivacyAgreed) {
+                bodiesByCallId += geocodeCalls.associate { it.id to MAP_PRIVACY_REQUIRED }
+                remoteFailed = true
+            } else {
+                val geocodeResult = executeGeocode(geocodeCalls, mapKey, context)
+                bodiesByCallId += geocodeResult.bodies
+                anySuccess = anySuccess || geocodeResult.anySuccess
+                remoteFailed = remoteFailed || !geocodeResult.anySuccess
+            }
         }
 
         // R-14：每轮最多 2 条历史查询，与其它工具共享轮次计数。
@@ -4724,6 +4779,9 @@ class ChatViewModel(
             clarifyPrompt = updated.clarifyPrompt.trim()
                 .ifBlank { ClarifyProtocol.DEFAULT_PROMPT },
             memoryText = MemoryText.truncate(updated.memoryText),
+            // 隐私同意只由 answerMapPrivacy 写入；页面上的旧草稿不能覆盖它。
+            amapPrivacyDecided = settingsStore.amapPrivacyDecided,
+            amapPrivacyAgreed = settingsStore.amapPrivacyAgreed,
         )
 
         viewModelScope.launch {
@@ -5227,6 +5285,8 @@ class ChatViewModel(
         private const val MAP_SNAPSHOT_HEIGHT = 768
         private const val MAP_SNAPSHOT_MARKER_ID = "map-snapshot"
         private const val MAP_SNAPSHOT_FILE_NAME = "地图快照"
+        private const val MAP_PRIVACY_REQUIRED =
+            "map_unavailable: 地图服务未启用，请先在设置或地图入口同意高德隐私政策。"
         private const val MAX_TOOL_ROUNDS = 3
         private const val MAX_QUERIES_PER_ROUND = 2
         private const val MIN_KEEP_MESSAGES = 4
@@ -5273,6 +5333,7 @@ class ChatViewModel(
                     draftDao = container.draftDao,
                     libraryRepository = container.libraryRepository,
                     recoverLocalData = container::recoverLocalData,
+                    onMapPrivacyChanged = container::setMapPrivacyAgreed,
                 )
             }
         }

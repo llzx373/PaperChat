@@ -123,6 +123,16 @@ class SettingsStore(
         get() = MotionScale.normalize(prefs.getFloat(KEY_MOTION_SCALE, MotionScale.REDUCED))
         set(value) = prefs.edit().putFloat(KEY_MOTION_SCALE, MotionScale.normalize(value)).apply()
 
+    /** 是否已经就高德地图 SDK 的隐私政策做过选择（同意或暂不使用）。 */
+    var amapPrivacyDecided: Boolean
+        get() = prefs.getBoolean(KEY_AMAP_PRIVACY_DECIDED, false)
+        set(value) = prefs.edit().putBoolean(KEY_AMAP_PRIVACY_DECIDED, value).apply()
+
+    /** 是否同意高德地图 SDK 的隐私政策；只有 true 时才允许创建原生地图。 */
+    var amapPrivacyAgreed: Boolean
+        get() = prefs.getBoolean(KEY_AMAP_PRIVACY_AGREED, false)
+        set(value) = prefs.edit().putBoolean(KEY_AMAP_PRIVACY_AGREED, value).apply()
+
     var pageTransitionStyle: PageTransitionStyle
         get() = PageTransitionStyle.fromId(prefs.getString(KEY_PAGE_TRANSITION_STYLE, null))
         set(value) = prefs.edit().putString(KEY_PAGE_TRANSITION_STYLE, value.id).apply()
@@ -669,6 +679,8 @@ class SettingsStore(
         private const val KEY_MAP_CITY = "map_city"
         private const val KEY_MAP_LAT = "map_latitude"
         private const val KEY_MAP_LNG = "map_longitude"
+        private const val KEY_AMAP_PRIVACY_DECIDED = "amap_privacy_decided"
+        private const val KEY_AMAP_PRIVACY_AGREED = "amap_privacy_agreed"
         private const val KEY_SEARCH_HISTORY = "conversation_search_history"
         private const val KEY_MODEL_PRICES = ModelPrices.STORAGE_KEY
     }

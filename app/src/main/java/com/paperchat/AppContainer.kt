@@ -132,6 +132,10 @@ class AppContainer(context: Context) {
             appVersion = BuildConfig.VERSION_NAME,
         )
 
+    fun setMapPrivacyAgreed(agreed: Boolean) {
+        com.paperchat.network.map.MapPrivacy.prepare(appContext, agreed)
+    }
+
     fun recoverLocalData() {
         runCatching { database.close() }
         // 数据库重置后资料架记录已不存在；先把资料原文改名保留，避免恢复流程不可逆删除。

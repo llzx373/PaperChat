@@ -7,11 +7,12 @@ import coil3.SingletonImageLoader
 import coil3.disk.DiskCache
 import coil3.disk.directory
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
-import com.amap.api.maps.MapsInitializer
+import com.paperchat.data.settings.SettingsStore
 import com.paperchat.image.StableDiskCacheKeyInterceptor
 import com.paperchat.image.StableHttpKeyer
 import com.paperchat.network.NetworkSecurity
 import com.paperchat.network.RemoteImagePolicy
+import com.paperchat.network.map.MapPrivacy
 import java.io.File
 
 class PaperChatApp : Application(), SingletonImageLoader.Factory {
@@ -19,9 +20,10 @@ class PaperChatApp : Application(), SingletonImageLoader.Factory {
 
     override fun onCreate() {
         super.onCreate()
-        // 3dmap 要求在任何 MapView 创建前完成隐私合规初始化。
-        MapsInitializer.updatePrivacyShow(this, true, true)
-        MapsInitializer.updatePrivacyAgree(this, true)
+        // 3dmap 要求在任何 MapView 创建前完成隐私合规初始化。同意状态来自用户的选择，
+        // 未同意时明确告诉 SDK，不能由应用替用户同意。
+        val agreed = SettingsStore(this).amapPrivacyAgreed
+        MapPrivacy.prepare(this, agreed)
     }
 
     override fun newImageLoader(context: Context): ImageLoader = ImageLoader.Builder(context)

@@ -73,6 +73,10 @@ data class ChatSettings(
     val mapCity: String = "",
     val mapLatitude: Double? = null,
     val mapLongitude: Double? = null,
+    /** 是否已经就高德地图 SDK 的隐私政策做过选择。 */
+    val amapPrivacyDecided: Boolean = false,
+    /** 是否同意高德地图 SDK 的隐私政策；false 时不创建原生地图、不声明地图工具。 */
+    val amapPrivacyAgreed: Boolean = false,
     /** R-09：长期记忆是否注入对话请求；关闭后编辑内容保留。 */
     val memoryEnabled: Boolean = false,
     /** R-09：用户手写的长期记忆，最多 4,000 字。 */
@@ -138,6 +142,7 @@ data class PendingClarification(
 data class ChatUiState(
     val ready: Boolean = false,
     val showOnboarding: Boolean = false,
+    val showMapPrivacyPrompt: Boolean = false,
     val databaseRecoveryRequired: Boolean = false,
     val databaseRecoveryComplete: Boolean = false,
     val showSearchPrivacyPrompt: Boolean = false,
