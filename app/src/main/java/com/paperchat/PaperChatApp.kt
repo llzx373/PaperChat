@@ -1,6 +1,7 @@
 package com.paperchat
 
 import android.app.Application
+import android.content.ComponentCallbacks2
 import android.content.Context
 import coil3.ImageLoader
 import coil3.SingletonImageLoader
@@ -13,6 +14,8 @@ import com.paperchat.image.StableHttpKeyer
 import com.paperchat.network.NetworkSecurity
 import com.paperchat.network.RemoteImagePolicy
 import com.paperchat.network.map.MapPrivacy
+import com.paperchat.ui.markdown.trimMathCache
+import com.paperchat.ui.markdown.trimMermaidCache
 import java.io.File
 
 class PaperChatApp : Application(), SingletonImageLoader.Factory {
@@ -24,6 +27,20 @@ class PaperChatApp : Application(), SingletonImageLoader.Factory {
         // 未同意时明确告诉 SDK，不能由应用替用户同意。
         val agreed = SettingsStore(this).amapPrivacyAgreed
         MapPrivacy.prepare(this, agreed)
+    }
+
+    /** 进程级缓存没有页面生命周期，内存压力统一在这里回收，分级策略见 ui/markdown/BitmapCacheTrim.kt。 */
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        trimMermaidCache(level)
+        trimMathCache(level)
+    }
+
+    /** 系统极度缺内存时没有 level 回调，按 TRIM_MEMORY_COMPLETE 处理，等价于全部清空。 */
+    override fun onLowMemory() {
+        super.onLowMemory()
+        trimMermaidCache(ComponentCallbacks2.TRIM_MEMORY_COMPLETE)
+        trimMathCache(ComponentCallbacks2.TRIM_MEMORY_COMPLETE)
     }
 
     override fun newImageLoader(context: Context): ImageLoader = ImageLoader.Builder(context)

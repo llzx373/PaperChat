@@ -1657,7 +1657,9 @@ private fun ChatPage(
                 .hazeSource(hazeState)
                 .then(
                     if (animatePaneSwap) {
-                        Modifier.inkDissolve(progress = paneSwapProgress.value)
+                        // 进度用 lambda 传入，只在 graphicsLayer 延迟块里读取：
+                        // 切换会话的 180ms 动画不会每帧重组整个 ChatPage。
+                        Modifier.inkDissolve(progress = { paneSwapProgress.value })
                     } else {
                         Modifier
                     },

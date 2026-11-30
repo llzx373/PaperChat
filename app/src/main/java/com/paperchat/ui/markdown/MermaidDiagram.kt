@@ -80,6 +80,13 @@ private val diagramCache = object : LruCache<String, DiagramState.Ready>(MAX_DIA
     override fun sizeOf(key: String, value: DiagramState.Ready): Int = value.bitmap.byteCount
 }
 
+/**
+ * 进程级 Mermaid 位图缓存的内存压力回收，由 `PaperChatApp.onTrimMemory` / `onLowMemory` 调用：
+ * RUNNING_LOW 至少清一半，UI_HIDDEN / COMPLETE / onLowMemory 全部清空。
+ * 只移除缓存引用、不 `recycle()` 位图，正在显示的图表不受影响。
+ */
+internal fun trimMermaidCache(level: Int) = trimBitmapCacheOnMemoryPressure(diagramCache, level)
+
 private val renderMutex = Mutex()
 
 private fun renderOptions(darkTheme: Boolean): String = buildString {

@@ -83,6 +83,13 @@ private val renderedMathCache = object : LruCache<String, RenderedMath>(MAX_MATH
     override fun sizeOf(key: String, value: RenderedMath): Int = value.bitmap.byteCount
 }
 
+/**
+ * 进程级公式位图缓存的内存压力回收，由 `PaperChatApp.onTrimMemory` / `onLowMemory` 调用：
+ * RUNNING_LOW 至少清一半，UI_HIDDEN / COMPLETE / onLowMemory 全部清空。
+ * 只移除缓存引用、不 `recycle()` 位图，正在显示的公式不受影响。
+ */
+internal fun trimMathCache(level: Int) = trimBitmapCacheOnMemoryPressure(renderedMathCache, level)
+
 internal suspend fun renderMath(
     context: Context,
     latex: String,
