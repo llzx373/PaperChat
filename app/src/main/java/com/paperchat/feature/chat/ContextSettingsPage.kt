@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
@@ -18,10 +19,12 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -61,15 +64,27 @@ fun ContextSettingsPage(
     }
     var draft by remember(simplified) { mutableStateOf(simplified) }
     var dialog by remember { mutableStateOf<ContextDialog?>(null) }
+    var saved by remember { mutableStateOf(false) }
+    val latestDraft by rememberUpdatedState(draft)
+    val latestSave by rememberUpdatedState(onSave)
 
     LaunchedEffect(draft) {
         delay(350)
-        onSave(draft)
+        latestSave(draft)
+        saved = true
+        delay(1200)
+        saved = false
+    }
+
+    // 用户改完立刻返回时，350ms 防抖协程会被取消；退出前同步保存最后一次修改。
+    DisposableEffect(Unit) {
+        onDispose { latestSave(latestDraft) }
     }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
+            .imePadding()
             .navigationBarsPadding(),
     ) {
         PaperTopBar(
@@ -89,7 +104,7 @@ fun ContextSettingsPage(
             },
             end = {
                 Text(
-                    text = "自动保存",
+                    text = if (saved) "已保存" else "自动保存",
                     style = MaterialTheme.typography.labelMedium,
                     color = colors.inkTertiary,
                     modifier = Modifier.padding(end = 16.dp),
