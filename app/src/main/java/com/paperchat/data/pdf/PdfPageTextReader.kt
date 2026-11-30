@@ -1,11 +1,13 @@
 package com.paperchat.data.pdf
 
 import android.content.Context
+import com.paperchat.data.attachments.BudgetedTextStripper
+import com.paperchat.data.attachments.PdfParseBudget
+import com.paperchat.data.attachments.PdfParseBudgetException
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.io.MemoryUsageSetting
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.pdmodel.interactive.documentnavigation.outline.PDOutlineItem
-import com.tom_roush.pdfbox.text.PDFTextStripper
 import java.io.File
 
 /**
@@ -13,6 +15,9 @@ import java.io.File
  *
  * 文档只在第一次取文字时打开，之后复用；调用方保证同一实例只在单一线程使用
  * （[pageText] / [close] 内部另加锁）。扫描页会返回空串，由调用方判定「没有可提取的文字」。
+ *
+ * 单页提取受 [PdfParseBudget] 约束：畸形或超大的页面不会无限占用 IO 线程，
+ * 超限时转成 [PdfDocumentException]（原因可直接显示）。
  *
  * 不记录页面文本到日志，也不把结果写入数据库。
  */
@@ -26,12 +31,21 @@ class PdfPageTextReader(
     @Synchronized
     fun pageText(pageIndex: Int): String {
         if (!file.isFile) throw PdfDocumentException(PdfPageRenderer.ERROR_MISSING)
+        if (file.length() > PdfParseBudget.MAX_PDF_BYTES) {
+            throw PdfDocumentException(PdfParseBudget.TOO_LARGE_MESSAGE)
+        }
+        val budget = PdfParseBudget()
         val doc = openDocument()
-        val stripper = PDFTextStripper().apply {
+        val stripper = BudgetedTextStripper(budget).apply {
             startPage = pageIndex + 1
             endPage = pageIndex + 1
         }
-        return stripper.getText(doc)
+        return try {
+            stripper.getText(doc)
+        } catch (error: PdfParseBudgetException) {
+            // 畸形 / 超大页面不能拖死 IO 线程：转成与渲染失败同一套可显示原因。
+            throw PdfDocumentException(error.reason, error)
+        }
     }
 
     /**

@@ -9,7 +9,6 @@ import com.paperchat.data.attachments.office.XlsxParser
 import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.io.MemoryUsageSetting
 import com.tom_roush.pdfbox.pdmodel.PDDocument
-import com.tom_roush.pdfbox.text.PDFTextStripper
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.zip.ZipInputStream
@@ -45,17 +44,30 @@ class DocumentTextExtractor(context: Context) {
      * 读取 PDF 前 [DocumentTextDensity.MAX_PDF_PAGES] 页的文本层。
      *
      * 不渲染页面：聊天附件在扫描版时另外走 `PdfRenderer`，资料架直接拒绝。
+     *
+     * 用户提供的 PDF 可能畸形或超大，因此解析受 [PdfParseBudget] 约束：
+     * 超过 20MB 直接拒绝，输出超过上限或耗时超过 [PdfParseBudget.MAX_MILLIS]
+     * 抛 [PdfParseBudgetException]（消息可直接给用户看）。
+     *
+     * @throws PdfParseBudgetException 解析超时 / 输出超长 / 文件超过 20MB。
      */
     fun readPdf(file: File): PdfText {
         PDFBoxResourceLoader.init(appContext)
+        if (file.length() > PdfParseBudget.MAX_PDF_BYTES) {
+            throw PdfParseBudgetException(PdfParseBudget.TOO_LARGE_MESSAGE)
+        }
 
+        // 预算从打开文档算起：`PDDocument.load` 无法中断（不碰 Thread.stop），
+        // 但加载一返回就先检查一次，避免「慢加载 + 慢提取」叠加占住 IO 线程。
+        val budget = PdfParseBudget()
         val pageCount: Int
         val text: String
         PDDocument.load(file, MemoryUsageSetting.setupTempFileOnly()).use { document ->
             pageCount = document.numberOfPages
             if (pageCount <= 0) error("PDF 没有页面")
+            budget.check()
             val pageLimit = minOf(pageCount, DocumentTextDensity.MAX_PDF_PAGES)
-            text = PDFTextStripper().apply {
+            text = BudgetedTextStripper(budget).apply {
                 startPage = 1
                 endPage = pageLimit
             }.getText(document)
