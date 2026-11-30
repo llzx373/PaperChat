@@ -8,8 +8,10 @@ class AttachmentStore(context: Context) {
     private val appContext = context.applicationContext
     private val rootDir: File = File(appContext.filesDir, ROOT_NAME)
 
-    fun conversationDir(conversationId: String): File =
-        File(rootDir, conversationId).apply { mkdirs() }
+    fun conversationDir(conversationId: String): File {
+        FileExtensions.requireSafePathSegment(conversationId)
+        return File(rootDir, conversationId).apply { mkdirs() }
+    }
 
     fun newFile(conversationId: String, extension: String): File {
         val safeExtension = sanitizeExtension(extension)
@@ -26,6 +28,7 @@ class AttachmentStore(context: Context) {
     }
 
     fun deleteConversation(conversationId: String) {
+        if (runCatching { FileExtensions.requireSafePathSegment(conversationId) }.isFailure) return
         File(rootDir, conversationId).deleteRecursively()
     }
 

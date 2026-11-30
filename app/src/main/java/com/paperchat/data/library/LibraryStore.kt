@@ -1,6 +1,7 @@
 package com.paperchat.data.library
 
 import android.content.Context
+import com.paperchat.data.attachments.FileExtensions
 import java.io.File
 import java.util.UUID
 
@@ -26,6 +27,7 @@ class LibraryStore(context: Context) {
      * 直接用 ID 当文件名会先覆盖本机旧文件，一旦恢复失败就同时丢掉旧资料文件。
      */
     fun newFile(id: String, extension: String, unique: Boolean = false): File {
+        FileExtensions.requireSafePathSegment(id)
         rootDir.mkdirs()
         val suffix = if (unique) "-${UUID.randomUUID().toString().take(8)}" else ""
         return File(rootDir, "$id$suffix.${LibraryRules.sanitizeExtension(extension)}")

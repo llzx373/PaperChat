@@ -199,6 +199,7 @@ internal object BackupCodec {
             throw BackupException("备份条目计数不一致")
         }
         val conversations = data.conversations.uniqueIds("会话")
+        data.conversations.forEach { requireSafeId(it.id, "会话") }
         val messages = data.messages.uniqueIds("消息")
         data.citations.uniqueIds("引用")
         data.attachments.uniqueIds("附件")
@@ -337,6 +338,19 @@ internal object BackupCodec {
         }
     }
 
+    /**
+     * 会话 ID 会成为附件目录名、资料 ID 会成为文件名；它们来自备份，必须在校验阶段
+     * 拒绝路径分隔符与 `..`，不能只依赖 zip entry 的安全检查。
+     */
+    private fun requireSafeId(id: String, label: String) {
+        val safe = id.isNotBlank() &&
+            id.length <= 128 &&
+            id != "." &&
+            id != ".." &&
+            id.none { it == '/' || it == '\\' || it == ':' || it.isISOControl() }
+        if (!safe) throw BackupException("$label ID 无效")
+    }
+
     private fun <T> List<T>.uniqueIds(label: String): Set<String> where T : Any {
         val ids = map { item ->
             val id = when (item) {
@@ -367,6 +381,7 @@ internal object BackupCodec {
         val hashes = mutableSetOf<String>()
         val entries = mutableSetOf<String>()
         documents.forEach { document ->
+            requireSafeId(document.id, "资料")
             if (!com.paperchat.data.library.LibraryRules.isContentHash(document.contentHash)) {
                 throw BackupException("备份资料哈希无效：${document.displayName}")
             }
