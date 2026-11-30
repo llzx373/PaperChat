@@ -1227,7 +1227,6 @@ internal fun CodeBlockView(block: MdBlock.Code, modifier: Modifier = Modifier) {
                     clipboard.setText(AnnotatedString(block.code))
                     copied = true
                 },
-                modifier = Modifier.size(32.dp),
             ) {
                 Icon(
                     imageVector = Icons.Rounded.ContentCopy,

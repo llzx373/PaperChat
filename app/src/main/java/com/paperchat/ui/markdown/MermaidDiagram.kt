@@ -271,7 +271,6 @@ internal fun MermaidBlockView(
             Box {
                 IconButton(
                     onClick = { menuOpen = true },
-                    modifier = Modifier.size(32.dp),
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.MoreHoriz,

@@ -152,6 +152,7 @@ private fun GenerationTextField(
         PaperTextField(
             value = value,
             onValueChange = onValueChange,
+            label = label,
         )
     }
 }

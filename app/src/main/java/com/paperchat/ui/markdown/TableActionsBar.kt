@@ -46,12 +46,12 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-internal val TableActionsHeight = 40.dp
+internal val TableActionsHeight = 48.dp
 
 private const val TABLE_NOTICE_MILLIS = 1_200L
 
 /**
- * R-05 FR-R05-01：表格上方的 40dp 工具条。
+ * R-05 FR-R05-01：表格上方的 48dp 工具条（满足最小触摸目标）。
  *
  * 工具条是表格横向滚动容器的兄弟节点，不随表格左右滚动；高度固定，出现前已占好位置，
  * 因此表格不会因为工具条出现而跳动。内容用 [inkDissolve] 淡入淡出。

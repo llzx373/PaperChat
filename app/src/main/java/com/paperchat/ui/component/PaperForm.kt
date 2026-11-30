@@ -127,6 +127,8 @@ fun PaperTextField(
     value: String,
     onValueChange: (String) -> Unit,
     placeholder: String? = null,
+    /** 供 TalkBack 朗读的字段名；视觉标签仍由调用方绘制。 */
+    label: String? = null,
     visualTransformation: VisualTransformation = VisualTransformation.None,
     singleLine: Boolean = true,
     minLines: Int = 1,
@@ -145,7 +147,15 @@ fun PaperTextField(
             BasicTextField(
                 value = value,
                 onValueChange = onValueChange,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier
+                    .weight(1f)
+                    .then(
+                        if (label != null) {
+                            Modifier.semantics { contentDescription = label }
+                        } else {
+                            Modifier
+                        },
+                    ),
                 textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.ink),
                 cursorBrush = SolidColor(colors.accent),
                 singleLine = singleLine,

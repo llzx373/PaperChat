@@ -206,6 +206,7 @@ fun ProviderDetailPage(
                     PaperTextField(
                         value = name,
                         onValueChange = { name = it },
+                        label = "名称",
                     )
 
                     Spacer(Modifier.height(20.dp))
@@ -249,6 +250,7 @@ fun ProviderDetailPage(
                         value = baseUrl,
                         onValueChange = { baseUrl = it },
                         placeholder = protocol.endpointHint,
+                        label = "接入端点",
                     )
                     Text(
                         text = "模型列表：${protocol.modelListHint}",
@@ -267,6 +269,7 @@ fun ProviderDetailPage(
                             keyEdited = true
                         },
                         placeholder = "sk-…",
+                        label = "API Key",
                         visualTransformation = if (revealKey) {
                             VisualTransformation.None
                         } else {
@@ -431,6 +434,7 @@ fun ProviderDetailPage(
                         value = query,
                         onValueChange = { query = it },
                         placeholder = "搜索模型…",
+                        label = "搜索模型",
                     )
 
                     if (hiddenCount > 0) {

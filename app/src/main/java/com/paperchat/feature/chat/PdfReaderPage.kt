@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -821,9 +822,14 @@ private fun SearchScopeButton(
         style = MaterialTheme.typography.labelMedium,
         color = if (selected) colors.accent else colors.inkTertiary,
         modifier = Modifier
+            .minimumInteractiveComponentSize()
             .clip(RoundedCornerShape(8.dp))
             .background(if (selected) colors.washSelected else Color.Transparent)
-            .clickable(role = Role.Button, onClick = onClick)
+            .selectable(
+                selected = selected,
+                role = Role.RadioButton,
+                onClick = onClick,
+            )
             .padding(horizontal = 10.dp, vertical = 8.dp)
             .testTag("pdf-search-scope-$text"),
     )

@@ -5,12 +5,14 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -57,6 +59,7 @@ fun ContextCapsuleView(
                 style = MaterialTheme.typography.labelMedium,
                 color = colors.accent,
                 modifier = Modifier
+                    .minimumInteractiveComponentSize()
                     .clickable(role = Role.Button) { expanded = !expanded }
                     .padding(vertical = 5.dp),
             )
@@ -65,6 +68,7 @@ fun ContextCapsuleView(
                 style = MaterialTheme.typography.labelMedium,
                 color = colors.accent,
                 modifier = Modifier
+                    .minimumInteractiveComponentSize()
                     .clickable(
                         enabled = enabled,
                         role = Role.Button,
@@ -72,11 +76,13 @@ fun ContextCapsuleView(
                     )
                     .padding(vertical = 5.dp),
             )
+            Spacer(Modifier.weight(1f))
             Text(
                 text = "删除摘要",
                 style = MaterialTheme.typography.labelMedium,
                 color = colors.danger,
                 modifier = Modifier
+                    .minimumInteractiveComponentSize()
                     .clickable(
                         enabled = enabled,
                         role = Role.Button,
