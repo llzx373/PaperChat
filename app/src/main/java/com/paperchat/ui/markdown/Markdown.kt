@@ -46,6 +46,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
@@ -1177,11 +1178,19 @@ internal fun CodeBlockView(block: MdBlock.Code, modifier: Modifier = Modifier) {
     }
 
     val code = block.code.trimEnd()
-    val highlighted = remember(code, block.language, colors) {
-        buildAnnotatedString {
-            append(code)
-            CodeHighlighter.highlight(code, block.language).forEach { token ->
-                addStyle(SpanStyle(color = token.kind.color(colors)), token.start, token.end)
+    // 高亮是逐字符词法分析；流式代码块每 50ms 变一次，不能放在组合线程。
+    val highlighted by produceState(
+        initialValue = AnnotatedString(code),
+        code,
+        block.language,
+        colors,
+    ) {
+        value = withContext(Dispatchers.Default) {
+            buildAnnotatedString {
+                append(code)
+                CodeHighlighter.highlight(code, block.language).forEach { token ->
+                    addStyle(SpanStyle(color = token.kind.color(colors)), token.start, token.end)
+                }
             }
         }
     }
@@ -1271,10 +1280,12 @@ private fun TableView(
     var stableWidths by remember { mutableStateOf<List<Dp>?>(null) }
     val naturalWidths = remember(table, headerStyle, bodyStyle, density, streaming) {
         val frozen = stableWidths
-        if (streaming && frozen != null) {
-            frozen
-        } else {
-            List(columnCount) { index ->
+        when {
+            streaming && frozen != null -> frozen
+            // 流式表格内容每 50ms 变一次，测量全部单元格会把主线程打满；
+            // 先给统一最小宽度，完整表格落定后再精确测量一次。
+            streaming -> List(columnCount) { TableColumnMinWidth }
+            else -> List(columnCount) { index ->
                 val headerWidth = header.getOrNull(index)
                     ?.let { measurer.measure(it, headerStyle, maxLines = 1, softWrap = false).size.width }
                     ?: 0
