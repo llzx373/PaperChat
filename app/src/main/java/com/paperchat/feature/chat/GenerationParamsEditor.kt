@@ -12,9 +12,11 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -32,6 +34,8 @@ fun GenerationParamsEditor(
     onSave: (GenerationOverrides) -> Unit,
     modifier: Modifier = Modifier,
     saveLabel: String = "保存参数",
+    /** 独立页面退出时保存格式有效的修改；对话框仍由显式按钮提交。 */
+    autoSaveOnDispose: Boolean = false,
 ) {
     val colors = PaperTheme.colors
     var temperature by remember(initial) { mutableStateOf(initial.temperature?.toString().orEmpty()) }
@@ -47,13 +51,52 @@ fun GenerationParamsEditor(
     var reasoningEffort by remember(initial) { mutableStateOf(initial.reasoningEffort.orEmpty()) }
     var thinkingBudget by remember(initial) { mutableStateOf(initial.thinkingBudget?.toString().orEmpty()) }
     var error by remember { mutableStateOf<String?>(null) }
+    val latestSave by rememberUpdatedState(onSave)
+
+    fun buildOverrides(): GenerationOverrides? {
+        val parsedTemperature = parseGenerationFloat(temperature)
+        val parsedTopP = parseGenerationFloat(topP)
+        val parsedTopK = parseGenerationInt(topK)
+        val parsedMaxOutput = parseGenerationInt(maxOutput)
+        val parsedFrequency = parseGenerationFloat(frequencyPenalty)
+        val parsedPresence = parseGenerationFloat(presencePenalty)
+        val parsedThinking = parseGenerationInt(thinkingBudget)
+        val invalid = listOf(
+            parsedTemperature,
+            parsedTopP,
+            parsedTopK,
+            parsedMaxOutput,
+            parsedFrequency,
+            parsedPresence,
+            parsedThinking,
+        ).any { !it.valid }
+        if (invalid) return null
+        return GenerationOverrides(
+            temperature = parsedTemperature.value?.coerceIn(0f, 2f),
+            topP = parsedTopP.value?.coerceIn(0f, 1f),
+            topK = parsedTopK.value?.coerceAtLeast(1),
+            maxOutputTokens = parsedMaxOutput.value?.coerceAtLeast(1),
+            frequencyPenalty = parsedFrequency.value?.coerceIn(-2f, 2f),
+            presencePenalty = parsedPresence.value?.coerceIn(-2f, 2f),
+            reasoningEffort = reasoningEffort.ifBlank { null },
+            thinkingBudget = parsedThinking.value?.coerceAtLeast(1),
+        ).sanitized()
+    }
+
+    DisposableEffect(autoSaveOnDispose) {
+        onDispose {
+            if (autoSaveOnDispose) {
+                buildOverrides()?.let(latestSave)
+            }
+        }
+    }
 
     Column(
         modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text(
-            text = "留空表示跟随上层或模型默认值",
+                text = "留空表示跟随上层或模型默认值；离开页面时会保存格式有效的内容",
             style = MaterialTheme.typography.bodySmall,
             color = colors.inkTertiary,
         )
@@ -101,38 +144,12 @@ fun GenerationParamsEditor(
             PaperTextButton(
                 text = saveLabel,
                 onClick = {
-                    val parsedTemperature = parseGenerationFloat(temperature)
-                    val parsedTopP = parseGenerationFloat(topP)
-                    val parsedTopK = parseGenerationInt(topK)
-                    val parsedMaxOutput = parseGenerationInt(maxOutput)
-                    val parsedFrequency = parseGenerationFloat(frequencyPenalty)
-                    val parsedPresence = parseGenerationFloat(presencePenalty)
-                    val parsedThinking = parseGenerationInt(thinkingBudget)
-                    val invalid = listOf(
-                        parsedTemperature,
-                        parsedTopP,
-                        parsedTopK,
-                        parsedMaxOutput,
-                        parsedFrequency,
-                        parsedPresence,
-                        parsedThinking,
-                    ).any { !it.valid }
-                    if (invalid) {
+                    val overrides = buildOverrides()
+                    if (overrides == null) {
                         error = "请检查数值格式；留空表示未设置"
                         return@PaperTextButton
                     }
-                    onSave(
-                        GenerationOverrides(
-                            temperature = parsedTemperature.value?.coerceIn(0f, 2f),
-                            topP = parsedTopP.value?.coerceIn(0f, 1f),
-                            topK = parsedTopK.value?.coerceAtLeast(1),
-                            maxOutputTokens = parsedMaxOutput.value?.coerceAtLeast(1),
-                            frequencyPenalty = parsedFrequency.value?.coerceIn(-2f, 2f),
-                            presencePenalty = parsedPresence.value?.coerceIn(-2f, 2f),
-                            reasoningEffort = reasoningEffort.ifBlank { null },
-                            thinkingBudget = parsedThinking.value?.coerceAtLeast(1),
-                        ).sanitized(),
-                    )
+                    onSave(overrides)
                 },
                 color = colors.accent,
             )

@@ -87,6 +87,7 @@ fun GenerationParamsPage(
             GenerationParamsEditor(
                 initial = simplified.generation,
                 protocol = activeProvider?.protocol,
+                autoSaveOnDispose = true,
                 modelSupportsReasoning = activeModel?.supportsReasoning == true,
                 onSave = { overrides -> onSave(simplified.copy(generation = overrides)) },
             )
