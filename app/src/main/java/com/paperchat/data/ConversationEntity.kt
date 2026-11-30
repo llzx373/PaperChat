@@ -86,6 +86,18 @@ data class ConversationBranchTarget(
     val messageId: String,
 )
 
+/** 分支拓扑投影：只带 id 与 parentId，算分支索引 / 兄弟 / 叶子时不需要正文。 */
+data class MessageLink(
+    val id: String,
+    val parentId: String?,
+)
+
+/** 预览锚点投影：只带 id 与正文，附件由调用方按 id 再查一次。 */
+data class PreviewMessage(
+    val id: String,
+    val content: String,
+)
+
 data class ConversationSearchHit(
     @Embedded val conversation: ConversationEntity,
     val snippet: String?,

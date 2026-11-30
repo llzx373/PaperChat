@@ -141,4 +141,173 @@ class ConversationBranchTest {
         assertThat(repository.getMessages(conversation.id).last().status)
             .isEqualTo(MessageStatus.FAILED)
     }
+
+    /**
+     * 投影查询（只读 id / parentId）必须和「整会话读出来再分组」给出完全一致的分支索引、
+     * 兄弟数与上一个 / 下一个，切换分支后落到的叶子也要一致。
+     */
+    @Test
+    fun branchInfosAndActivationMatchFullConversationScan() = runBlocking {
+        val conversation = repository.createConversation()
+        val dao = database.chatDao()
+        // a2 / a3 时间戳相同，先后只能靠 rowid：兄弟顺序、索引和叶子选择都依赖它。
+        dao.insertMessage(message("q", conversation.id, null, "question", 1))
+        dao.insertMessage(message("a1", conversation.id, "q", "first answer", 2))
+        dao.insertMessage(message("u2", conversation.id, "a1", "follow up", 3))
+        dao.insertMessage(message("a2", conversation.id, "u2", "second answer", 4))
+        dao.insertMessage(message("a3", conversation.id, "u2", "alternative answer", 4))
+        dao.updateActiveLeaf(conversation.id, "a3")
+
+        val all = repository.getAllMessages(conversation.id)
+        val active = repository.getMessages(conversation.id)
+
+        assertThat(active.map { it.id }).containsExactly("q", "a1", "u2", "a3").inOrder()
+        assertThat(repository.getBranchInfos(conversation.id, active))
+            .isEqualTo(expectedBranchInfos(all, active))
+        assertThat(repository.getBranchInfos(conversation.id, active).getValue("a3"))
+            .isEqualTo(MessageBranchInfo(index = 1, count = 2, previousId = "a2", nextId = null))
+        assertThat(repository.getBranchInfos(conversation.id, active).getValue("a2"))
+            .isEqualTo(MessageBranchInfo(index = 0, count = 2, previousId = null, nextId = "a3"))
+        // 消息窗口只加载了一部分时结果同样只取决于父子关系。
+        val window = active.takeLast(2)
+        assertThat(repository.getBranchInfos(conversation.id, window))
+            .isEqualTo(expectedBranchInfos(all, window))
+
+        all.forEach { message ->
+            assertThat(repository.activateBranch(conversation.id, message.id)).isTrue()
+            assertThat(repository.getConversation(conversation.id)?.activeLeafMessageId)
+                .isEqualTo(expectedLeafId(all, message.id))
+        }
+        assertThat(repository.activateBranch(conversation.id, "missing")).isFalse()
+    }
+
+    /**
+     * 预览锚点必须仍是「活动分支上最深的、正文非空白或带附件的消息」：空正文 / 纯空白正文
+     * 跳过，附件文案优先，命中后只取一次附件，预览文案格式不变。
+     */
+    @Test
+    fun previewFollowsDeepestMessageWithContentOrAttachment() = runBlocking {
+        val conversation = repository.createConversation()
+        val dao = database.chatDao()
+        val question = repository.addUserMessage(conversation.id, "question")
+        val placeholder = repository.addAssistantPlaceholder(conversation.id)
+
+        // 空正文占位：跳过，回落到上一条有内容的消息。
+        dao.updatePreview(conversation.id, STALE_PREVIEW, 0)
+        repository.activateBranch(conversation.id, question.id)
+        assertThat(dao.getConversation(conversation.id)?.preview).isEqualTo("question")
+
+        // 只有空白字符同样算空，与 String.isNotBlank() 一致。
+        repository.updateAssistant(placeholder.id, " \n\t ", "", MessageStatus.COMPLETED)
+        dao.updatePreview(conversation.id, STALE_PREVIEW, 0)
+        repository.activateBranch(conversation.id, question.id)
+        assertThat(dao.getConversation(conversation.id)?.preview).isEqualTo("question")
+
+        // 正文为空但有附件：用附件文案，且能看到全部附件（图片 + 第一个文档名）。
+        dao.insertAttachments(
+            listOf(attachment("a1", placeholder.id, AttachmentKind.IMAGE, "shot.png", 0)),
+        )
+        dao.updatePreview(conversation.id, STALE_PREVIEW, 0)
+        repository.activateBranch(conversation.id, question.id)
+        assertThat(dao.getConversation(conversation.id)?.preview).isEqualTo("图片 ×1")
+
+        dao.insertAttachments(
+            listOf(attachment("a2", placeholder.id, AttachmentKind.DOCUMENT, "paper.pdf", 1)),
+        )
+        dao.updatePreview(conversation.id, STALE_PREVIEW, 0)
+        repository.activateBranch(conversation.id, question.id)
+        assertThat(dao.getConversation(conversation.id)?.preview).isEqualTo("图片 ×1 · paper.pdf")
+
+        // 预览文案格式不变：代码块与标题标记仍然被替换 / 折叠。
+        repository.updateAssistant(
+            placeholder.id,
+            "## 标题\n\n```kotlin\nval a = 1\n```",
+            "",
+            MessageStatus.COMPLETED,
+        )
+        dao.updatePreview(conversation.id, STALE_PREVIEW, 0)
+        repository.activateBranch(conversation.id, question.id)
+        assertThat(dao.getConversation(conversation.id)?.preview).isEqualTo("标题 代码")
+    }
+
+    @Test
+    fun previewIsClearedWhenActiveBranchHasNoContentOrAttachment() = runBlocking {
+        val conversation = repository.createConversation()
+        val dao = database.chatDao()
+        val placeholder = repository.addAssistantPlaceholder(conversation.id)
+        dao.updatePreview(conversation.id, STALE_PREVIEW, 0)
+
+        assertThat(repository.activateBranch(conversation.id, placeholder.id)).isTrue()
+        assertThat(dao.getConversation(conversation.id)?.preview).isNull()
+    }
+
+    /** 旧实现：整会话读出来按 parentId 分组；分组顺序即 createdAt ASC, rowid ASC。 */
+    private fun expectedBranchInfos(
+        allMessages: List<MessageEntity>,
+        activeMessages: List<MessageEntity>,
+    ): Map<String, MessageBranchInfo> {
+        val siblingsByParent = allMessages.groupBy { it.parentId }
+        return activeMessages.mapNotNull { message ->
+            val siblings = siblingsByParent[message.parentId].orEmpty()
+            if (siblings.size < 2) return@mapNotNull null
+            val index = siblings.indexOfFirst { it.id == message.id }
+            if (index < 0) return@mapNotNull null
+            message.id to MessageBranchInfo(
+                index = index,
+                count = siblings.size,
+                previousId = siblings.getOrNull(index - 1)?.id,
+                nextId = siblings.getOrNull(index + 1)?.id,
+            )
+        }.toMap()
+    }
+
+    /** 旧实现：逐层取「最后一个子节点」走到叶。 */
+    private fun expectedLeafId(allMessages: List<MessageEntity>, messageId: String): String? {
+        var leaf = allMessages.firstOrNull { it.id == messageId } ?: return null
+        while (true) {
+            leaf = allMessages.lastOrNull { it.parentId == leaf.id } ?: break
+        }
+        return leaf.id
+    }
+
+    private fun message(
+        id: String,
+        conversationId: String,
+        parentId: String?,
+        content: String,
+        createdAt: Long,
+    ) = MessageEntity(
+        id = id,
+        conversationId = conversationId,
+        role = MessageRole.ASSISTANT,
+        content = content,
+        status = MessageStatus.COMPLETED,
+        createdAt = createdAt,
+        parentId = parentId,
+    )
+
+    private fun attachment(
+        id: String,
+        messageId: String,
+        kind: String,
+        fileName: String,
+        sortOrder: Int,
+    ) = AttachmentEntity(
+        id = id,
+        messageId = messageId,
+        kind = kind,
+        fileName = fileName,
+        mimeType = if (kind == AttachmentKind.IMAGE) "image/png" else "application/pdf",
+        sizeBytes = 1024,
+        localPath = attachmentStore.newFile(
+            messageId,
+            if (kind == AttachmentKind.IMAGE) "png" else "pdf",
+        ).absolutePath,
+        sortOrder = sortOrder,
+        createdAt = 1,
+    )
+
+    private companion object {
+        const val STALE_PREVIEW = "过期预览"
+    }
 }

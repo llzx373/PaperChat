@@ -62,6 +62,18 @@ interface ChatDao {
     @Query("SELECT * FROM messages WHERE conversationId = :conversationId ORDER BY createdAt ASC, rowid ASC")
     suspend fun getMessages(conversationId: String): List<MessageEntity>
 
+    /**
+     * 分支拓扑投影：算分支索引、兄弟与叶子只需要父子关系，别把整会话正文（单条最长 4 万字）读进堆。
+     *
+     * 顺序必须保持 `createdAt ASC, rowid ASC`：兄弟顺序、上一个 / 下一个的指向和「沿最后一个子节点
+     * 走到叶」的叶子选择都依赖它与 [getMessages] 一致。
+     */
+    @Query(
+        "SELECT id, parentId FROM messages WHERE conversationId = :conversationId " +
+            "ORDER BY createdAt ASC, rowid ASC",
+    )
+    suspend fun getMessageLinks(conversationId: String): List<MessageLink>
+
     @Query(
         "WITH RECURSIVE active_path(id, parentId, depth) AS (" +
             "SELECT id, parentId, 0 FROM messages WHERE id = (" +
@@ -134,6 +146,35 @@ interface ChatDao {
             "ORDER BY active_path.depth DESC",
     )
     suspend fun getActiveMessages(conversationId: String): List<MessageEntity>
+
+    /**
+     * 预览锚点：活动分支上「最深的、正文非空白或带附件」的消息，只取 id 与正文。
+     *
+     * 等价于原来把整条活动分支读出来后取最后一条满足条件的消息，但只回一行、一个字段；
+     * 附件只用 EXISTS 判断有无，命中后再按 id 取一次明细。
+     *
+     * `trim(content, char(...))` 用来在 SQL 里复刻 `String.isNotBlank()`：码点取自 Kotlin
+     * `Char.isWhitespace()`（JVM 上是 `Character.isWhitespace || Character.isSpaceChar`）。
+     * 少了这一步，只剩换行 / 空格 / 全角空格的流式占位消息会被当成「有内容」，预览就变了。
+     */
+    @Query(
+        "WITH RECURSIVE active_path(id, parentId, depth) AS (" +
+            "SELECT id, parentId, 0 FROM messages WHERE id = (" +
+            "SELECT activeLeafMessageId FROM conversations WHERE id = :conversationId" +
+            ") " +
+            "UNION ALL " +
+            "SELECT parent.id, parent.parentId, active_path.depth + 1 FROM messages AS parent " +
+            "JOIN active_path ON parent.id = active_path.parentId" +
+            ") " +
+            "SELECT messages.id AS id, messages.content AS content FROM messages " +
+            "JOIN active_path ON messages.id = active_path.id " +
+            "WHERE trim(messages.content, char(9, 10, 11, 12, 13, 28, 29, 30, 31, 32, 160, 5760, " +
+            "8192, 8193, 8194, 8195, 8196, 8197, 8198, 8199, 8200, 8201, 8202, 8232, 8233, 8239, " +
+            "8287, 12288)) != '' " +
+            "OR EXISTS (SELECT 1 FROM attachments a WHERE a.messageId = messages.id) " +
+            "ORDER BY active_path.depth ASC LIMIT 1",
+    )
+    suspend fun getActivePreviewMessage(conversationId: String): PreviewMessage?
 
     @Query(
         "SELECT conversationId, messageId FROM (" +

@@ -398,7 +398,8 @@ class ConversationRepository(
         conversationId: String,
         activeMessages: List<MessageEntity>,
     ): Map<String, MessageBranchInfo> {
-        val siblingsByParent = dao.getMessages(conversationId).groupBy { it.parentId }
+        // 只读 id/parentId：分支索引与兄弟数不需要正文，顺序仍是 createdAt ASC, rowid ASC。
+        val siblingsByParent = dao.getMessageLinks(conversationId).groupBy { it.parentId }
         return activeMessages.mapNotNull { message ->
             val siblings = siblingsByParent[message.parentId].orEmpty()
             if (siblings.size < 2) return@mapNotNull null
@@ -414,14 +415,18 @@ class ConversationRepository(
     }
 
     suspend fun activateBranch(conversationId: String, messageId: String): Boolean {
-        val allMessages = dao.getMessages(conversationId)
-        val target = allMessages.firstOrNull { it.id == messageId } ?: return false
-        var leaf = target
+        val links = dao.getMessageLinks(conversationId)
+        if (links.none { it.id == messageId }) return false
+        // 顺序与 getMessages 一致，所以同一个 parentId 后写入的会覆盖先前记录——取到的就是
+        // 原来逐层 `lastOrNull { it.parentId == leaf.id }` 的「最后一个子节点」。
+        val lastChildByParent = HashMap<String, String>()
+        links.forEach { link -> link.parentId?.let { lastChildByParent[it] = link.id } }
+        var leafId = messageId
         while (true) {
-            leaf = allMessages.lastOrNull { it.parentId == leaf.id } ?: break
+            leafId = lastChildByParent[leafId] ?: break
         }
         database.withTransaction {
-            dao.updateActiveLeaf(conversationId, leaf.id)
+            dao.updateActiveLeaf(conversationId, leafId)
             refreshPreview(conversationId, dao.getConversation(conversationId)?.updatedAt)
         }
         return true
@@ -505,10 +510,8 @@ class ConversationRepository(
     }
 
     private suspend fun refreshPreview(conversationId: String, updatedAt: Long? = null) {
-        val last = dao.getActiveMessages(conversationId)
-            .lastOrNull {
-                it.content.isNotBlank() || dao.getAttachments(it.id).isNotEmpty()
-            }
+        // 一条投影查询拿到活动分支上最深的有效消息，附件只按它的 id 取一次。
+        val last = dao.getActivePreviewMessage(conversationId)
         val attachments = last?.let { dao.getAttachments(it.id) }.orEmpty()
         val preview = when {
             last == null -> null

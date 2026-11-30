@@ -267,6 +267,56 @@ class ChatDaoTest {
     }
 
     @Test
+    fun messageLinksMirrorMessageOrderWithSameTimestampSiblings() {
+        runBlocking {
+            dao.insertConversation(conversation("c1"))
+            dao.insertMessage(message("root", "c1").copy(createdAt = 5))
+            dao.insertMessage(message("left", "c1").copy(parentId = "root", createdAt = 5))
+            dao.insertMessage(message("right", "c1").copy(parentId = "root", createdAt = 5))
+            dao.insertMessage(message("off-branch", "c1").copy(parentId = "left", createdAt = 4))
+
+            val links = dao.getMessageLinks("c1")
+
+            assertThat(links.map { it.id }).isEqualTo(dao.getMessages("c1").map { it.id })
+            assertThat(links.map { it.id })
+                .containsExactly("off-branch", "root", "left", "right")
+                .inOrder()
+            assertThat(links.map { it.parentId })
+                .containsExactly("left", null, "root", "root")
+                .inOrder()
+        }
+    }
+
+    @Test
+    fun activePreviewMessageSkipsBlankContentAndPrefersLeafAttachments() {
+        runBlocking {
+            dao.insertConversation(conversation("c1"))
+            dao.insertMessage(message("m1", "c1").copy(parentId = null, content = "第一问"))
+            dao.insertMessage(message("m2", "c1").copy(parentId = "m1", content = ""))
+            dao.insertMessage(message("m3", "c1").copy(parentId = "m2", content = " \n\t "))
+            // 不在活动分支上的消息不能影响预览。
+            dao.insertMessage(message("sibling", "c1").copy(parentId = "m1", content = "另一分支"))
+            dao.updateActiveLeaf("c1", "m3")
+
+            assertThat(dao.getActivePreviewMessage("c1")?.id).isEqualTo("m1")
+
+            dao.insertMessage(message("m4", "c1").copy(parentId = "m3", content = ""))
+            dao.insertAttachments(listOf(attachment("a1", "m4")))
+            dao.updateActiveLeaf("c1", "m4")
+
+            val attached = dao.getActivePreviewMessage("c1")
+            assertThat(attached?.id).isEqualTo("m4")
+            assertThat(attached?.content).isEmpty()
+
+            dao.deleteAttachments("m4")
+            assertThat(dao.getActivePreviewMessage("c1")?.id).isEqualTo("m1")
+
+            dao.updateActiveLeaf("c1", null)
+            assertThat(dao.getActivePreviewMessage("c1")).isNull()
+        }
+    }
+
+    @Test
     fun escapedLikeWildcardsSearchLiterally() {
         runBlocking {
             dao.insertConversation(conversation("percent").copy(title = "100% 完成"))
