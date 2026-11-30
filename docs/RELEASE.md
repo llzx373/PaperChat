@@ -204,6 +204,10 @@ Get-FileHash <apk> -Algorithm SHA256
 | `RELEASE_STORE_PASSWORD` | keystore 密码 |
 | `RELEASE_KEY_ALIAS` | key alias |
 | `RELEASE_KEY_PASSWORD` | key 密码 |
+| `AMAP_WEB_KEY` | 高德 Web 服务 Key，注入 `BuildConfig.AMAP_WEB_KEY`（地点搜索、静态地图等 HTTP 能力） |
+| `AMAP_ANDROID_SDK_KEY` | 高德 Android SDK Key，注入清单 `com.amap.api.v2.apikey`（`manifestPlaceholders["amapApiKey"]`，`3dmap` 地图渲染） |
+
+两个高德 secrets 是必需的：工作流在构建前校验，任一缺失（或只有空白字符）会立即失败并输出缺失项，不会进入构建、上传与 Release 创建步骤，从而避免产出地图与地点卡静默失效的正式包。构建时它们以 `-PamapWebKey` / `-PamapAndroidSdkKey` 传给 Gradle；CI 中没有 `.env`，Key 只来自这两个 secrets。
 
 Base64 编码示例：
 
