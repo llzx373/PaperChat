@@ -1094,16 +1094,24 @@ private fun MarkdownImageView(block: MdBlock.Image, modifier: Modifier = Modifie
     val colors = PaperTheme.colors
     val opener = LocalMarkdownImageOpener.current
     val uriHandler = LocalUriHandler.current
-    val supported = isSafeWebUrl(block.url) || block.url.startsWith("data:image/")
+    val loadable = com.paperchat.network.RemoteImagePolicy.isAllowed(block.url)
     var loading by remember(block.url) { mutableStateOf(true) }
     var failed by remember(block.url) { mutableStateOf(false) }
 
-    if (!supported) {
+    if (!loadable) {
         Text(
-            text = block.alt.ifBlank { "不支持的图片地址" },
+            text = if (isSafeWebUrl(block.url)) "未自动加载远程图片 · 打开链接" else "不支持的图片地址",
             style = MaterialTheme.typography.bodySmall,
-            color = colors.inkTertiary,
-            modifier = modifier,
+            color = if (isSafeWebUrl(block.url)) colors.accent else colors.inkTertiary,
+            modifier = modifier
+                .then(
+                    if (isSafeWebUrl(block.url)) {
+                        Modifier.clickable { uriHandler.openUri(block.url) }
+                    } else {
+                        Modifier
+                    },
+                )
+                .padding(vertical = 8.dp),
         )
         return
     }

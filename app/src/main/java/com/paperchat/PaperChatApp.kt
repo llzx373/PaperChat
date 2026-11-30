@@ -11,6 +11,7 @@ import com.amap.api.maps.MapsInitializer
 import com.paperchat.image.StableDiskCacheKeyInterceptor
 import com.paperchat.image.StableHttpKeyer
 import com.paperchat.network.NetworkSecurity
+import com.paperchat.network.RemoteImagePolicy
 import java.io.File
 
 class PaperChatApp : Application(), SingletonImageLoader.Factory {
@@ -26,8 +27,13 @@ class PaperChatApp : Application(), SingletonImageLoader.Factory {
     override fun newImageLoader(context: Context): ImageLoader = ImageLoader.Builder(context)
         .components {
             // 显式注册 OkHttp 网络加载器：自定义 ImageLoader 不能依赖隐式的网络能力（Release 裁剪后尤其不可靠），
-            // 漏注册会让所有 http(s) 图片加载失败。复用 sharedClient，不放松现有网络安全策略。
-            add(OkHttpNetworkFetcherFactory(callFactory = NetworkSecurity.sharedClient))
+            // 漏注册会让所有 http(s) 图片加载失败。远程图片单独套用 HTTPS / 非内网策略，
+            // 不影响可指向本机的 LLM 供应商端点。
+            add(
+                OkHttpNetworkFetcherFactory(
+                    callFactory = RemoteImagePolicy.secureClient(NetworkSecurity.sharedClient),
+                ),
+            )
             add(StableHttpKeyer())
             add(StableDiskCacheKeyInterceptor())
         }
