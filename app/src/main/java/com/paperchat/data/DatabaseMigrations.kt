@@ -539,6 +539,20 @@ object DatabaseMigrations {
         }
     }
 
+    /**
+     * R-08：会话页三条用量聚合都按 conversationId 过滤；补一个覆盖索引，
+     * 避免统计表变大后每次回答结束都全表扫描。
+     */
+    val MIGRATION_22_23 = object : Migration(22, 23) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL(
+                "CREATE INDEX IF NOT EXISTS " +
+                    "`index_usage_records_conversationId_messageId_requestKind` " +
+                    "ON `usage_records` (`conversationId`, `messageId`, `requestKind`)",
+            )
+        }
+    }
+
     val ALL = arrayOf(
         MIGRATION_1_2,
         MIGRATION_2_3,
@@ -561,5 +575,6 @@ object DatabaseMigrations {
         MIGRATION_19_20,
         MIGRATION_20_21,
         MIGRATION_21_22,
+        MIGRATION_22_23,
     )
 }

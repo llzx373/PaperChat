@@ -73,6 +73,9 @@ class DatabaseMigrationTest {
     @Test
     fun migratesFromVersion21To22() = verifyMigration(startVersion = 21)
 
+    @Test
+    fun migratesFromVersion22To23() = verifyMigration(startVersion = 22)
+
     private fun verifyMigration(startVersion: Int) = runBlocking {
         val name = "migration-$startVersion.db"
         context.deleteDatabase(name)
@@ -745,6 +748,17 @@ class DatabaseMigrationTest {
             db.execSQL(
                 "CREATE INDEX `index_library_documents_displayName` " +
                     "ON `library_documents` (`displayName`)",
+            )
+        }
+        if (version >= 21) {
+            db.execSQL("ALTER TABLE citations ADD COLUMN sourceConversationId TEXT")
+            db.execSQL("ALTER TABLE citations ADD COLUMN sourceMessageId TEXT")
+        }
+        if (version >= 22) {
+            db.execSQL("ALTER TABLE library_documents ADD COLUMN sourceUrl TEXT")
+            db.execSQL(
+                "CREATE INDEX `index_library_documents_sourceUrl` " +
+                    "ON `library_documents` (`sourceUrl`)",
             )
         }
     }

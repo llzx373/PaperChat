@@ -12,6 +12,7 @@ import kotlinx.serialization.Serializable
         Index("createdAt"),
         Index(value = ["providerId", "modelId"]),
         Index("messageId"),
+        Index(value = ["conversationId", "messageId", "requestKind"]),
     ],
 )
 data class UsageRecordEntity(
