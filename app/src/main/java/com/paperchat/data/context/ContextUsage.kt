@@ -42,6 +42,15 @@ data class ContextUsage(
 
     val overBudget: Boolean
         get() = limitTokens > 0 && usedTokens > limitTokens
+
+    /**
+     * 连模型真实窗口都放不下：输入与输出预留之和超过 contextWindow。
+     *
+     * `minKeep` 会无条件保留最新消息，可能绕过 80% 的自定义预算；此时重试没有意义，
+     * 应在发请求前直接失败，避免第二次付费请求。
+     */
+    val exceedsModelContext: Boolean
+        get() = contextWindow > 0 && usedTokens + outputReserve > contextWindow
 }
 
 data class ContextEstimate(

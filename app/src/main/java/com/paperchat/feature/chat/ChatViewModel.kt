@@ -3315,6 +3315,20 @@ class ChatViewModel(
                         if (isVisibleStream()) _state.update { it.copy(isCompacting = false) }
                     }
                 }
+                if (built.usage.exceedsModelContext) {
+                    val message = "当前消息超出模型上下文，请缩短问题、移除附件或新建会话"
+                    withContext(NonCancellable) {
+                        repository.updateAssistant(
+                            messageId = assistantId,
+                            content = content.toString(),
+                            reasoning = reasoning.toString(),
+                            status = MessageStatus.FAILED,
+                            error = message,
+                        )
+                    }
+                    if (isVisibleStream()) _state.update { it.copy(error = message) }
+                    return@launch
+                }
                 var apiMessages = built.messages
                 var failure: String? = null
                 var searchFailed = false
@@ -3480,6 +3494,10 @@ class ChatViewModel(
                                 recentToKeep = settings.compactRecentMessages,
                                 clarificationBlocks = clarificationBlocks,
                             )
+                            if (retry.usage.exceedsModelContext) {
+                                failure = "上下文过长，已省略较早消息仍超出模型窗口；请缩短问题、移除附件或新建会话"
+                                break
+                            }
                             apiMessages = retry.messages
                             if (isVisibleStream()) {
                                 _state.update {
