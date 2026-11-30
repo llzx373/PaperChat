@@ -816,7 +816,9 @@ class ChatViewModel(
                         historyOmittedMessages = (total - messages.size).coerceAtLeast(0),
                     )
                 }
-                refreshContextUsage()
+                // 流式回答每 5 秒落库一次，会让这个 Flow 重发；此处不必每次重读全量历史
+                // 估算 Token，等回答结束由 finally 统一刷新。
+                if (!_state.value.isStreaming) refreshContextUsage()
             }
         }
     }
@@ -3678,6 +3680,7 @@ class ChatViewModel(
                             streamingReasoning = "",
                         )
                     }
+                    refreshContextUsage(0)
                 }
             }
         }
