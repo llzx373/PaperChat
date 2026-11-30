@@ -36,6 +36,20 @@ class MarkdownParserPerformanceTest {
         )
     }
 
+    @Test
+    fun parsesLongSingleLineParagraphWithoutQuadraticScan() {
+        val paragraph = buildString {
+            repeat(20_000) { append('字') }
+            append(" 公式 ")
+            append("${'$'}x^2${'$'}")
+        }
+
+        val blocks = MarkdownParser.parse(paragraph)
+
+        assertThat(blocks).isNotEmpty()
+        assertThat(blocks.first()).isInstanceOf(MdBlock.Paragraph::class.java)
+    }
+
     private fun runStreaming(document: String, incremental: Boolean): List<MdBlock> {
         var parsed: ParsedMarkdown? = null
         var end = 0

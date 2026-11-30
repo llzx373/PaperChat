@@ -48,8 +48,8 @@ internal fun protectMath(markdown: String): MathProtectedMarkdown {
     }
 
     while (cursor < markdown.length) {
-        val lineStart = markdown.lineStart(cursor)
-        if (cursor == lineStart) {
+        // 判断是否在行首只需看前一个字符；原来的 lastIndexOf 回扫会让长段落退化成 O(n²)。
+        if (cursor == 0 || markdown[cursor - 1] == '\n') {
             val activeFence = fence
             if (activeFence != null) {
                 val lineEnd = markdown.lineEnd(cursor)
@@ -153,7 +153,6 @@ private data class Fence(val marker: Char, val length: Int) {
     }
 }
 
-private fun String.lineStart(index: Int): Int = lastIndexOf('\n', (index - 1).coerceAtLeast(0)) + 1
 private fun String.lineEnd(index: Int): Int = indexOf('\n', index).let { if (it < 0) length else it }
 private fun String.nextLine(index: Int): Int = indexOf('\n', index).let { if (it < 0) length else it + 1 }
 private fun String.runLength(start: Int, char: Char): Int {

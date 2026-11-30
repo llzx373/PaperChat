@@ -256,7 +256,8 @@ object MarkdownParser {
         if (count == 0 || previous.blockEnds.size != previous.blocks.size) return 0
         val tailStart = previous.blockEnds[count - 1]
         if (tailStart <= 0 || tailStart > source.length || tailStart > previous.source.length) return 0
-        return if (source.startsWith(previous.source.substring(0, tailStart))) count else 0
+        // regionMatches 直接比较，避免每次流式更新都复制一份旧前缀。
+        return if (source.regionMatches(0, previous.source, 0, tailStart)) count else 0
     }
 
     private fun readBlocks(document: Document, sourceOffset: Int): ParsedMarkdown {
