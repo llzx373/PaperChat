@@ -916,9 +916,9 @@ C-8（FR-MAP-16 会话包导出地图图片）已交付，见上文「FR-MAP-16 
 - 权限最小化：`INTERNET`、`ACCESS_NETWORK_STATE`；相册 / 文件用系统选择器，相机调用系统相机。
 - 外部链接仅允许 HTTP / HTTPS，拒绝 `intent://`、`file://`。
 - 首次启动展示说明；首次开启搜索展示隐私提示；回答底部标注 AI 生成内容。
-- 地图能力跟随搜索开关与专家「搜索」「地图」规则：触发时才把查询词、坐标与静态图请求发送给高德（`restapi.amap.com`），披露范围见 [PRIVACY.md](./PRIVACY.md) §3.1。
+- 地图能力跟随搜索开关与专家「搜索」「地图」规则，并以用户显式同意高德地图隐私政策为前提：未同意时应用不创建原生地图、不加载地点 / 路线缩略图（不发起静态图请求），也不向模型声明 `map_search` / `route_plan` / `geocode`；从顶栏会话地图、地点 / 路线卡或设置 → 搜索服务 →「在地图上选点」再点一次会重新弹出同一个同意说明。同意后才把查询词、坐标与静态图请求发送给高德（`restapi.amap.com`），披露范围见 [PRIVACY.md](./PRIVACY.md) §3.1。同意状态（`SettingsStore.amapPrivacyDecided` / `amapPrivacyAgreed`）只保存本机设置，不写入 Room、日志、Markdown 导出与 `.paperchat` 备份。
 - 不申请定位权限；「地理参照」是手动填写的城市（可选经纬度），只保存在本机并写入系统提示供模型理解「附近」。
-- 高德 SDK 的隐私合规初始化统一在 `PaperChatApp.onCreate`（`MapsInitializer.updatePrivacyShow` / `updatePrivacyAgree`），早于任何 `MapView` 创建。
+- 高德 SDK 的隐私合规初始化统一在 `PaperChatApp.onCreate`（`MapPrivacy.prepare` → `MapsInitializer.updatePrivacyShow` / `updatePrivacyAgree`），早于任何 `MapView` 创建；agree 值按用户的选择传入（`SettingsStore.amapPrivacyAgreed`），未同意时为 `false`，不替用户同意。
 - 高德 `3dmap` 是纯 JAR、不含 `AndroidManifest.xml`，合并清单仍只有 `INTERNET` 与 `ACCESS_NETWORK_STATE`，未新增权限。
 - 交互地图由 `3dmap` 在应用内渲染，SDK 会连接高德服务加载瓦片；「高德地图」水印、审图号与版权信息不裁剪、不遮挡、不加滤镜消除。
 
