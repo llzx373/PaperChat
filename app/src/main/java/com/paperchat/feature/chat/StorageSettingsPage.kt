@@ -30,7 +30,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.paperchat.data.StorageUsage
 import com.paperchat.data.backup.BackupRestoreMode
@@ -137,6 +140,10 @@ fun StorageSettingsPage(
                     color = colors.accent,
                 )
             }
+            backupState.notice?.let { notice ->
+                Spacer(Modifier.height(12.dp))
+                NoticeRow(text = notice, onDismiss = onClearBackupNotice)
+            }
 
             Spacer(Modifier.height(38.dp))
             PaperSectionTitle("本机存储")
@@ -168,11 +175,6 @@ fun StorageSettingsPage(
             settingsNotice?.let { notice ->
                 Spacer(Modifier.height(14.dp))
                 NoticeRow(text = notice, onDismiss = onClearNotice)
-            }
-
-            backupState.notice?.let { notice ->
-                Spacer(Modifier.height(14.dp))
-                NoticeRow(text = notice, onDismiss = onClearBackupNotice)
             }
         }
     }
@@ -229,7 +231,9 @@ private fun NoticeRow(text: String, onDismiss: () -> Unit) {
             text = text,
             style = MaterialTheme.typography.bodySmall,
             color = colors.inkTertiary,
-            modifier = Modifier.weight(1f),
+            modifier = Modifier
+                .weight(1f)
+                .semantics { liveRegion = LiveRegionMode.Polite },
         )
         PaperTextButton(
             text = "知道了",
