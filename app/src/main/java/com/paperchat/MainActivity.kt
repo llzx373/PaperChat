@@ -76,6 +76,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // 只关闭最近任务（Recents）缩略图，不阻止用户主动截图；未使用 FLAG_SECURE（会禁掉用户截图/录屏）。
+        setRecentsScreenshotEnabled(false)
         animatorsEnabled.value = MotionPolicy.animatorsEnabled()
         lowRamDevice.value = MotionPolicy.isLowRamDevice(this)
 
