@@ -3263,6 +3263,8 @@ class ChatViewModel(
                     repository.getConversation(conversationId)?.expertId
                         ?.let { expertRepository.getExpert(it) }
                 }
+                // 一次发送内可能因自动压缩/溢出重试多次构建请求；图片只读一次、只编码一次。
+                val preparedAttachmentCache = mutableMapOf<String, PreparedAttachment>()
                 var built = buildApiMessages(
                     history = history,
                     mode = mode,
@@ -3278,6 +3280,7 @@ class ChatViewModel(
                     capsules = repository.getContextCapsules(conversationId),
                     recentToKeep = settings.compactRecentMessages,
                     clarificationBlocks = clarificationBlocks,
+                    preparedAttachmentCache = preparedAttachmentCache,
                 )
                 val candidates = built.compactCandidates
                 if (candidates.isNotEmpty() && settings.autoCompactEnabled && settings.contextBudgetEnabled) {
@@ -3306,6 +3309,7 @@ class ChatViewModel(
                             capsules = repository.getContextCapsules(conversationId),
                             recentToKeep = settings.compactRecentMessages,
                             clarificationBlocks = clarificationBlocks,
+                            preparedAttachmentCache = preparedAttachmentCache,
                         )
                         if (isVisibleStream()) {
                             _state.update { it.copy(compactNotice = "已压缩 ${candidates.size} 条消息") }
@@ -3499,6 +3503,7 @@ class ChatViewModel(
                                 capsules = repository.getContextCapsules(conversationId),
                                 recentToKeep = settings.compactRecentMessages,
                                 clarificationBlocks = clarificationBlocks,
+                                preparedAttachmentCache = preparedAttachmentCache,
                             )
                             if (retry.usage.exceedsModelContext) {
                                 failure = "上下文过长，已省略较早消息仍超出模型窗口；请缩短问题、移除附件或新建会话"
@@ -4964,6 +4969,7 @@ class ChatViewModel(
         recentToKeep: Int = 8,
         forceCompact: Boolean = false,
         clarificationBlocks: Map<String, String> = emptyMap(),
+        preparedAttachmentCache: MutableMap<String, PreparedAttachment>? = null,
     ): BuiltContext = withContext(Dispatchers.IO) {
         val searchActive = expertAllowsSearch(expert) && SearchMode.isOn(mode) && supportsTools
         val mapActive = expertAllowsMap(expert) && SearchMode.isOn(mode) && supportsTools
@@ -5026,7 +5032,10 @@ class ChatViewModel(
                 }
                 plan.keptMessages.forEach { message ->
                     val parts = if (message.role == MessageRole.USER) {
-                        prepareAttachments(attachments[message.id].orEmpty())
+                        prepareAttachments(
+                            attachments[message.id].orEmpty(),
+                            preparedAttachmentCache,
+                        )
                     } else {
                         emptyList()
                     }
@@ -5077,8 +5086,10 @@ class ChatViewModel(
 
     private fun prepareAttachments(
         attachments: List<AttachmentEntity>,
+        cache: MutableMap<String, PreparedAttachment>? = null,
     ): List<PreparedAttachment> = attachments.mapNotNull { attachment ->
-        if (AttachmentKind.isImage(attachment.kind)) {
+        cache?.get(attachment.id)?.let { return@mapNotNull it }
+        val prepared = if (AttachmentKind.isImage(attachment.kind)) {
             val path = attachment.sendPath ?: attachment.localPath
             val bytes = runCatching { File(path).readBytes() }.getOrNull()
                 ?: return@mapNotNull null
@@ -5096,6 +5107,8 @@ class ChatViewModel(
                 truncated = attachment.textTruncated,
             )
         }
+        cache?.put(attachment.id, prepared)
+        prepared
     }
 
     private fun userContentWithDocuments(
