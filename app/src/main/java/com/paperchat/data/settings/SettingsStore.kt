@@ -543,8 +543,21 @@ class SettingsStore(
         darkMode = settings.darkMode
         fontScale = settings.fontScale
         chatButtonOpacity = settings.chatButtonOpacity
-        chatBackgroundUri = restoredChatBackgroundUri.orEmpty()
-        chatBackgroundBlur = settings.chatBackgroundBlur
+        // MERGE 与其它设置一致采用「本地优先」：本地已有背景时不动背景与模糊度，
+        // 只有本地为空且备份确实带背景时才导入。
+        val localBackgroundUri = chatBackgroundUri
+        val adoptsRestoredBackground = replace ||
+            (localBackgroundUri.isBlank() && !restoredChatBackgroundUri.isNullOrBlank())
+        chatBackgroundUri = when {
+            replace -> restoredChatBackgroundUri.orEmpty()
+            localBackgroundUri.isNotBlank() -> localBackgroundUri
+            else -> restoredChatBackgroundUri.orEmpty()
+        }
+        chatBackgroundBlur = if (adoptsRestoredBackground) {
+            settings.chatBackgroundBlur
+        } else {
+            chatBackgroundBlur
+        }
         motionScale = settings.motionScale
         pageTransitionStyle = PageTransitionStyle.fromId(settings.pageTransitionStyle)
         contextBudgetEnabled = settings.contextBudgetEnabled

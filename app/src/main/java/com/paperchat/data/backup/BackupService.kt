@@ -196,7 +196,9 @@ class BackupService(
                         replace = mode == BackupRestoreMode.REPLACE,
                         restoredChatBackgroundUri = restorePlan.chatBackgroundUri,
                     )
-                    cleanupChatBackgrounds(restorePlan.chatBackgroundUri)
+                    // 用恢复后的实际设置清理：MERGE 保留本地背景时不会误删本机文件，
+                    // 同时能删掉恢复过程中写出但未被采用的背景副本。
+                    cleanupChatBackgrounds(settingsStore.chatBackgroundUri)
                 } catch (error: Exception) {
                     throw BackupException("数据已恢复，但设置或旧文件清理失败，请重启应用后检查", error)
                 }
