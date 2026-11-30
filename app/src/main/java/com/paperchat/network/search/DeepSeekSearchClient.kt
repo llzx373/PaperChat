@@ -1,5 +1,6 @@
 package com.paperchat.network.search
 
+import com.paperchat.network.await
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -54,7 +55,7 @@ class DeepSeekSearchClient(
             .build()
 
         try {
-            client.newCall(request).execute().use { response ->
+            client.newCall(request).await().use { response ->
                 val body = response.body.string()
                 if (!response.isSuccessful) {
                     return@use SearchOutcome.Failed(
@@ -112,7 +113,7 @@ class DeepSeekSearchClient(
             .build()
 
         try {
-            client.newCall(request).execute().use { response ->
+            client.newCall(request).await().use { response ->
                 if (!response.isSuccessful) return@use null
                 val body = response.body.string()
                 val root = runCatching { json.parseToJsonElement(body).jsonObject }.getOrNull()

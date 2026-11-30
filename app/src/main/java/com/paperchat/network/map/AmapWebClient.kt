@@ -1,6 +1,7 @@
 package com.paperchat.network.map
 
 import com.paperchat.network.NetworkSecurity
+import com.paperchat.network.await
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
@@ -268,7 +269,7 @@ class AmapWebClient(
 
         val request = Request.Builder().url(url).get().build()
         try {
-            client.newCall(request).execute().use { response ->
+            client.newCall(request).await().use { response ->
                 if (!response.isSuccessful) {
                     return@use MapOutcome.Failed(amapErrorMessage(null, "HTTP ${response.code}"))
                 }
@@ -307,7 +308,7 @@ class AmapWebClient(
 
         val request = Request.Builder().url(url).get().build()
         try {
-            client.newCall(request).execute().use { response ->
+            client.newCall(request).await().use { response ->
                 val body = response.body.string()
                 if (!response.isSuccessful) {
                     return@use MapOutcome.Failed(amapErrorMessage(null, "HTTP ${response.code}"))

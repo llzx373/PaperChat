@@ -55,17 +55,27 @@ class SearchService(
         if (!config.fetchContent || config.kind != SearchKind.DEEPSEEK) return emptyMap()
         if (config.deepSeekApiKey.isBlank()) return emptyMap()
 
-        return coroutineScope {
-            results.take(3).map { result ->
-                async {
-                    val content = deepSeek.fetchContent(
-                        apiKey = config.deepSeekApiKey,
-                        baseUrl = config.deepSeekBaseUrl,
-                        url = result.url,
-                    )
-                    if (content.isNullOrBlank()) null else result.url to content
+        return try {
+            withTimeout(config.timeoutMs) {
+                coroutineScope {
+                    results.take(3).map { result ->
+                        async {
+                            val content = deepSeek.fetchContent(
+                                apiKey = config.deepSeekApiKey,
+                                baseUrl = config.deepSeekBaseUrl,
+                                url = result.url,
+                            )
+                            if (content.isNullOrBlank()) null else result.url to content
+                        }
+                    }.awaitAll().filterNotNull().toMap()
                 }
-            }.awaitAll().filterNotNull().toMap()
+            }
+        } catch (timeout: TimeoutCancellationException) {
+            emptyMap()
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (_: Exception) {
+            emptyMap()
         }
     }
 }
