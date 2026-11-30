@@ -20,6 +20,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.zIndex
@@ -257,10 +258,17 @@ private fun transitionEdge(
     else -> width * (1f - progress)
 }.coerceIn(0f, width)
 
+/**
+ * 转场进行中拦住两层页面上的指针事件。
+ *
+ * 必须用 [PointerEventPass.Initial]（父→子派发）而不是默认的 `Main`（子→父）：Main pass 里
+ * 子页面的 clickable 先拿到事件，会在父层消费之前就判定为一次点击，表现为转场期间点一下
+ * 就穿进新页面。改成 Initial 后父层先 consume，子页面收到时已是 consumed，点击不再生效。
+ */
 private fun Modifier.blockPointerInput(): Modifier = pointerInput(Unit) {
     awaitPointerEventScope {
         while (true) {
-            awaitPointerEvent().changes.forEach { it.consume() }
+            awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
         }
     }
 }

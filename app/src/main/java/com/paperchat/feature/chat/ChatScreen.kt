@@ -51,6 +51,7 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -222,6 +223,14 @@ fun ChatScreen(
     }
     // R-07：来源区展开状态由页面持有，进阅读页再返回时不会回到「只显示 2 条」。
     val expandedSourceMessageIds = remember { mutableStateMapOf<String, Unit>() }
+    // R-03：查找栏 / 查询词 / 长回答目录展开也是页面内状态，但 ChatPage 会随页面转场离开组合
+    // 被销毁（滚动位置由 listState 自己保存）。这里由宿主层持有并 rememberSaveable，
+    // 进设置 / 会话列表 / 阅读页再回来时原样恢复，旋转与进程回收同样不丢。
+    val chatFindOpen = rememberSaveable { mutableStateOf(false) }
+    val chatFindQuery = rememberSaveable { mutableStateOf("") }
+    val chatExpandedOutlineMessageId = rememberSaveable { mutableStateOf<String?>(null) }
+    // 这份查找状态属于哪个会话：换了会话就不再恢复，别把上一场的查询带进新会话。
+    val chatFindConversationId = rememberSaveable { mutableStateOf<String?>(null) }
     // R-13：从 PDF 阅读页「问这一页 / 引用到输入框」返回时，把焦点送回输入框（光标在末尾）。
     var composerFocusSignal by remember { mutableIntStateOf(0) }
     // R-13：阅读页的页面参数存 saveable，旋转 / 进程回收后仍回到同一个 PDF（页码由偏好恢复）。
@@ -568,6 +577,10 @@ fun ChatScreen(
                             state = state,
                             viewModel = viewModel,
                             listState = listState,
+                            findOpenState = chatFindOpen,
+                            findQueryState = chatFindQuery,
+                            expandedOutlineMessageIdState = chatExpandedOutlineMessageId,
+                            findConversationIdState = chatFindConversationId,
                             showConversationMenu = !twoPane,
                             animatePaneSwap = twoPane,
                             emergedMessageIds = emergedMessageIds.keys,
@@ -1209,6 +1222,15 @@ private fun ChatPage(
     state: ChatUiState,
     viewModel: ChatViewModel,
     listState: LazyListState,
+    /**
+     * R-03：查找栏、查询词、长回答目录展开的状态由 `ChatScreen` 持有并 rememberSaveable，
+     * 离开对话页（设置 / 会话列表 / 阅读页）再返回时不会丢。
+     */
+    findOpenState: MutableState<Boolean>,
+    findQueryState: MutableState<String>,
+    expandedOutlineMessageIdState: MutableState<String?>,
+    /** R-03：这份查找状态属于哪个会话；换会话后不再恢复，避免带着上一场的查询进新会话。 */
+    findConversationIdState: MutableState<String?>,
     showConversationMenu: Boolean = true,
     animatePaneSwap: Boolean = false,
     emergedMessageIds: Set<String>,
@@ -1291,10 +1313,11 @@ private fun ChatPage(
     // R-02：从摘抄本跳回来时只高亮整条消息，1.4 秒后自动撤掉。
     var highlightedMessageId by remember { mutableStateOf<String?>(null) }
 
-    // R-03：会话内查找。状态全部留在本页，不写 ViewModel / Room；关闭时只清查找态，
-    // 不动 listState，滚动位置留在原处。
-    var findOpen by remember { mutableStateOf(false) }
-    var findQuery by remember { mutableStateOf("") }
+    // R-03：会话内查找。状态不写 ViewModel / Room；关闭时只清查找态，不动 listState，
+    // 滚动位置留在原处。开关、查询词与目录展开由 ChatScreen 持有，进出别的页面后仍在；
+    // 命中结果是重算出来的，这里只留本轮会话里的缓存。
+    var findOpen by findOpenState
+    var findQuery by findQueryState
     var findHits by remember { mutableStateOf<List<FindHit>>(emptyList()) }
     var findIndex by remember { mutableIntStateOf(0) }
     var findSearching by remember { mutableStateOf(false) }
@@ -1302,7 +1325,7 @@ private fun ChatPage(
     var findEvaluatedQuery by remember { mutableStateOf("") }
     var findSeq by remember { mutableIntStateOf(0) }
     // 同一时刻只展开一条消息的目录（查找栏打开时强制收起，二者互斥）。
-    var expandedOutlineMessageId by remember { mutableStateOf<String?>(null) }
+    var expandedOutlineMessageId by expandedOutlineMessageIdState
     val findFocusRequester = remember { FocusRequester() }
     val findQueryNormalized = normalizeFindQuery(findQuery)
     val findableMessages = remember(messages, state.streamingMessageId) {
@@ -1341,11 +1364,18 @@ private fun ChatPage(
         highlightedMessageId = messageId
     }
 
+    // 从别的页面返回时恢复出来的查找栏不主动抢焦点、不弹键盘：用户只是回到对话页，
+    // 不想被键盘顶走半屏；只有本次亲手打开查找栏才这么做。
+    var findFocusFromRestore by remember { mutableStateOf(findOpen) }
     LaunchedEffect(findOpen) {
         if (findOpen) {
-            androidx.compose.runtime.withFrameNanos { }
-            runCatching { findFocusRequester.requestFocus() }
-            keyboard?.show()
+            if (findFocusFromRestore) {
+                findFocusFromRestore = false
+            } else {
+                androidx.compose.runtime.withFrameNanos { }
+                runCatching { findFocusRequester.requestFocus() }
+                keyboard?.show()
+            }
         }
     }
 
@@ -1512,8 +1542,15 @@ private fun ChatPage(
         lastMessageCount = messages.size
         unreadCount = 0
         // R-03：会话切换（含新建会话）时关掉查找栏并清空结果，不带着上一场的查询进新会话。
-        closeFindBar()
-        expandedOutlineMessageId = null
+        // 查找态改由 ChatScreen 持有后，重新进入对话页也会跑一遍这里 —— 只有会话真的换了
+        // 才清，否则返回对话页时会把刚恢复的查找栏当场关掉。会话还没加载出来（null）时
+        // 先不判断，免得进程回收后刚恢复的查找栏被误清。
+        val conversationId = state.conversationId
+        if (conversationId != null && findConversationIdState.value != conversationId) {
+            findConversationIdState.value = conversationId
+            closeFindBar()
+            expandedOutlineMessageId = null
+        }
     }
 
     // 分支切换会整体换掉当前分支的消息集合：这时也关查找栏；向上加载更多只是往前追加、
