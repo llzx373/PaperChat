@@ -134,8 +134,17 @@ class AppContainer(context: Context) {
 
     fun recoverLocalData() {
         runCatching { database.close() }
+        // 数据库重置后资料架记录已不存在；先把资料原文改名保留，避免恢复流程不可逆删除。
+        // 改名失败的极端情况（例如存储已满）也不主动删除，至少不扩大损失。
+        val libraryDir = libraryStore.rootDir()
+        if (libraryDir.exists()) {
+            val rescue = java.io.File(
+                appContext.filesDir,
+                "library-recovered-${System.currentTimeMillis()}",
+            )
+            runCatching { libraryDir.renameTo(rescue) }
+        }
         check(appContext.deleteDatabase("paperchat.db")) { "无法重置数据库，请检查存储状态" }
         attachmentStore.clearAll()
-        libraryStore.clearAll()
     }
 }

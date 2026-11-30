@@ -1,5 +1,7 @@
 package com.paperchat.feature.chat
 
+import android.database.sqlite.SQLiteCantOpenDatabaseException
+import android.database.sqlite.SQLiteDatabaseCorruptException
 import android.net.Uri
 import android.util.Base64
 import androidx.lifecycle.ViewModel
@@ -272,9 +274,12 @@ class ChatViewModel(
 
     private fun isDatabaseFailure(error: Throwable): Boolean =
         generateSequence(error) { it.cause }.any { cause ->
-            cause is android.database.SQLException ||
-                cause.message?.contains("database", ignoreCase = true) == true ||
-                cause.message?.contains("disk image", ignoreCase = true) == true
+            // 只把真正无法打开的库视为损坏。SQLiteFullException / SQLiteDatabaseLockedException
+            // 同样继承 SQLException，但它们是可恢复的存储状态，不能触发不可逆的清库。
+            cause is SQLiteDatabaseCorruptException ||
+                cause is SQLiteCantOpenDatabaseException ||
+                cause.message?.contains("database disk image is malformed", ignoreCase = true) == true ||
+                cause.message?.contains("file is not a database", ignoreCase = true) == true
         }
 
     private fun isServiceReady(active: ActiveProvider?): Boolean =
