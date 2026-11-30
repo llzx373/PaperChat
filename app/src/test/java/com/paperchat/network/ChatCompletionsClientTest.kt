@@ -151,6 +151,25 @@ class ChatCompletionsClientTest {
     }
 
     @Test
+    fun streamErrorEventFailsInsteadOfCompleting() = runBlocking {
+        server.enqueue(
+            sse(
+                """
+                data: {"choices":[{"delta":{"content":"partial"}}]}
+                data: {"error":{"message":"quota"}}
+                data: [DONE]
+                """.trimIndent(),
+            ),
+        )
+
+        val events = collect("m")
+
+        assertThat(events.filterIsInstance<ChatStreamEvent.Failed>().single().message)
+            .isEqualTo("quota")
+        assertThat(events.filterIsInstance<ChatStreamEvent.Completed>()).isEmpty()
+    }
+
+    @Test
     fun eofWithoutTerminalEventFailsInsteadOfCompleting() = runBlocking {
         server.enqueue(sse("data: {\"choices\":[{\"delta\":{\"content\":\"partial\"}}]}"))
 

@@ -155,7 +155,7 @@ class DeepSeekResponsesClient(
                         result["output"]?.jsonArray?.forEach { item ->
                             runCatching { item.jsonObject }.getOrNull()?.let { collectOutputItem(it) }
                         }
-                        completed = status == "completed"
+                        completed = status != "failed" && status != "incomplete"
                         finishReason = status
                     } else {
                         val source = response.body.source()
@@ -163,7 +163,10 @@ class DeepSeekResponsesClient(
                             val line = source.readUtf8Line() ?: break
                             if (line.isBlank() || !line.startsWith("data:")) continue
                             val data = line.removePrefix("data:").trim()
-                            if (data == "[DONE]") break
+                            if (data == "[DONE]") {
+                                completed = true
+                                break
+                            }
                             if (data.isEmpty()) continue
 
                             val event = runCatching {
@@ -208,7 +211,9 @@ class DeepSeekResponsesClient(
                                         totalKey = "total_tokens",
                                     )
                                     finishReason = result?.get("status")?.jsonPrimitive?.contentOrNull
-                                    completed = finishReason == "completed"
+                                    // 收到 response.completed 就代表流成功结束；部分兼容实现
+                                    // 会省略 status 或返回 succeeded，不能因此判失败。
+                                    completed = true
                                     if (completed) {
                                         if (calls.isNotEmpty()) {
                                             send(ChatStreamEvent.ToolCallsReady(calls.values.toList()))

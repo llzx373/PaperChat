@@ -151,7 +151,13 @@ class AnthropicClient(
                             val line = source.readUtf8Line() ?: break
                             if (line.isBlank() || !line.startsWith("data:")) continue
                             val data = line.removePrefix("data:").trim()
-                            if (data.isEmpty() || data == "[DONE]") continue
+                            if (data.isEmpty()) continue
+                            if (data == "[DONE]") {
+                                // 兼容只发 [DONE] 的 OpenAI→Anthropic 转换网关：
+                                // 它表示整条流成功结束，不应被当成“连接中断”。
+                                finished = true
+                                break
+                            }
 
                             val event = runCatching {
                                 json.parseToJsonElement(data).jsonObject

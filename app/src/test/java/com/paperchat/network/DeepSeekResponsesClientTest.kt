@@ -76,6 +76,35 @@ class DeepSeekResponsesClientTest {
     }
 
     @Test
+    fun acceptsDoneWithoutCompletedEvent() = runBlocking {
+        server.enqueue(
+            sse(
+                """
+                data: {"type":"response.output_text.delta","delta":"答案"}
+                data: [DONE]
+                """.trimIndent(),
+            ),
+        )
+
+        val events = collect("m")
+
+        assertThat(events.filterIsInstance<ChatStreamEvent.Delta>().map { it.text })
+            .containsExactly("答案")
+        assertThat(events.filterIsInstance<ChatStreamEvent.Completed>()).hasSize(1)
+        assertThat(events.filterIsInstance<ChatStreamEvent.Failed>()).isEmpty()
+    }
+
+    @Test
+    fun acceptsCompletedEventWithoutStatus() = runBlocking {
+        server.enqueue(sse("""data: {"type":"response.completed","response":{"output":[]}}"""))
+
+        val events = collect("m")
+
+        assertThat(events.filterIsInstance<ChatStreamEvent.Completed>()).hasSize(1)
+        assertThat(events.filterIsInstance<ChatStreamEvent.Failed>()).isEmpty()
+    }
+
+    @Test
     fun sendsInputImagePart() = runBlocking {
         server.enqueue(sse("data: {\"type\":\"response.completed\",\"response\":{\"status\":\"completed\",\"output\":[]}}"))
 

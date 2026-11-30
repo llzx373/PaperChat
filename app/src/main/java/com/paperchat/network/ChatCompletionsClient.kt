@@ -153,6 +153,11 @@ class ChatCompletionsClient(
                         val root = runCatching {
                             json.parseToJsonElement(response.body.string()).jsonObject
                         }.getOrNull()
+                        root?.readErrorMessage()?.let { message ->
+                            send(ChatStreamEvent.Failed(message))
+                            close()
+                            return@launch
+                        }
                         usage = root?.readUsage(
                             inputKey = "prompt_tokens",
                             outputKey = "completion_tokens",
@@ -201,6 +206,11 @@ class ChatCompletionsClient(
                             val root = runCatching {
                                 json.parseToJsonElement(data).jsonObject
                             }.getOrNull() ?: continue
+                            root.readErrorMessage()?.let { message ->
+                                send(ChatStreamEvent.Failed(message))
+                                close()
+                                return@launch
+                            }
                             root.readUsage(
                                 inputKey = "prompt_tokens",
                                 outputKey = "completion_tokens",
@@ -363,6 +373,10 @@ class ChatCompletionsClient(
             else -> detail?.take(200) ?: "请求失败（HTTP $code）"
         }
     }
+
+    private fun JsonObject.readErrorMessage(): String? = runCatching {
+        get("error")?.jsonObject?.get("message")?.jsonPrimitive?.contentOrNull
+    }.getOrNull()?.takeIf { it.isNotBlank() }
 
     private fun reasoningText(payload: JsonObject?): String? =
         payload?.get("reasoning_content").textOrNull()

@@ -60,6 +60,25 @@ class AnthropicClientTest {
     }
 
     @Test
+    fun acceptsDoneWithoutMessageStop() = runBlocking {
+        server.enqueue(
+            sse(
+                """
+                data: {"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"答案"}}
+                data: [DONE]
+                """.trimIndent(),
+            ),
+        )
+
+        val events = collect("m")
+
+        assertThat(events.filterIsInstance<ChatStreamEvent.Delta>().map { it.text })
+            .containsExactly("答案")
+        assertThat(events.filterIsInstance<ChatStreamEvent.Completed>().single().finishReason).isNull()
+        assertThat(events.filterIsInstance<ChatStreamEvent.Failed>()).isEmpty()
+    }
+
+    @Test
     fun parsesToolUseBlocks() = runBlocking {
         server.enqueue(
             sse(
