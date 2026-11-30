@@ -66,7 +66,7 @@ class ConversationRepository(
      * `filesDir/attachments/<conversationId>/` 下的草稿文件当孤儿删掉。
      */
     suspend fun allAttachmentPaths(): Set<String> = (
-        dao.getAllAttachments().flatMap { listOfNotNull(it.localPath, it.sendPath) } +
+        dao.getAllAttachmentPaths() +
             database.draftDao().getAllAttachmentPaths()
         ).toSet()
 

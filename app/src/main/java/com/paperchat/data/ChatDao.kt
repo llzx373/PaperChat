@@ -232,6 +232,13 @@ interface ChatDao {
     @Query("SELECT * FROM attachments")
     suspend fun getAllAttachments(): List<AttachmentEntity>
 
+    /** 冷启动孤儿清理只需要路径；不要为了拿路径把最长 4 万字的 extractedText 读进堆。 */
+    @Query(
+        "SELECT localPath FROM attachments " +
+            "UNION SELECT sendPath FROM attachments WHERE sendPath IS NOT NULL",
+    )
+    suspend fun getAllAttachmentPaths(): List<String>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAttachments(attachments: List<AttachmentEntity>)
 

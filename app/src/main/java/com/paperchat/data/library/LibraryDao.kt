@@ -65,6 +65,10 @@ interface LibraryDao {
     @Query("SELECT * FROM library_documents")
     suspend fun getAll(): List<LibraryDocumentEntity>
 
+    /** 孤儿清理只需要路径；避免把每份资料的完整正文读进内存。 */
+    @Query("SELECT storedPath FROM library_documents")
+    suspend fun getAllStoredPaths(): List<String>
+
     @Query("SELECT COUNT(*) FROM library_documents")
     suspend fun count(): Int
 

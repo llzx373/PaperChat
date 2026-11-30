@@ -394,7 +394,7 @@ class LibraryRepository(
     suspend fun cleanupOrphans() = withContext(Dispatchers.IO) {
         // 上次进程在导入途中被杀会留下 cacheDir/library-import/*；这里一并清掉。
         runCatching { tempRoot.deleteRecursively() }
-        val known = dao.getAll().mapTo(mutableSetOf()) { it.storedPath }
+        val known = dao.getAllStoredPaths().toSet()
         store.cleanupOrphans(known)
     }
 
