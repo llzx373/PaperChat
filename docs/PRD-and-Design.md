@@ -366,14 +366,14 @@ v1.0 明确不做：
 
 #### FR-INPUT-05 资料架（R-06） `[x]`
 
-- 入口有三个：会话列表头部资料架图标（手机「会话」页 `ConversationsPage` 与宽屏左栏 `ConversationPane` 的 `PaperTopBar.end`）、设置 → 数据 → 资料架、输入区附件菜单「从资料架选择」（`fromChat = true`，点击一行即挂载并返回）。Header 与设置入口是 `fromChat = false`，只管理资料；附件菜单仅在专家启用附件、非编辑消息、非生成中、`attachmentsBusy == false` 时可用。
+- 入口有三个：会话列表头部资料架图标（手机「会话」页 `ConversationsPage` 与宽屏左栏 `ConversationPane` 的 `PaperTopBar.end`）、设置 → 数据 → 资料架、输入区附件菜单「从资料架选择」（`fromChat = true`，整行点击仍是预览，只有行尾「插入」或菜单「插入到当前会话」才挂载并返回）。Header 与设置入口是 `fromChat = false`，只管理资料；附件菜单仅在专家启用附件、非编辑消息、非生成中、`attachmentsBusy == false` 时可用。
 - 返回目标与挂载模式解耦：`PaperPage.Library(fromChat, returnTo)`，`returnTo` 取 `LibraryReturn.Chat / Settings / Conversations`。宽屏左栏入口给 `Chat`（左栏常驻，避免被 `twoPane` 的自动弹页规则先跳到 `Conversations` 再弹回），手机全页列表给 `Conversations`，设置给 `Settings`。`PaperPage.PdfReader` 同步携带 `libraryReturn`，从资料架阅读 PDF 后返回仍回到同一层。
 - 导入：`OpenMultipleDocuments`，一次最多 10 个，过滤 `.pdf` / `.docx` / `.txt` / `.md` / `.csv` / `.xlsx` / `.pptx`；单文件 ≤ 20MB；流程为「读元数据 → 复制临时文件 + SHA-256 → 哈希去重 → `DocumentTextExtractor` 提取文本 → 写入 `filesDir/library/<id>.<ext>` 与 Room」。
 - 与聊天附件共用解析：`AttachmentProcessor` 的文档文本提取抽成 `DocumentTextExtractor`（PDF 文本层判定见 `DocumentTextDensity`），资料架不复制第二套解析代码。
 - 扫描版 PDF（文本密度低于每页 30 字）与提取为空的文档拒绝入库，提示「未提取到文字，扫描版请直接在会话中发送」。
 - 配额：500 份 / 1GB（软上限），达到后拒绝并提示清理；不自动删除旧资料。同名不同哈希可并存。
 - 结果：成功 / 已存在 / 失败汇总，失败项列文件名与原因（行内展开，不弹窗）；进度「正在导入 2 / 5」，可取消（二次确认），取消删除本次新增的资料与临时文件。
-- 页面：顶栏返回 /「资料架」/「N 份 · X MB」/「导入」；搜索只匹配 `displayName` / `fileName`（防抖 250ms）；列表按 `COALESCE(lastUsedAt, createdAt)` 倒序；单行有格式徽标、显示名（2 行）、「大小 · 添加日期 · 使用 N 次」、文件丢失标记、更多菜单（预览 / 重命名 / 插入到当前会话 / 删除）。
+- 页面：顶栏返回 /「资料架」/「N 份 · X MB」/「导入」；搜索只匹配 `displayName` / `fileName`（防抖 250ms）；列表按 `COALESCE(lastUsedAt, createdAt)` 倒序；单行有格式徽标、显示名（2 行）、「大小 · 添加日期 · 使用 N 次」、文件丢失标记、行尾「插入」（仅 `fromChat = true` 时出现，`mountEnabled == false` 或文件丢失时禁用）与更多菜单（预览 / 重命名 / 插入到当前会话 / 删除）；整行点击固定走 `onPreview`，不随入口改变。
 - 预览复用 `DocumentAttachmentDialog` 纯文本对话框；重命名 1–120 字；删除二次确认「删除资料？已发送消息里的附件不受影响」。
 - 挂载：校验文件存在且 ≤ 20MB → 复制到 `attachments/<conversationId>/<UUID>.<ext>` → 以资料的 `extractedText` / `textTruncated` / `fileName` / `mimeType` 生成 `DraftAttachment` → 更新 `lastUsedAt` / `useCount`；不占图片配额，失败在输入区行内提示。
 - 复制而非引用：删除资料不影响历史消息，删除会话 / 清空全部不影响资料；启动清理只删资料目录中不在 `library_documents.storedPath` 的文件。
