@@ -148,7 +148,7 @@ private sealed interface PaperPage {
      * 挂载入口是输入区附件菜单。返回目标由 [returnTo] 决定，与 [fromChat] 解耦。
      */
     data class Library(
-        /** true = 点一行即挂载并回对话；管理入口一律 false。 */
+        /** true = 从对话进入：行尾给出「插入到当前会话」入口；行点击仍是预览，管理入口一律 false。 */
         val fromChat: Boolean = false,
         val returnTo: LibraryReturn = LibraryReturn.Settings,
     ) : PaperPage

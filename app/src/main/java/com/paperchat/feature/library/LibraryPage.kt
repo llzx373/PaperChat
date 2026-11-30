@@ -68,7 +68,10 @@ import java.util.Date
  *
  * 由 `ChatScreen` 放进 `PaperAdaptivePage` 的 760dp 阅读列；本组件不自带纸张背景。
  * 两种入口共用：`fromChat = false`（设置 → 数据 → 资料架）只管理资料；
- * `fromChat = true`（输入区附件菜单）点击一行即挂载并返回对话页。
+ * `fromChat = true`（输入区附件菜单）在行尾多给出「插入」按钮与菜单里的「插入到当前会话」。
+ *
+ * 整行点击与入口无关：始终预览正文，绝不直接挂载。挂载是不可逆性更高的动作，
+ * 只能由行尾的显式入口触发；`mountEnabled = false` 时这些入口禁用。
  */
 @Composable
 fun LibraryPage(
@@ -88,7 +91,9 @@ fun LibraryPage(
     /** 预览按 id 加载完整正文，列表状态本身不持有 extractedText。 */
     onPreview: (String) -> Unit = {},
     onDismissPreview: () -> Unit = {},
+    /** true = 从对话进入：行尾提供「插入」显式入口；不影响整行点击（行点击始终预览）。 */
     fromChat: Boolean = false,
+    /** false 时挂载入口禁用（专家未启用附件、编辑消息、生成中或附件处理中）。 */
     mountEnabled: Boolean = true,
 ) {
     val colors = PaperTheme.colors
@@ -364,6 +369,12 @@ private fun ImportReport(
     }
 }
 
+/**
+ * 资料架列表的一行。
+ *
+ * 整行点击只做预览，与入口无关——主操作不该随入口静默改变；挂载只走行尾的
+ * 「插入」按钮（仅 `showMount` 时出现）或菜单里的「插入到当前会话」。
+ */
 @Composable
 private fun LibraryRow(
     document: LibraryDocumentEntity,
@@ -395,9 +406,7 @@ private fun LibraryRow(
             .clickable(
                 role = Role.Button,
                 enabled = !missing,
-                onClick = {
-                    if (showMount && mountEnabled) onMount() else onPreview()
-                },
+                onClick = onPreview,
             )
             .padding(vertical = 12.dp),
         verticalAlignment = Alignment.Top,
@@ -429,6 +438,16 @@ private fun LibraryRow(
             PaperTextButton(
                 text = "阅读",
                 onClick = onReadPdf,
+                color = colors.accent,
+                style = MaterialTheme.typography.labelMedium,
+            )
+        }
+        if (showMount) {
+            // 从对话进入时给挂载一个比菜单更显眼的落点；它不改变整行点击。
+            PaperTextButton(
+                text = "插入",
+                onClick = onMount,
+                enabled = mountEnabled && !missing,
                 color = colors.accent,
                 style = MaterialTheme.typography.labelMedium,
             )

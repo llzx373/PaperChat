@@ -1,5 +1,10 @@
 package com.paperchat.feature.library
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -20,7 +25,8 @@ import java.io.File
 import java.util.UUID
 
 /**
- * R-06：资料架页面的 Compose 行为——空状态、搜索、预览、重命名、删除确认、挂载入口。
+ * R-06：资料架页面的 Compose 行为——空状态、搜索、预览、重命名、删除确认、
+ * 行点击与挂载入口的分离（行点击只预览，插入只走显式入口）、缺失文件。
  */
 @RunWith(AndroidJUnit4::class)
 class LibraryPageTest {
@@ -112,13 +118,15 @@ class LibraryPageTest {
     }
 
     @Test
-    fun previewOpensDocumentTextDialog() {
+    fun rowClickPreviewsDocumentTextDialog() {
         val document = document("d1", displayName = "注意力论文", text = "论文正文内容")
         compose.setContent {
+            var preview by remember { mutableStateOf<LibraryDocumentEntity?>(null) }
             PaperChatTheme(motionScale = 0f) {
                 LibraryPage(
                     state = LibraryUiState(
                         documents = listOf(document),
+                        preview = preview,
                         totalCount = 1,
                         totalBytes = document.sizeBytes,
                     ),
@@ -132,12 +140,14 @@ class LibraryPageTest {
                     onRename = { _, _ -> },
                     onDelete = {},
                     onMount = {},
+                    onPreview = { preview = document },
+                    onDismissPreview = { preview = null },
                 )
             }
         }
 
-        compose.onNodeWithContentDescription("更多操作").performClick()
-        compose.onNodeWithText("预览").performClick()
+        // 整行点击就是预览；入口不同不会换成别的动作。
+        compose.onNodeWithText("注意力论文").performClick()
 
         compose.onNodeWithText("论文正文内容").assertExists()
         compose.onNodeWithContentDescription("关闭").performClick()
@@ -223,19 +233,53 @@ class LibraryPageTest {
     }
 
     @Test
-    fun mountEntryOnlyAppearsInChatModeAndReturnsSelection() {
+    fun chatModeRowClickPreviewsInsteadOfMounting() {
+        var previewedId: String? = null
         var mountedId: String? = null
         val document = document("d1", displayName = "注意力论文")
-        val state = LibraryUiState(
-            documents = listOf(document),
-            totalCount = 1,
-            totalBytes = document.sizeBytes,
-        )
-
         compose.setContent {
             PaperChatTheme(motionScale = 0f) {
                 LibraryPage(
-                    state = state,
+                    state = LibraryUiState(
+                        documents = listOf(document),
+                        totalCount = 1,
+                        totalBytes = document.sizeBytes,
+                    ),
+                    fromChat = true,
+                    mountEnabled = true,
+                    onBack = {},
+                    onQueryChange = {},
+                    onClearQuery = {},
+                    onImport = {},
+                    onCancelImport = {},
+                    onDismissReport = {},
+                    onClearNotice = {},
+                    onRename = { _, _ -> },
+                    onDelete = {},
+                    onMount = { mountedId = it },
+                    onPreview = { previewedId = it },
+                )
+            }
+        }
+
+        compose.onNodeWithText("注意力论文").performClick()
+
+        compose.runOnIdle { assertThat(previewedId).isEqualTo("d1") }
+        assertThat(mountedId).isNull()
+    }
+
+    @Test
+    fun insertEntryMountsFromRowButtonAndMenu() {
+        var mountedId: String? = null
+        val document = document("d1", displayName = "注意力论文")
+        compose.setContent {
+            PaperChatTheme(motionScale = 0f) {
+                LibraryPage(
+                    state = LibraryUiState(
+                        documents = listOf(document),
+                        totalCount = 1,
+                        totalBytes = document.sizeBytes,
+                    ),
                     fromChat = true,
                     mountEnabled = true,
                     onBack = {},
@@ -252,15 +296,115 @@ class LibraryPageTest {
             }
         }
 
-        compose.onNodeWithText("注意力论文").performClick()
-        assertThat(mountedId).isEqualTo("d1")
+        // 挂载只由行尾「插入」这类显式入口触发。
+        compose.onNodeWithText("插入").performClick()
+        compose.runOnIdle { assertThat(mountedId).isEqualTo("d1") }
 
         compose.onNodeWithContentDescription("更多操作").performClick()
         compose.onNodeWithText("插入到当前会话").assertExists()
     }
 
     @Test
-    fun missingFileIsMarkedAndMountIsDisabled() {
+    fun managementEntryHasNoInsertEntry() {
+        val document = document("d1", displayName = "注意力论文")
+        compose.setContent {
+            PaperChatTheme(motionScale = 0f) {
+                LibraryPage(
+                    state = LibraryUiState(
+                        documents = listOf(document),
+                        totalCount = 1,
+                        totalBytes = document.sizeBytes,
+                    ),
+                    fromChat = false,
+                    onBack = {},
+                    onQueryChange = {},
+                    onClearQuery = {},
+                    onImport = {},
+                    onCancelImport = {},
+                    onDismissReport = {},
+                    onClearNotice = {},
+                    onRename = { _, _ -> },
+                    onDelete = {},
+                    onMount = {},
+                )
+            }
+        }
+
+        compose.onNodeWithText("注意力论文").assertExists()
+        compose.onNodeWithText("插入").assertDoesNotExist()
+
+        compose.onNodeWithContentDescription("更多操作").performClick()
+        compose.onNodeWithText("插入到当前会话").assertDoesNotExist()
+    }
+
+    @Test
+    fun disabledMountKeepsInsertEntryInert() {
+        var mountedId: String? = null
+        val document = document("d1", displayName = "注意力论文")
+        compose.setContent {
+            PaperChatTheme(motionScale = 0f) {
+                LibraryPage(
+                    state = LibraryUiState(
+                        documents = listOf(document),
+                        totalCount = 1,
+                        totalBytes = document.sizeBytes,
+                    ),
+                    fromChat = true,
+                    mountEnabled = false,
+                    onBack = {},
+                    onQueryChange = {},
+                    onClearQuery = {},
+                    onImport = {},
+                    onCancelImport = {},
+                    onDismissReport = {},
+                    onClearNotice = {},
+                    onRename = { _, _ -> },
+                    onDelete = {},
+                    onMount = { mountedId = it },
+                )
+            }
+        }
+
+        compose.onNodeWithText("插入").assertIsNotEnabled()
+        assertThat(mountedId).isNull()
+    }
+
+    @Test
+    fun readPdfEntryOpensReader() {
+        var readId: String? = null
+        val document = document("d1", displayName = "可读论文")
+        compose.setContent {
+            PaperChatTheme(motionScale = 0f) {
+                LibraryPage(
+                    state = LibraryUiState(
+                        documents = listOf(document),
+                        totalCount = 1,
+                        totalBytes = document.sizeBytes,
+                    ),
+                    onBack = {},
+                    onQueryChange = {},
+                    onClearQuery = {},
+                    onImport = {},
+                    onCancelImport = {},
+                    onDismissReport = {},
+                    onClearNotice = {},
+                    onRename = { _, _ -> },
+                    onDelete = {},
+                    onMount = {},
+                    onReadPdf = { readId = it },
+                )
+            }
+        }
+
+        compose.onNodeWithText("阅读").performClick()
+
+        compose.runOnIdle { assertThat(readId).isEqualTo("d1") }
+    }
+
+    @Test
+    fun missingFileIsMarkedAndCannotBeClickedOrMounted() {
+        var previewedId: String? = null
+        var mountedId: String? = null
         val document = document("d1", displayName = "丢失的资料", existing = false)
         compose.setContent {
             PaperChatTheme(motionScale = 0f) {
@@ -281,12 +425,18 @@ class LibraryPageTest {
                     onClearNotice = {},
                     onRename = { _, _ -> },
                     onDelete = {},
-                    onMount = {},
+                    onMount = { mountedId = it },
+                    onPreview = { previewedId = it },
                 )
             }
         }
 
         compose.onNodeWithText("文件丢失").assertExists()
+        // 整行与行尾「插入」都停用：缺失文件既不能预览，也不能挂载。
+        compose.onNodeWithText("丢失的资料").assertIsNotEnabled()
+        compose.onNodeWithText("插入").assertIsNotEnabled()
+        assertThat(previewedId).isNull()
+        assertThat(mountedId).isNull()
     }
 
     @Test
