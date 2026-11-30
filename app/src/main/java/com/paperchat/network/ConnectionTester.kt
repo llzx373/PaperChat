@@ -48,7 +48,7 @@ class ConnectionTester(
 
         try {
             withTimeout(20_000) {
-                factory.clientFor(protocol, allowInsecureTls).streamChat(
+                factory.clientFor(protocol, allowInsecureTls, allowCleartext).streamChat(
                     apiKey = apiKey,
                     baseUrl = baseUrl,
                     model = model,

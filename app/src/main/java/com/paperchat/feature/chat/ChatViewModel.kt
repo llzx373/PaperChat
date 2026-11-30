@@ -2995,6 +2995,7 @@ class ChatViewModel(
             clientFactory.clientFor(
                 ProviderProtocol.fromId(compactActive.provider.protocol),
                 compactActive.provider.allowInsecureTls,
+                compactActive.provider.allowCleartext,
             ).streamChat(
                 apiKey = compactActive.apiKey,
                 baseUrl = compactActive.provider.baseUrl,
@@ -3115,6 +3116,7 @@ class ChatViewModel(
                 clientFactory.clientFor(
                     ProviderProtocol.fromId(active.provider.protocol),
                     active.provider.allowInsecureTls,
+                    active.provider.allowCleartext,
                 ).streamChat(
                     apiKey = active.apiKey,
                     baseUrl = active.provider.baseUrl,
@@ -3389,6 +3391,7 @@ class ChatViewModel(
                     val client = clientFactory.clientFor(
                         protocol = ProviderProtocol.fromId(provider.protocol),
                         allowInsecureTls = provider.allowInsecureTls,
+                        allowCleartext = provider.allowCleartext,
                     )
 
                     val roundContent = StringBuilder()

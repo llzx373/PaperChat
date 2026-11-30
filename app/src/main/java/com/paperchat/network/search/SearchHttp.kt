@@ -8,11 +8,13 @@ import kotlinx.serialization.json.doubleOrNull
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 
-internal fun searchClient(): OkHttpClient = NetworkSecurity.sharedClient.newBuilder()
-    .connectTimeout(8, TimeUnit.SECONDS)
-    .writeTimeout(8, TimeUnit.SECONDS)
-    .readTimeout(20, TimeUnit.SECONDS)
-    .build()
+internal fun searchClient(): OkHttpClient = NetworkSecurity.requireHttps(
+    NetworkSecurity.sharedClient.newBuilder()
+        .connectTimeout(8, TimeUnit.SECONDS)
+        .writeTimeout(8, TimeUnit.SECONDS)
+        .readTimeout(20, TimeUnit.SECONDS)
+        .build(),
+)
 
 internal fun toolsUrl(baseUrl: String, path: String): String {
     val base = baseUrl.trim().trimEnd('/')

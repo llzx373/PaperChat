@@ -16,11 +16,13 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.util.concurrent.TimeUnit
 
-internal fun amapClient(): OkHttpClient = NetworkSecurity.sharedClient.newBuilder()
-    .connectTimeout(8, TimeUnit.SECONDS)
-    .writeTimeout(8, TimeUnit.SECONDS)
-    .readTimeout(20, TimeUnit.SECONDS)
-    .build()
+internal fun amapClient(): OkHttpClient = NetworkSecurity.requireHttps(
+    NetworkSecurity.sharedClient.newBuilder()
+        .connectTimeout(8, TimeUnit.SECONDS)
+        .writeTimeout(8, TimeUnit.SECONDS)
+        .readTimeout(20, TimeUnit.SECONDS)
+        .build(),
+)
 
 class AmapWebClient(
     private val client: OkHttpClient = amapClient(),

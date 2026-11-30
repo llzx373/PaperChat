@@ -52,7 +52,12 @@ class ModelListClient(
             return@withContext ModelListOutcome.Failed("请先填写 API Key")
         }
 
-        val httpClient = if (allowInsecureTls) insecureClient ?: defaultInsecureClient else client
+        val baseClient = if (allowInsecureTls) {
+            insecureClient ?: defaultInsecureClient
+        } else {
+            client
+        }
+        val httpClient = if (allowCleartext) baseClient else NetworkSecurity.requireHttps(baseClient)
 
         when (protocol) {
             ProviderProtocol.OPENAI,
