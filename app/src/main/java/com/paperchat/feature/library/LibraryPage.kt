@@ -85,11 +85,13 @@ fun LibraryPage(
     onMount: (String) -> Unit,
     /** R-13：PDF 资料的「阅读」入口；页面参数只用资料 ID。 */
     onReadPdf: (String) -> Unit = {},
+    /** 预览按 id 加载完整正文，列表状态本身不持有 extractedText。 */
+    onPreview: (String) -> Unit = {},
+    onDismissPreview: () -> Unit = {},
     fromChat: Boolean = false,
     mountEnabled: Boolean = true,
 ) {
     val colors = PaperTheme.colors
-    var previewing by remember { mutableStateOf<LibraryDocumentEntity?>(null) }
     var renaming by remember { mutableStateOf<LibraryDocumentEntity?>(null) }
     var deleting by remember { mutableStateOf<LibraryDocumentEntity?>(null) }
     var confirmCancel by remember { mutableStateOf(false) }
@@ -193,7 +195,7 @@ fun LibraryPage(
                         document = document,
                         showMount = fromChat,
                         mountEnabled = mountEnabled,
-                        onPreview = { previewing = document },
+                        onPreview = { onPreview(document.id) },
                         onMount = { onMount(document.id) },
                         onReadPdf = { onReadPdf(document.id) },
                         onRename = { renaming = document },
@@ -207,13 +209,13 @@ fun LibraryPage(
         Spacer(Modifier.navigationBarsPadding())
     }
 
-    previewing?.let { document ->
+    state.preview?.let { document ->
         DocumentAttachmentDialog(
             title = document.displayName,
             text = document.extractedText,
             truncated = document.textTruncated,
             subtitle = LibraryRules.sourceHost(document.sourceUrl),
-            onDismiss = { previewing = null },
+            onDismiss = onDismissPreview,
         )
     }
 

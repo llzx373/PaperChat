@@ -15,9 +15,15 @@ import kotlinx.coroutines.flow.Flow
  */
 @Dao
 interface LibraryDao {
+    /**
+     * 列表投影：extractedText 最大 4 万字/条，资料架满时全部加载会占用几十 MB。
+     * 列表只需要元数据，预览时再按 id 取全文。
+     */
     @Query(
         """
-        SELECT * FROM library_documents
+        SELECT id, displayName, fileName, mimeType, format, sizeBytes, contentHash, storedPath,
+            '' AS extractedText, textTruncated, pageCount, createdAt, lastUsedAt, useCount, sourceUrl
+        FROM library_documents
         ORDER BY COALESCE(lastUsedAt, createdAt) DESC, createdAt DESC
         """,
     )
@@ -31,7 +37,9 @@ interface LibraryDao {
 
     @Query(
         """
-        SELECT * FROM library_documents
+        SELECT id, displayName, fileName, mimeType, format, sizeBytes, contentHash, storedPath,
+            '' AS extractedText, textTruncated, pageCount, createdAt, lastUsedAt, useCount, sourceUrl
+        FROM library_documents
         WHERE displayName LIKE :pattern ESCAPE '\'
            OR fileName LIKE :pattern ESCAPE '\'
            OR sourceUrl LIKE :pattern ESCAPE '\'

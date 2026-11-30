@@ -1181,6 +1181,8 @@ fun ChatScreen(
                             viewModel.attachLibraryDocument(id)
                             navigateTo(PaperPage.Chat, PageTransitionMotion.EXIT_TO_RIGHT)
                         },
+                        onPreview = libraryViewModel::preview,
+                        onDismissPreview = libraryViewModel::dismissPreview,
                         onReadPdf = { id ->
                             navigateTo(
                                 PaperPage.PdfReader(

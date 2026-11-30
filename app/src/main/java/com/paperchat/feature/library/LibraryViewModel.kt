@@ -51,6 +51,8 @@ data class LibraryUiState(
     val documents: List<LibraryDocumentEntity> = emptyList(),
     /** 搜索结果；null 表示没有在搜索。 */
     val results: List<LibraryDocumentEntity>? = null,
+    /** 预览时按 id 加载的完整资料（含正文），列表本身不带正文。 */
+    val preview: LibraryDocumentEntity? = null,
     val query: String = "",
     val totalCount: Int = 0,
     val totalBytes: Long = 0,
@@ -186,7 +188,26 @@ class LibraryViewModel(
     }
 
     fun delete(id: String) {
-        viewModelScope.launch { repository.delete(id) }
+        viewModelScope.launch {
+            repository.delete(id)
+            _state.update { if (it.preview?.id == id) it.copy(preview = null) else it }
+        }
+    }
+
+    /** 预览时才加载完整正文，列表投影不带 extractedText。 */
+    fun preview(id: String) {
+        viewModelScope.launch {
+            val document = repository.get(id)
+            if (document == null) {
+                _state.update { it.copy(notice = "资料已不存在") }
+            } else {
+                _state.update { it.copy(preview = document) }
+            }
+        }
+    }
+
+    fun dismissPreview() {
+        _state.update { it.copy(preview = null) }
     }
 
     /**
