@@ -8,10 +8,9 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.layout.Arrangement
@@ -63,6 +62,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -73,6 +73,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
@@ -252,7 +253,6 @@ private fun BranchSwitcher(
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun UserMessage(
     message: MessageEntity,
@@ -267,6 +267,38 @@ private fun UserMessage(
     val clipboard = LocalClipboardManager.current
     val haptics = LocalHapticFeedback.current
     var menuOpen by remember(message.id) { mutableStateOf(false) }
+    // 复制后的行内提示：1.5 秒自动消失，状态随消息 id 重置（与助手回答的 copied 同款）。
+    var copied by remember(message.id) { mutableStateOf(false) }
+
+    val openMenu: () -> Unit = {
+        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+        menuOpen = true
+    }
+
+    // 单击留给滚动 / 阅读：气泡上不挂 clickable，点一下没有动作，也不会被读屏读成「可点击」。
+    // 菜单只挂在长按上：手势由 detectTapGestures 提供，语义里补一个带 label 的长按动作，
+    // TalkBack 的操作菜单因此能读到「长按以打开消息操作」。动作禁用时手势与语义一起撤掉，
+    // 免得读屏发现一个按了没反应的入口。
+    val menuGesture = if (actionsEnabled) {
+        Modifier
+            .pointerInput(message.id) {
+                detectTapGestures(onLongPress = { openMenu() })
+            }
+            .semantics(mergeDescendants = true) {
+                onLongClick(label = "打开消息操作") {
+                    openMenu()
+                    true
+                }
+            }
+    } else {
+        Modifier
+    }
+
+    LaunchedEffect(copied) {
+        if (!copied) return@LaunchedEffect
+        delay(1_500)
+        copied = false
+    }
 
     BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
         Column(
@@ -275,14 +307,7 @@ private fun UserMessage(
                 .widthIn(max = maxWidth * 0.78f)
                 .clip(RoundedCornerShape(14.dp))
                 .background(colors.washContent)
-                .combinedClickable(
-                    enabled = actionsEnabled,
-                    onClick = { menuOpen = true },
-                    onLongClick = {
-                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                        menuOpen = true
-                    },
-                )
+                .then(menuGesture)
                 .testTag("user-message-${message.id}")
                 .padding(horizontal = 14.dp, vertical = 10.dp),
         ) {
@@ -300,6 +325,20 @@ private fun UserMessage(
                     onOpen = onOpenAttachment,
                 )
             }
+            if (copied) {
+                Text(
+                    text = "已复制",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = colors.inkTertiary,
+                    // 独立成语义节点（不并进气泡的合并语义），再以 liveRegion 让读屏播报。
+                    modifier = Modifier
+                        .padding(top = 4.dp)
+                        .semantics(mergeDescendants = true) {
+                            liveRegion = LiveRegionMode.Polite
+                        }
+                        .testTag("user-message-copied"),
+                )
+            }
         }
 
         DropdownMenu(
@@ -312,6 +351,7 @@ private fun UserMessage(
                 text = { Text("复制", style = MaterialTheme.typography.bodyMedium, color = colors.ink) },
                 onClick = {
                     clipboard.setText(AnnotatedString(message.content))
+                    copied = true
                     menuOpen = false
                 },
             )

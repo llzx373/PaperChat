@@ -1,14 +1,19 @@
 package com.paperchat.feature.chat
 
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.performTouchInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.google.common.truth.Truth.assertThat
 import com.paperchat.data.AttachmentEntity
@@ -216,6 +221,97 @@ class MessageItemTest {
     }
 
     @Test
+    fun userMessageMenuOpensOnLongPressOnly() {
+        val message = MessageEntity(
+            id = "user-menu",
+            conversationId = "c",
+            role = MessageRole.USER,
+            content = "问题",
+            status = MessageStatus.COMPLETED,
+            createdAt = 1,
+        )
+        compose.setContent {
+            PaperChatTheme(motionScale = 0f) {
+                MessageItem(
+                    message = message,
+                    streamingContent = null,
+                    streamingReasoning = null,
+                    isStreaming = false,
+                    citations = emptyList(),
+                    attachments = emptyList(),
+                    isSearching = false,
+                    canContinue = false,
+                    onRegenerate = {},
+                    onContinue = {},
+                    onQuote = {},
+                    onEdit = {},
+                    onOpenAttachment = {},
+                )
+            }
+        }
+
+        // 单击留给滚动 / 阅读：点气泡不再弹菜单，避免误触。
+        compose.onNodeWithTag("user-message-user-menu").performClick()
+        compose.onNodeWithText("编辑并重发").assertDoesNotExist()
+
+        // 语义里没有「点击」，读屏不会把气泡读成可点击；长按动作带 label，读屏能发现。
+        val config = compose.onNodeWithTag("user-message-user-menu").fetchSemanticsNode().config
+        assertThat(config.getOrNull(SemanticsActions.OnClick)).isNull()
+        assertThat(config[SemanticsActions.OnLongClick].label).isEqualTo("打开消息操作")
+
+        // 长按（读屏的操作菜单走的就是这条语义动作）打开「复制 / 引用 / 编辑并重发」。
+        compose.onNodeWithTag("user-message-user-menu")
+            .performSemanticsAction(SemanticsActions.OnLongClick)
+        compose.onNodeWithText("编辑并重发").assertExists()
+    }
+
+    @Test
+    fun copyingUserMessageShowsInlineHint() {
+        var clipboard: android.content.ClipboardManager? = null
+        val message = MessageEntity(
+            id = "user-copy",
+            conversationId = "c",
+            role = MessageRole.USER,
+            content = "复制我",
+            status = MessageStatus.COMPLETED,
+            createdAt = 1,
+        )
+        compose.setContent {
+            clipboard = androidx.compose.ui.platform.LocalContext.current
+                .getSystemService(android.content.ClipboardManager::class.java)
+            PaperChatTheme(motionScale = 0f) {
+                MessageItem(
+                    message = message,
+                    streamingContent = null,
+                    streamingReasoning = null,
+                    isStreaming = false,
+                    citations = emptyList(),
+                    attachments = emptyList(),
+                    isSearching = false,
+                    canContinue = false,
+                    onRegenerate = {},
+                    onContinue = {},
+                    onQuote = {},
+                    onEdit = {},
+                    onOpenAttachment = {},
+                )
+            }
+        }
+
+        compose.onNodeWithTag("user-message-copied").assertDoesNotExist()
+        compose.onNodeWithTag("user-message-user-copy").performTouchInput { longClick() }
+        compose.onNodeWithText("复制").performClick()
+
+        // 行内提示替代 Toast，1.5 秒后自行消失。
+        compose.onNodeWithTag("user-message-copied").assertExists()
+        compose.runOnIdle {
+            assertThat(
+                clipboard?.primaryClip?.getItemAt(0)?.text?.toString(),
+            ).isEqualTo("复制我")
+        }
+    }
+
+    @Test
     fun disabledActionsBlockUserMessageMenu() {
         val message = MessageEntity(
             id = "user-actions",
@@ -247,7 +343,14 @@ class MessageItemTest {
         }
 
         compose.onNodeWithText("问题").performClick()
+        compose.onNodeWithTag("user-message-user-actions").performTouchInput { longClick() }
         compose.onNodeWithText("编辑并重发").assertDoesNotExist()
+        // 动作禁用时连语义动作一起撤掉，读屏不会发现一个按了没反应的入口。
+        assertThat(
+            compose.onNodeWithTag("user-message-user-actions")
+                .fetchSemanticsNode()
+                .config.getOrNull(SemanticsActions.OnLongClick),
+        ).isNull()
     }
 
     @Test
