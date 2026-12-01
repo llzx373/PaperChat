@@ -229,6 +229,8 @@ fun ChatScreen(
     val chatFindOpen = rememberSaveable { mutableStateOf(false) }
     val chatFindQuery = rememberSaveable { mutableStateOf("") }
     val chatExpandedOutlineMessageId = rememberSaveable { mutableStateOf<String?>(null) }
+    // R-16：回合面板是否展开。和查找栏一样由宿主层持有，进出别的页面再回来保持原样。
+    val chatRoundPanelOpen = rememberSaveable { mutableStateOf(false) }
     // 这份查找状态属于哪个会话：换了会话就不再恢复，别把上一场的查询带进新会话。
     val chatFindConversationId = rememberSaveable { mutableStateOf<String?>(null) }
     // R-13：从 PDF 阅读页「问这一页 / 引用到输入框」返回时，把焦点送回输入框（光标在末尾）。
@@ -322,8 +324,7 @@ fun ChatScreen(
             state.clarifyPhase == ClarifyPhase.IDLE
         val headerCount = (if (emptyHeaderVisible) 1 else 0) +
             (if (state.omittedMessages > 0 && state.messages.isNotEmpty()) 1 else 0) +
-            (if (state.historyOmittedMessages > 0 && state.messages.isNotEmpty()) 1 else 0) +
-            (if (state.messages.size >= 2) 1 else 0)
+            (if (state.historyOmittedMessages > 0 && state.messages.isNotEmpty()) 1 else 0)
         listState.scrollToItem(headerCount + state.messages.size)
     }
 
@@ -580,6 +581,7 @@ fun ChatScreen(
                             findOpenState = chatFindOpen,
                             findQueryState = chatFindQuery,
                             expandedOutlineMessageIdState = chatExpandedOutlineMessageId,
+                            roundPanelOpenState = chatRoundPanelOpen,
                             findConversationIdState = chatFindConversationId,
                             showConversationMenu = !twoPane,
                             animatePaneSwap = twoPane,
@@ -1229,6 +1231,8 @@ private fun ChatPage(
     findOpenState: MutableState<Boolean>,
     findQueryState: MutableState<String>,
     expandedOutlineMessageIdState: MutableState<String?>,
+    /** R-16：回合面板展开状态，由 `ChatScreen` 持有并 rememberSaveable。 */
+    roundPanelOpenState: MutableState<Boolean>,
     /** R-03：这份查找状态属于哪个会话；换会话后不再恢复，避免带着上一场的查询进新会话。 */
     findConversationIdState: MutableState<String?>,
     showConversationMenu: Boolean = true,
@@ -1463,6 +1467,16 @@ private fun ChatPage(
     val latestIndex = headerCount + messages.size
     val composerIndex = latestIndex + cardCount
     val messageIds = remember(messages) { messages.mapTo(mutableSetOf()) { it.id } }
+    var roundPanelOpen by roundPanelOpenState
+    // 换会话时收起面板，避免把上一场的面板状态带到新会话。
+    val roundPanelConversationId = rememberSaveable { mutableStateOf<String?>(null) }
+    LaunchedEffect(state.conversationId) {
+        if (roundPanelConversationId.value != state.conversationId) {
+            roundPanelConversationId.value = state.conversationId
+            roundPanelOpen = false
+        }
+    }
+
     val activeCapsules = remember(messages, state.contextCapsules) {
         state.contextCapsules.filter { capsule ->
             capsule.anchorMessageId in messageIds
@@ -1471,6 +1485,51 @@ private fun ChatPage(
     var composerFocused by remember { mutableStateOf(false) }
     var unreadCount by remember { mutableStateOf(0) }
     var lastMessageCount by remember { mutableStateOf(messages.size) }
+
+    // R-16：回合导航。轮次由已加载消息现算，不写库、不建索引。
+    val rounds = remember(messages, state.streamingMessageId) {
+        chatRounds(messages, state.streamingMessageId)
+    }
+    val roundMessageIds = remember(messages) { messages.map { it.id } }
+    // 只读 listState.layoutInfo 这一处快照状态：滚动时重算当前轮，但不会因为滚动而重组。
+    // 必须带上消息与头部条数作为 key——否则闭包固化了首次组合的 rounds，新消息进来后当前轮会算错。
+    val activeRoundIndex by remember(rounds, roundMessageIds, headerCount, latestIndex) {
+        derivedStateOf {
+            val info = listState.layoutInfo
+            val firstVisible = info.visibleItemsInfo.firstOrNull()?.index ?: latestIndex
+            currentRoundIndex(
+                rounds = rounds,
+                messageIds = roundMessageIds,
+                firstVisibleOffset = firstVisible - headerCount,
+            )
+        }
+    }
+    val roundRailEnabled = state.settings.roundRailEnabled
+    // 查找栏与回合面板互斥：两者都是「跳到别处」的入口，同时开着会互相挡住视线。
+    LaunchedEffect(findOpen) {
+        if (findOpen) roundPanelOpen = false
+    }
+    BackHandler(enabled = roundPanelOpen) {
+        roundPanelOpen = false
+    }
+    fun jumpToRound(round: ChatRound) {
+        roundPanelOpen = false
+        val target = messageListIndex(
+            messageIds = roundMessageIds,
+            messageId = round.userMessageId,
+            headerCount = headerCount,
+        ) ?: return
+        val from = activeRoundIndex
+        scope.launch {
+            // 远距离瞬移 + 高亮：跨越几十条时逐条动画会把中间所有条目都组合一遍。
+            if (shouldSmoothScroll(from, round.index)) {
+                listState.animateScrollToItem(target)
+            } else {
+                listState.scrollToItem(target)
+            }
+        }
+        highlightedMessageId = round.userMessageId
+    }
     var viewerAttachment by remember { mutableStateOf<AttachmentEntity?>(null) }
     var viewerPlace by remember { mutableStateOf<CitationEntity?>(null) }
     var conversationSettingsOpen by remember { mutableStateOf(false) }
@@ -2097,6 +2156,26 @@ private fun ChatPage(
                         .align(Alignment.BottomEnd)
                         .graphicsLayer { alpha = state.settings.chatButtonOpacity }
                         .padding(end = 22.dp, bottom = 10.dp),
+                )
+            }
+
+            // R-16：回合导航覆盖在正文之上，贴着纸的右缘；双栏时天然只盖右栏。
+            if (roundRailEnabled) {
+                RoundRail(
+                    rounds = rounds,
+                    currentIndex = activeRoundIndex,
+                    panelOpen = roundPanelOpen,
+                    historyOmitted = state.historyOmittedMessages,
+                    onSelect = ::jumpToRound,
+                    onLoadEarlier = viewModel::loadEarlierMessages,
+                    onOpenPanel = {
+                        // 展开面板前先收起目录，两个「跳转入口」不同时抢注意力。
+                        expandedOutlineMessageId = null
+                        roundPanelOpen = true
+                    },
+                    onClosePanel = { roundPanelOpen = false },
+                    // 整块从顶栏下方开始：面板头部与刻度都不能压到顶栏按钮上。
+                    modifier = Modifier.padding(top = topBarHeight),
                 )
             }
         }

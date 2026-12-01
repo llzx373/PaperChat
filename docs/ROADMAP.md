@@ -61,6 +61,7 @@
 | R-13 | PDF 阅读页 | 远期 | 论文逐页阅读、选段提问 | 大 | [R-13](./roadmap/R-13-pdf-reader.md) | `[x]` |
 | R-14 | 历史会话检索工具 | 远期 | 让模型在本地历史里找答案并给出处 | 大 | [R-14](./roadmap/R-14-history-search.md) | `[x]` |
 | R-15 | 阅读闭环补全 | 近期 | 读完来源可整篇追问、存入资料架；PDF 可目录定位与查找 | 中 | [R-15](./roadmap/R-15-reading-loop.md) | `[x]` |
+| R-16 | 回合导航 | 近期 | 长会话右缘刻度定位每一轮 | 小 | [R-16](./roadmap/R-16-round-rail.md) | `[x]` |
 
 阶段只表示建议顺序：近期是下一批可独立交付的小步；中期需要一次完整的设计；远期需要先做技术验证再决定是否立项。
 
@@ -206,6 +207,15 @@
 - **边界**：不做网页自动分块 / RAG、不做 OCR、不做 PDF 批注 / 连续滚动 / 持久索引；无新增权限、网络请求或第三方库。
 - **验收**：`testDebugUnitTest`（739 个 `@Test`，本次实际运行 726 个用例）、`assembleDebug`、`compileDebugAndroidTestKotlin`、`lintDebug` 通过；仪器测试与真机性能、字体 200%、TalkBack 仍按现有搁置策略待执行。
 - **文档**：[R-15 设计文档](./roadmap/R-15-reading-loop.md)、[`PRD §3.18`](./PRD-and-Design.md)。
+
+---
+
+### R-16 回合导航 `[x]`
+
+- **交付**：`0.4.0-28` 开发版。对话页右缘一列淡墨刻度标出已加载窗口内的每一轮，点开是贴右缘的横条面板，点行跳到那一轮；轮次由 `feature/chat/ConversationRounds.kt` 从已加载消息现算，界面在 `feature/chat/RoundRail.kt`，尺寸与时长集中在 `RoundRailTokens`。
+- **边界**：只导航已加载窗口（初始 30 条），更早的消息由面板顶部「加载更早」显式触发；无 Room 表、无索引、无网络请求，仅在备份里新增一个设置字段 `roundRailEnabled`。无拖拽擦洗、缩略图、失败轮标记。
+- **验收**：JVM 单测 `ConversationRoundsTest`（分轮、首行标题、Markdown 清洗、截断不切代理对、下标映射、越界回退、跳转方式、刻度布局不溢出）；仪器测试 `RoundRailTest` 已编译、无设备未运行；`testDebugUnitTest` / `compileDebugAndroidTestKotlin` 通过。手动验收项（真机刻度位置、面板滚动、远近跳转手感、双栏与横屏）按现有搁置策略待执行。
+- **文档**：[R-16 设计文档](./roadmap/R-16-round-rail.md)、[`PRD §4.5.2`](./PRD-and-Design.md)、[`FEATURES §2.11`](./FEATURES.md)。
 
 ---
 

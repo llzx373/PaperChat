@@ -336,6 +336,7 @@ class ChatViewModel(
         contextBudgetEnabled = settingsStore.contextBudgetEnabled,
         autoTitleEnabled = settingsStore.autoTitleEnabled,
         keepKeyboardEnabled = settingsStore.keepKeyboardEnabled,
+        roundRailEnabled = settingsStore.roundRailEnabled,
         streamingEnabled = settingsStore.streamingEnabled,
         generation = settingsStore.generationOverrides,
         autoCompactEnabled = settingsStore.autoCompactEnabled,
@@ -4851,6 +4852,7 @@ class ChatViewModel(
                     autoTitleEnabled = normalized.autoTitleEnabled,
                     keepKeyboardEnabled = normalized.keepKeyboardEnabled,
                     streamingEnabled = normalized.streamingEnabled,
+                    roundRailEnabled = normalized.roundRailEnabled,
                 )
                 settingsStore.saveGeneration(normalized.generation)
                 settingsStore.saveCompact(

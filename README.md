@@ -82,6 +82,7 @@ $env:JAVA_HOME='F:\SDK\jdk-21'
 - **宽屏双栏只走 `feature/chat/AdaptiveChatScaffold` + `ChatPaneLayout.chatPaneFrame`**：可用宽度 ≥ 840dp 时聊天页双栏（左栏 280dp，字体 ≥ 150% 时 320dp；1px `rule` 分隔线；24dp 间距；右栏夹在 480–760dp；整体 ≤ 1,120dp 居中），< 840dp 与 `PaperAdaptivePage` 完全一致；其他页面仍走 `PaperAdaptivePage`，地图保持全幅。不要在页面内各自判断宽度，也不要在调用点硬编码栏宽。
 - 宽屏在左栏切换会话不触发页面转场：右栏内容层用 `Modifier.inkDissolve`（`InkTransitionDefaults.PaneSwapDurationMillis`），顶栏标题与左栏选中态立即更新。
 - `PaperSurface` 只画一次；页面内容不再自带纸张背景、阴影或圆角。
+- 回合导航（R-16）的纯逻辑只在 `feature/chat/ConversationRounds.kt`（分轮 / 首行标题 / 下标映射 / 跳转方式，纯 JVM 可测），界面在 `feature/chat/RoundRail.kt`，尺寸与时长集中在 `RoundRailTokens`。它是对话页的覆盖层，不进 `PaperPage`、不触发页面转场；只导航已加载窗口，不扩窗、不写库、不建索引。新增「当前轮 / 选中轮」口径时改 `ConversationRounds.kt`，不要在 `ChatScreen` 里另写一套。
 - 功能变更时同步更新 `README.md`、`docs/FEATURES.md`、`docs/USER-GUIDE.md` 与 `docs/PRD-and-Design.md` 中受影响的部分；已完成的一次性计划移入 `docs/archive/`。
 - 草稿、缓存与临时文件**不进入** `.paperchat` 备份：草稿只存本机 Room 与内部存储，不进入模型上下文、搜索与统计；新增带文件的实体必须进入 `cleanupOrphans` 的已知路径集合。
 - 资料架文件在 `filesDir/library/`，与 `filesDir/attachments/` 分开：清理缓存不删资料，孤儿清理只删不在 `library_documents` 里的文件；文档文本提取只走 `DocumentTextExtractor`，资料架与聊天附件共用，不要复制第二套解析。

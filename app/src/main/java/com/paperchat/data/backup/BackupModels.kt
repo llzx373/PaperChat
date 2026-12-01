@@ -45,6 +45,8 @@ data class BackupSettings(
     val contextBudgetEnabled: Boolean = true,
     val autoTitleEnabled: Boolean = true,
     val keepKeyboardEnabled: Boolean = true,
+    /** R-16：会话右缘的回合导航开关。旧备份缺省 true。 */
+    val roundRailEnabled: Boolean = true,
     val streamingEnabled: Boolean = true,
     val autoCompactEnabled: Boolean = true,
     val compactRecentMessages: Int = 8,

@@ -57,6 +57,8 @@ data class ChatSettings(
     val contextBudgetEnabled: Boolean = true,
     val autoTitleEnabled: Boolean = true,
     val keepKeyboardEnabled: Boolean = true,
+    /** R-16：会话右缘的回合导航（刻度 + 横条面板）是否显示；默认开启。 */
+    val roundRailEnabled: Boolean = true,
     val streamingEnabled: Boolean = true,
     val generation: GenerationOverrides = GenerationOverrides(),
     val autoCompactEnabled: Boolean = true,

@@ -1324,6 +1324,7 @@ InkPageTransition(
 - 流式期间不做逐 token 滚动锚定；需要跟随时使用「回到最新」。
 - 消息流延伸到标题栏背后，滚动时由 `Modifier.edgeDissolve` 模糊渐隐。
 - 搜索时显示「正在翻阅资料…」与墨点。
+- 回合导航（R-16）：纸右缘一列淡墨刻度表示每一轮，当前轮用 `accent` 且更宽；点开是贴右缘的直角横条面板（无圆角卡片、无阴影），每行序号 + 问题首行，点行跳到那一轮。只导航已加载窗口；与查找栏、消息内目录互斥；设置里可整体关闭。实现见 `feature/chat/RoundRail.kt` 与 `feature/chat/ConversationRounds.kt`。
 
 #### 4.5.3 输入栏
 

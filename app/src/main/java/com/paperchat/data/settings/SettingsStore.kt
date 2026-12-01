@@ -262,6 +262,11 @@ class SettingsStore(
         get() = prefs.getBoolean(KEY_KEEP_KEYBOARD, true)
         set(value) = prefs.edit().putBoolean(KEY_KEEP_KEYBOARD, value).apply()
 
+    /** R-16：会话右缘的回合导航（刻度 + 横条面板）是否显示；默认开启。 */
+    var roundRailEnabled: Boolean
+        get() = prefs.getBoolean(KEY_ROUND_RAIL, true)
+        set(value) = prefs.edit().putBoolean(KEY_ROUND_RAIL, value).apply()
+
     var streamingEnabled: Boolean
         get() = prefs.getBoolean(KEY_STREAMING, true)
         set(value) = prefs.edit().putBoolean(KEY_STREAMING, value).apply()
@@ -378,6 +383,7 @@ class SettingsStore(
         autoTitleEnabled: Boolean,
         keepKeyboardEnabled: Boolean,
         streamingEnabled: Boolean,
+        roundRailEnabled: Boolean,
     ) {
         prefs.edit()
             .putString(KEY_PAPER_TONE, PaperTone.normalize(paperTone))
@@ -392,6 +398,7 @@ class SettingsStore(
             .putBoolean(KEY_AUTO_TITLE, autoTitleEnabled)
             .putBoolean(KEY_KEEP_KEYBOARD, keepKeyboardEnabled)
             .putBoolean(KEY_STREAMING, streamingEnabled)
+            .putBoolean(KEY_ROUND_RAIL, roundRailEnabled)
             .apply()
     }
 
@@ -510,6 +517,7 @@ class SettingsStore(
         contextBudgetEnabled = contextBudgetEnabled,
         autoTitleEnabled = autoTitleEnabled,
         keepKeyboardEnabled = keepKeyboardEnabled,
+        roundRailEnabled = roundRailEnabled,
         streamingEnabled = streamingEnabled,
         autoCompactEnabled = autoCompactEnabled,
         compactRecentMessages = compactRecentMessages,
@@ -573,6 +581,7 @@ class SettingsStore(
         contextBudgetEnabled = settings.contextBudgetEnabled
         autoTitleEnabled = settings.autoTitleEnabled
         keepKeyboardEnabled = settings.keepKeyboardEnabled
+        roundRailEnabled = settings.roundRailEnabled
         streamingEnabled = settings.streamingEnabled
         autoCompactEnabled = settings.autoCompactEnabled
         compactRecentMessages = settings.compactRecentMessages
@@ -669,6 +678,7 @@ class SettingsStore(
         private const val KEY_GENERATION_OVERRIDES = "generation_overrides"
         private const val KEY_AUTO_TITLE = "auto_title_enabled"
         private const val KEY_KEEP_KEYBOARD = "keep_keyboard_enabled"
+        private const val KEY_ROUND_RAIL = "round_rail_enabled"
         private const val KEY_STREAMING = "streaming_enabled"
         private const val KEY_ONBOARDING_DONE = "onboarding_done"
         private const val KEY_SEARCH_PRIVACY_ACK = "search_privacy_acknowledged"

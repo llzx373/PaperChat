@@ -421,6 +421,14 @@ fun SettingsPage(
                     checked = draft.streamingEnabled,
                     onCheckedChange = { draft = draft.copy(streamingEnabled = it) },
                 )
+                Spacer(Modifier.height(20.dp))
+                // R-16：右缘回合导航。关掉后刻度与横条面板都不出现，正文与滚动不受影响。
+                SwitchRow(
+                    title = "回合导航",
+                    subtitle = "在纸的右缘用刻度标出每一轮，点开可按轮跳转",
+                    checked = draft.roundRailEnabled,
+                    onCheckedChange = { draft = draft.copy(roundRailEnabled = it) },
+                )
             }
 
             Spacer(Modifier.height(34.dp))
