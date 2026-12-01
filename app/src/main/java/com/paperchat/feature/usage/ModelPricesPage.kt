@@ -174,7 +174,7 @@ fun ModelPricesPage(
                         }
                     },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text),
-                    modifier = Modifier.testTag("model-prices-search"),
+                    testTag = "model-prices-search",
                 )
                 if (!notice.isNullOrBlank()) {
                     Spacer(Modifier.height(10.dp))
@@ -322,7 +322,7 @@ private fun PriceEditor(
                     onValueChange = { onDraftChange(draft.copy(input = PriceInput.sanitize(it))) },
                     placeholder = "未设置",
                     keyboardOptions = numberKeyboard,
-                    modifier = Modifier.testTag("price-input-${row.modelApiName}"),
+                    testTag = "price-input-${row.modelApiName}",
                 )
             }
             Column(Modifier.weight(1f)) {
@@ -332,7 +332,7 @@ private fun PriceEditor(
                     onValueChange = { onDraftChange(draft.copy(output = PriceInput.sanitize(it))) },
                     placeholder = "未设置",
                     keyboardOptions = numberKeyboard,
-                    modifier = Modifier.testTag("price-output-${row.modelApiName}"),
+                    testTag = "price-output-${row.modelApiName}",
                 )
             }
         }

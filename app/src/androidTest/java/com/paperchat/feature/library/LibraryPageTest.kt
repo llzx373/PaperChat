@@ -5,11 +5,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
@@ -186,7 +186,7 @@ class LibraryPageTest {
 
         compose.onNodeWithContentDescription("更多操作").performClick()
         compose.onNodeWithText("重命名").performClick()
-        compose.onNode(hasSetTextAction()).performTextReplacement("新名字")
+        compose.onNodeWithTag("library-rename-input").performTextReplacement("新名字")
         compose.onNodeWithText("保存").performClick()
 
         assertThat(renamedId).isEqualTo("d1")

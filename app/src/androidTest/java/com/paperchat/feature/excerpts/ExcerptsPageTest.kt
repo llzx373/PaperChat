@@ -1,10 +1,12 @@
 package com.paperchat.feature.excerpts
 
-import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.google.common.truth.Truth.assertThat
@@ -151,10 +153,17 @@ class ExcerptsPageTest {
             }
         }
 
-        compose.onNodeWithText("展开").performClick()
-        compose.onNodeWithText("收起").assertExists()
-        compose.onNodeWithText("收起").performClick()
-        compose.onNodeWithText("展开").assertExists()
+        // 「展开」由首次文本布局的 hasVisualOverflow 触发，等按钮出现再点击。
+        compose.waitUntil(3_000) {
+            compose.onAllNodesWithText("展开").fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithText("展开").performScrollTo().performClick()
+        // 展开后按钮被推到 40 行文本末尾，必须先滚进视口再点，否则点击不会生效。
+        compose.onNodeWithText("收起").performScrollTo().assertExists()
+        compose.onNodeWithText("收起").performScrollTo().performClick()
+        compose.waitUntil(3_000) {
+            compose.onAllNodesWithText("展开").fetchSemanticsNodes().isNotEmpty()
+        }
     }
 
     @Test
@@ -195,7 +204,7 @@ class ExcerptsPageTest {
         compose.onNodeWithContentDescription("更多操作").performClick()
         compose.onNodeWithText("编辑批注").performClick()
         compose.onNodeWithText("编辑批注").assertExists()
-        compose.onNode(hasSetTextAction()).performTextInput("关于写作")
+        compose.onNodeWithTag("excerpt-note-input").performTextInput("关于写作")
         compose.onNodeWithText("保存").performClick()
 
         assertThat(updated).isEqualTo("e1" to "关于写作")

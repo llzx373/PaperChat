@@ -2,6 +2,8 @@ package com.paperchat.feature.chat
 
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -148,7 +150,9 @@ class SettingsPageTest {
         compose.onNodeWithText("生成参数").performScrollTo().performClick()
         assertEquals(1, generation)
 
-        compose.onNodeWithText("搜索服务").performScrollTo().performClick()
+        // 「搜索服务」分区默认折叠，先展开分区，再点其中的导航行。
+        compose.onNodeWithContentDescription("搜索服务").performScrollTo().performClick()
+        compose.onAllNodesWithText("搜索服务").onLast().performScrollTo().performClick()
         assertEquals(1, search)
     }
 }

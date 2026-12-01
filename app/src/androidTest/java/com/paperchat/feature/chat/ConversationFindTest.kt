@@ -1,9 +1,11 @@
 package com.paperchat.feature.chat
 
+import androidx.compose.foundation.layout.Row
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -85,19 +87,21 @@ class ConversationFindTest {
     fun findEntrySitsLeftOfMapEntry() {
         compose.setContent {
             PaperChatTheme(motionScale = 0f) {
-                ChatTopBarEnd(
-                    findOpen = false,
-                    messageCount = 20,
-                    insecure = false,
-                    mapPlaceCount = 2,
-                    opacity = 1f,
-                    enabled = true,
-                    onOpenFind = {},
-                    onCloseFind = {},
-                    onOpenMap = {},
-                    onNewChat = {},
-                    onOpenSettings = {},
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    ChatTopBarEnd(
+                        findOpen = false,
+                        messageCount = 20,
+                        insecure = false,
+                        mapPlaceCount = 2,
+                        opacity = 1f,
+                        enabled = true,
+                        onOpenFind = {},
+                        onCloseFind = {},
+                        onOpenMap = {},
+                        onNewChat = {},
+                        onOpenSettings = {},
+                    )
+                }
             }
         }
         val find = compose.onNodeWithContentDescription("在会话中查找")

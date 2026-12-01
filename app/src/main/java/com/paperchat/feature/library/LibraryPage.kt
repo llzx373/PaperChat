@@ -645,6 +645,7 @@ private fun RenameDialog(
                     placeholder = "资料显示名",
                     singleLine = false,
                     minLines = 2,
+                    testTag = "library-rename-input",
                 )
                 Spacer(Modifier.height(8.dp))
                 Row(

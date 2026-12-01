@@ -38,6 +38,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -136,6 +137,8 @@ fun PaperTextField(
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     keyboardActions: KeyboardActions = KeyboardActions.Default,
     modifier: Modifier = Modifier,
+    /** 语义测试标记，挂在真正可编辑的输入节点上，而不是外层容器。 */
+    testTag: String? = null,
 ) {
     val colors = PaperTheme.colors
 
@@ -149,6 +152,7 @@ fun PaperTextField(
                 onValueChange = onValueChange,
                 modifier = Modifier
                     .weight(1f)
+                    .then(if (testTag != null) Modifier.testTag(testTag) else Modifier)
                     .then(
                         if (label != null) {
                             Modifier.semantics { contentDescription = label }

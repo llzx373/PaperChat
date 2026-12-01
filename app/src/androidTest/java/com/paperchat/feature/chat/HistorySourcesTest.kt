@@ -1,6 +1,7 @@
 package com.paperchat.feature.chat
 
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -79,7 +80,7 @@ class HistorySourcesTest {
 
         compose.onNodeWithText("来源 · 1").assertExists()
         compose.onNodeWithText("历史会话 · 1").assertExists()
-        compose.onNodeWithText("旧会话").performClick()
+        compose.onNodeWithTag("history-source-1").performClick()
         compose.runOnIdle {
             assertThat(opened?.sourceConversationId).isEqualTo("old-conversation")
             assertThat(opened?.sourceMessageId).isEqualTo("old-message")

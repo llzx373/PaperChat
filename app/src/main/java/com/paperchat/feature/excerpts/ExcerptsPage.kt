@@ -590,6 +590,7 @@ private fun EditNoteDialog(
                     placeholder = "写一句自己的批注…",
                     singleLine = false,
                     minLines = 4,
+                    testTag = "excerpt-note-input",
                 )
                 Spacer(Modifier.height(8.dp))
                 Row(

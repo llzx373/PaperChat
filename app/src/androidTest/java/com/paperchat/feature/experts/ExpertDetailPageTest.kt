@@ -83,6 +83,6 @@ class ExpertDetailPageTest {
 
         rule.onNodeWithText("澄清规则").performScrollTo().assertExists()
         rule.onNodeWithContentDescription("澄清规则").assertDoesNotExist()
-        rule.onAllNodesWithText("已启用").assertCountEquals(5)
+        rule.onAllNodesWithText("已启用").assertCountEquals(ExpertRule.all.size)
     }
 }

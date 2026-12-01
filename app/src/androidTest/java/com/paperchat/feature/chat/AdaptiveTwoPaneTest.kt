@@ -244,7 +244,10 @@ class AdaptiveTwoPaneTest {
                 pane = {
                     TestPane(conversations, selected, onSelect = { selected = it })
                 },
-                chat = { Text("当前：${selected ?: "无"}") },
+                chat = {
+                    val title = conversations.firstOrNull { it.id == selected }?.title
+                    Text("当前：${title ?: "无"}")
+                },
             )
         }
 
