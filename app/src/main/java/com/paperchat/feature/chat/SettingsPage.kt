@@ -266,14 +266,14 @@ fun SettingsPage(
                 }
 
                 Spacer(Modifier.height(26.dp))
-                PaperFieldLabel("对话按钮不透明度")
+                PaperFieldLabel("玻璃通透度")
                 Spacer(Modifier.height(9.dp))
                 Slider(
                     value = draft.chatButtonOpacity,
                     onValueChange = { draft = draft.copy(chatButtonOpacity = it) },
                     valueRange = 0f..1f,
                     modifier = Modifier.semantics {
-                        contentDescription = "对话按钮不透明度"
+                        contentDescription = "玻璃通透度"
                     },
                 )
 

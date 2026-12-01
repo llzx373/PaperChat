@@ -114,6 +114,7 @@ import com.paperchat.ui.motion.PaperEase
 import com.paperchat.ui.motion.inkDissolve
 import com.paperchat.ui.component.PaperAdaptivePage
 import com.paperchat.ui.motion.paperEmerge
+import com.paperchat.ui.paper.PaperGlassTokens
 import com.paperchat.ui.paper.PaperSurface
 import com.paperchat.ui.paper.edgeDissolve
 import com.paperchat.ui.theme.PaperTheme
@@ -1693,17 +1694,21 @@ private fun ChatPage(
     val statusTop = WindowInsets.statusBars
         .asPaddingValues()
         .calculateTopPadding()
-    var topBarHeight by remember { mutableStateOf(statusTop + 52.dp) }
+    var topBarHeight by remember { mutableStateOf(statusTop + 56.dp) }
     val topInset = topBarHeight + 8.dp
     var listHeight by remember { mutableIntStateOf(0) }
     var emptyHeaderHeight by remember { mutableIntStateOf(0) }
-    var composerHeight by remember { mutableIntStateOf(0) }
+    var composerDockHeight by remember { mutableIntStateOf(0) }
+    // 首帧先按估算高度留白，测量完成后立刻校正，避免列表底部跳一下。
+    val composerReserved = with(density) {
+        (if (composerDockHeight > 0) composerDockHeight.toDp() else 64.dp) + 12.dp
+    }
     val composerSpacerHeight = with(density) {
         emptyComposerSpacing(
             availableHeight = listHeight.toDp(),
             topInset = topInset,
             headerHeight = emptyHeaderHeight.toDp(),
-            composerHeight = composerHeight.toDp(),
+            composerHeight = composerReserved,
         )
     }
 
@@ -1745,14 +1750,16 @@ private fun ChatPage(
                         }
                     }
                     .edgeDissolve(
-                        top = topBarHeight,
+                        // 玻璃带自己负责顶部的模糊，纸色渐隐只保留状态栏那一条，
+                        // 否则玻璃采到的几乎是被洗成纸色的内容。
+                        top = statusTop + 4.dp,
                         intensity = if (scrolledFromTop) 1f else 0f,
                     ),
                 contentPadding = PaddingValues(
                     start = 22.dp,
                     end = 22.dp,
                     top = topInset,
-                    bottom = 0.dp,
+                    bottom = composerReserved,
                 ),
                 verticalArrangement = Arrangement.spacedBy(18.dp),
             ) {
@@ -1954,205 +1961,6 @@ private fun ChatPage(
                     }
                 }
 
-                item(key = "composer") {
-                    Column(Modifier.onSizeChanged { composerHeight = it.height }) {
-                        AnimatedVisibility(
-                            visible = !state.activeServiceReady,
-                            enter = fadeIn(tween(200, easing = PaperEase)),
-                            exit = fadeOut(tween(160)),
-                        ) {
-                            KeyPrompt(
-                                message = if (state.activeModel == null) {
-                                    "还没有可用模型 · 去设置"
-                                } else {
-                                    "请填写 API Key · 去设置"
-                                },
-                                onClick = onOpenSettings,
-                            )
-                        }
-
-                        state.error?.let { error ->
-                            ErrorBanner(
-                                message = error,
-                                actionsEnabled = !clarifyBusy && !state.isStreaming,
-                                onDismiss = viewModel::clearError,
-                                onRetry = viewModel::retryLast,
-                                // R-12：只有可重试错误且可用模型 ≥ 2 时才提供「换模型」；
-                                // 编辑历史消息时不提供（编辑流程与模型切换无关）。
-                                showSwitchModel = state.editingMessageId == null &&
-                                    messages.any { it.role == MessageRole.ASSISTANT } &&
-                                    ModelSwitchRules.shouldShowErrorAction(
-                                        message = error,
-                                        modelCount = state.enabledModels.size,
-                                        clarifyBusy = clarifyBusy,
-                                        modelsLoading = !state.modelsLoaded,
-                                    ),
-                                onSwitchModel = {
-                                    messages.lastOrNull { it.role == MessageRole.ASSISTANT }
-                                        ?.let { viewModel.openModelSwitch(it.id) }
-                                },
-                                onOpenSettings = {
-                                    viewModel.clearError()
-                                    onOpenSettings()
-                                },
-                            )
-                        }
-
-                        state.searchNotice?.let { notice ->
-                            SearchNotice(
-                                message = notice,
-                                onDismiss = viewModel::clearSearchNotice,
-                            )
-                        }
-
-                        state.attachmentNotice?.let { notice ->
-                            SearchNotice(
-                                message = notice,
-                                onDismiss = viewModel::clearAttachmentNotice,
-                            )
-                        }
-
-                        state.compactNotice?.let { notice ->
-                            SearchNotice(
-                                message = notice,
-                                onDismiss = viewModel::clearCompactNotice,
-                            )
-                        }
-
-                        state.clarifyNotice?.let { notice ->
-                            SearchNotice(
-                                message = notice,
-                                onDismiss = viewModel::clearClarifyNotice,
-                            )
-                        }
-
-                        state.excerptNotice?.let { notice ->
-                            SearchNotice(
-                                message = notice,
-                                onDismiss = viewModel::clearExcerptNotice,
-                            )
-                        }
-
-                        // R-14：历史来源点击失败（原会话 / 原消息已删除）的行内提示。
-                        state.historyNotice?.let { notice ->
-                            SearchNotice(
-                                message = notice,
-                                onDismiss = viewModel::clearHistoryNotice,
-                            )
-                        }
-
-                        // 切换会话会停止生成，用一条约 3 秒后自动消失的行内提示说明刚才发生了什么。
-                        // 独立字段、独立位置：不会盖住上面的错误条，也不会被错误条盖住。
-                        state.conversationNotice?.let { notice ->
-                            SearchNotice(
-                                message = notice,
-                                onDismiss = viewModel::clearConversationNotice,
-                            )
-                        }
-
-                        // R-11：宽屏切换会话的提示与失败重试，都是行内提示条。
-                        state.paneNotice?.let { notice ->
-                            SearchNotice(
-                                message = notice,
-                                onDismiss = viewModel::clearPaneNotice,
-                            )
-                        }
-
-                        state.paneError?.let { notice ->
-                            SearchNotice(
-                                message = notice,
-                                onDismiss = viewModel::clearPaneError,
-                                onRetry = viewModel::retryPaneSelection,
-                            )
-                        }
-
-                        if (state.editingMessageId != null && !clarifyBusy) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 2.dp, vertical = 2.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Text(
-                                    text = "正在编辑这条消息，发送后创建新分支，原对话保留",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = colors.inkTertiary,
-                                    modifier = Modifier.weight(1f),
-                                )
-                                PaperTextButton(
-                                    text = "取消",
-                                    onClick = viewModel::cancelEdit,
-                                    color = colors.inkTertiary,
-                                    style = MaterialTheme.typography.labelMedium,
-                                )
-                            }
-                        }
-
-                        if (clarifyBusy) {
-                            ClarifyStatusBar(
-                                phase = state.clarifyPhase,
-                                onCancel = viewModel::cancelClarification,
-                            )
-                        } else {
-                        PaperComposer(
-                            value = state.input,
-                            onValueChange = viewModel::updateInput,
-                            isStreaming = state.isStreaming,
-                            hasHistory = messages.isNotEmpty(),
-                            supportsVision = state.activeModel?.supportsVision == true,
-                            supportsTools = state.activeModel?.supportsTools == true,
-                            online = state.isOnline,
-                            draftAttachments = state.draftAttachments,
-                            attachmentsBusy = state.attachmentsBusy,
-                            editing = state.editingMessageId != null,
-                            allowsAttachments = state.allowsAttachments,
-                            allowsSearch = state.allowsSearch,
-                            searchMode = state.searchMode,
-                            searchProvider = state.settings.searchKind,
-                            searchCount = state.settings.searchCount,
-                            bochaConfigured = state.settings.bochaApiKey.isNotBlank(),
-                            deepSeekConfigured = state.settings.deepSeekSearchKey.isNotBlank() ||
-                                state.settings.deepSeekProviderKeyConfigured,
-                            deepSeekSearchEnabled = state.settings.deepSeekSearchEnabled,
-                            bochaSearchEnabled = state.settings.bochaSearchEnabled,
-                            onToggleSearch = viewModel::toggleSearch,
-                            onSelectProvider = viewModel::setSearchProvider,
-                            onSelectCount = viewModel::setSearchCount,
-                            onPickImages = {
-                                imagePicker.launch(
-                                    PickVisualMediaRequest(
-                                        ActivityResultContracts.PickVisualMedia.ImageOnly,
-                                    ),
-                                )
-                            },
-                            onTakePhoto = takePhoto,
-                            onPickDocuments = {
-                                // R-10：CSV / XLSX / PPTX 与既有文档共用同一个选择器；
-                                // 列表见 DocumentPickerMimeTypes，必须与解析分支同步。
-                                documentPicker.launch(DocumentPickerMimeTypes.values)
-                            },
-                            onPickFromLibrary = onOpenLibrary,
-                            onRemoveAttachment = viewModel::removeDraftAttachment,
-                            onSend = {
-                                viewModel.send()
-                                if (state.settings.keepKeyboardEnabled) {
-                                    focusRequester.requestFocus()
-                                    keyboard?.show()
-                                } else {
-                                    keyboard?.hide()
-                                }
-                            },
-                            onStop = viewModel::stop,
-                            focusRequester = focusRequester,
-                            onFocusStateChanged = { composerFocused = it },
-                            contextUsage = state.contextUsage,
-                            isCompacting = state.isCompacting,
-                            onOpenContextUsage = { contextUsageOpen = true },
-                            buttonOpacity = state.settings.chatButtonOpacity,
-                        )
-                        }
-                    }
-                }
             }
 
             if (!nearBottom && messages.isNotEmpty()) {
@@ -2165,7 +1973,7 @@ private fun ChatPage(
                     modifier = Modifier
                         .align(Alignment.BottomEnd)
                         .graphicsLayer { alpha = state.settings.chatButtonOpacity }
-                        .padding(end = 22.dp, bottom = 10.dp),
+                        .padding(end = 22.dp, bottom = composerReserved + 4.dp),
                 )
             }
 
@@ -2185,8 +1993,214 @@ private fun ChatPage(
                         roundPanelOpen = true
                     },
                     onClosePanel = { roundPanelOpen = false },
-                    // 整块从顶栏下方开始：面板头部与刻度都不能压到顶栏按钮上。
-                    modifier = Modifier.padding(top = topBarHeight),
+                    // 整块从顶栏下方开始：面板头部与刻度都不能压到顶栏按钮上；
+                    // 底部让开浮动输入条。
+                    modifier = Modifier.padding(top = topBarHeight, bottom = composerReserved),
+                )
+            }
+        }
+
+        ComposerDock(
+            hazeState = hazeState,
+            glassOpacity = state.settings.chatButtonOpacity,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .onSizeChanged { composerDockHeight = it.height },
+        ) {
+            AnimatedVisibility(
+                visible = !state.activeServiceReady,
+                enter = fadeIn(tween(200, easing = PaperEase)),
+                exit = fadeOut(tween(160)),
+            ) {
+                KeyPrompt(
+                    message = if (state.activeModel == null) {
+                        "还没有可用模型 · 去设置"
+                    } else {
+                        "请填写 API Key · 去设置"
+                    },
+                    onClick = onOpenSettings,
+                )
+            }
+
+            state.error?.let { error ->
+                ErrorBanner(
+                    message = error,
+                    actionsEnabled = !clarifyBusy && !state.isStreaming,
+                    onDismiss = viewModel::clearError,
+                    onRetry = viewModel::retryLast,
+                    // R-12：只有可重试错误且可用模型 ≥ 2 时才提供「换模型」；
+                    // 编辑历史消息时不提供（编辑流程与模型切换无关）。
+                    showSwitchModel = state.editingMessageId == null &&
+                        messages.any { it.role == MessageRole.ASSISTANT } &&
+                        ModelSwitchRules.shouldShowErrorAction(
+                            message = error,
+                            modelCount = state.enabledModels.size,
+                            clarifyBusy = clarifyBusy,
+                            modelsLoading = !state.modelsLoaded,
+                        ),
+                    onSwitchModel = {
+                        messages.lastOrNull { it.role == MessageRole.ASSISTANT }
+                            ?.let { viewModel.openModelSwitch(it.id) }
+                    },
+                    onOpenSettings = {
+                        viewModel.clearError()
+                        onOpenSettings()
+                    },
+                )
+            }
+
+            state.searchNotice?.let { notice ->
+                SearchNotice(
+                    message = notice,
+                    onDismiss = viewModel::clearSearchNotice,
+                )
+            }
+
+            state.attachmentNotice?.let { notice ->
+                SearchNotice(
+                    message = notice,
+                    onDismiss = viewModel::clearAttachmentNotice,
+                )
+            }
+
+            state.compactNotice?.let { notice ->
+                SearchNotice(
+                    message = notice,
+                    onDismiss = viewModel::clearCompactNotice,
+                )
+            }
+
+            state.clarifyNotice?.let { notice ->
+                SearchNotice(
+                    message = notice,
+                    onDismiss = viewModel::clearClarifyNotice,
+                )
+            }
+
+            state.excerptNotice?.let { notice ->
+                SearchNotice(
+                    message = notice,
+                    onDismiss = viewModel::clearExcerptNotice,
+                )
+            }
+
+            // R-14：历史来源点击失败（原会话 / 原消息已删除）的行内提示。
+            state.historyNotice?.let { notice ->
+                SearchNotice(
+                    message = notice,
+                    onDismiss = viewModel::clearHistoryNotice,
+                )
+            }
+
+            // 切换会话会停止生成，用一条约 3 秒后自动消失的行内提示说明刚才发生了什么。
+            // 独立字段、独立位置：不会盖住上面的错误条，也不会被错误条盖住。
+            state.conversationNotice?.let { notice ->
+                SearchNotice(
+                    message = notice,
+                    onDismiss = viewModel::clearConversationNotice,
+                )
+            }
+
+            // R-11：宽屏切换会话的提示与失败重试，都是行内提示条。
+            state.paneNotice?.let { notice ->
+                SearchNotice(
+                    message = notice,
+                    onDismiss = viewModel::clearPaneNotice,
+                )
+            }
+
+            state.paneError?.let { notice ->
+                SearchNotice(
+                    message = notice,
+                    onDismiss = viewModel::clearPaneError,
+                    onRetry = viewModel::retryPaneSelection,
+                )
+            }
+
+            if (state.editingMessageId != null && !clarifyBusy) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 2.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "正在编辑这条消息，发送后创建新分支，原对话保留",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.inkTertiary,
+                        modifier = Modifier.weight(1f),
+                    )
+                    PaperTextButton(
+                        text = "取消",
+                        onClick = viewModel::cancelEdit,
+                        color = colors.inkTertiary,
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                }
+            }
+
+            if (clarifyBusy) {
+                ClarifyStatusBar(
+                    phase = state.clarifyPhase,
+                    onCancel = viewModel::cancelClarification,
+                    bottomPadding = 0.dp,
+                )
+            } else {
+                PaperComposer(
+                    value = state.input,
+                    onValueChange = viewModel::updateInput,
+                    isStreaming = state.isStreaming,
+                    hasHistory = messages.isNotEmpty(),
+                    supportsVision = state.activeModel?.supportsVision == true,
+                    supportsTools = state.activeModel?.supportsTools == true,
+                    online = state.isOnline,
+                    draftAttachments = state.draftAttachments,
+                    attachmentsBusy = state.attachmentsBusy,
+                    editing = state.editingMessageId != null,
+                    allowsAttachments = state.allowsAttachments,
+                    allowsSearch = state.allowsSearch,
+                    searchMode = state.searchMode,
+                    searchProvider = state.settings.searchKind,
+                    searchCount = state.settings.searchCount,
+                    bochaConfigured = state.settings.bochaApiKey.isNotBlank(),
+                    deepSeekConfigured = state.settings.deepSeekSearchKey.isNotBlank() ||
+                        state.settings.deepSeekProviderKeyConfigured,
+                    deepSeekSearchEnabled = state.settings.deepSeekSearchEnabled,
+                    bochaSearchEnabled = state.settings.bochaSearchEnabled,
+                    onToggleSearch = viewModel::toggleSearch,
+                    onSelectProvider = viewModel::setSearchProvider,
+                    onSelectCount = viewModel::setSearchCount,
+                    onPickImages = {
+                        imagePicker.launch(
+                            PickVisualMediaRequest(
+                                ActivityResultContracts.PickVisualMedia.ImageOnly,
+                            ),
+                        )
+                    },
+                    onTakePhoto = takePhoto,
+                    onPickDocuments = {
+                        // R-10：CSV / XLSX / PPTX 与既有文档共用同一个选择器；
+                        // 列表见 DocumentPickerMimeTypes，必须与解析分支同步。
+                        documentPicker.launch(DocumentPickerMimeTypes.values)
+                    },
+                    onPickFromLibrary = onOpenLibrary,
+                    onRemoveAttachment = viewModel::removeDraftAttachment,
+                    onSend = {
+                        viewModel.send()
+                        if (state.settings.keepKeyboardEnabled) {
+                            focusRequester.requestFocus()
+                            keyboard?.show()
+                        } else {
+                            keyboard?.hide()
+                        }
+                    },
+                    onStop = viewModel::stop,
+                    focusRequester = focusRequester,
+                    onFocusStateChanged = { composerFocused = it },
+                    contextUsage = state.contextUsage,
+                    isCompacting = state.isCompacting,
+                    onOpenContextUsage = { contextUsageOpen = true },
+                    buttonOpacity = state.settings.chatButtonOpacity,
                 )
             }
         }
@@ -2271,6 +2285,8 @@ private fun ChatPage(
                 )
             },
             hazeState = hazeState,
+            glassBand = true,
+            glassOpacity = state.settings.chatButtonOpacity,
         )
 
         // FR-R03-02：查找栏固定在顶栏下方，进出走 inkDissolve，不参与页面转场。

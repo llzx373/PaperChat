@@ -47,6 +47,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.paperchat.data.ClarificationEntity
 import com.paperchat.data.clarify.ClarifyAnswer
@@ -490,6 +491,7 @@ fun ClarifyStatusBar(
     phase: ClarifyPhase,
     onCancel: () -> Unit,
     modifier: Modifier = Modifier,
+    bottomPadding: Dp = 18.dp,
 ) {
     val colors = PaperTheme.colors
     var showAnalyzingText by remember { mutableStateOf(false) }
@@ -512,7 +514,7 @@ fun ClarifyStatusBar(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(top = 6.dp, bottom = 18.dp),
+            .padding(top = 6.dp, bottom = bottomPadding),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(

@@ -3,7 +3,6 @@ package com.paperchat.feature.chat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -45,9 +44,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
@@ -70,6 +71,8 @@ import com.paperchat.data.attachments.DraftAttachment
 import com.paperchat.data.context.ContextUsage
 import com.paperchat.network.search.SearchKind
 import com.paperchat.ui.component.InkTextCursor
+import com.paperchat.ui.paper.PaperGlassTokens
+import com.paperchat.ui.paper.paperGlass
 import com.paperchat.ui.theme.PaperTheme
 
 @Composable
@@ -263,7 +266,7 @@ fun PaperComposer(
         modifier = modifier
             .fillMaxWidth()
             .onSizeChanged { composerWidth = it.width }
-            .padding(top = 2.dp, bottom = 18.dp),
+            .padding(top = 2.dp),
     ) {
         DraftAttachmentStrip(
             drafts = draftAttachments,
@@ -314,8 +317,8 @@ private fun AttachButton(
             modifier = Modifier
                 .minimumInteractiveComponentSize()
                 .size(36.dp)
+                .paperGlass(CircleShape, nested = true)
                 .clip(CircleShape)
-                .border(1.dp, colors.rule, CircleShape)
                 .semantics { contentDescription = "添加附件" }
                 .clickable(enabled = enabled) { open = true },
             contentAlignment = Alignment.Center,
@@ -450,11 +453,31 @@ fun InkActionButton(
         isStreaming -> colors.accentWarm
         else -> colors.ink
     }
+    val shadowColor = Color.Black.copy(
+        alpha = if (colors.isDark) {
+            PaperGlassTokens.ShadowAlphaDark
+        } else {
+            PaperGlassTokens.ShadowAlphaLight
+        },
+    )
 
     Box(
         modifier = modifier
             .minimumInteractiveComponentSize()
             .size(36.dp)
+            .then(
+                if (enabled) {
+                    Modifier.shadow(
+                        elevation = PaperGlassTokens.ThickShadowElevation,
+                        shape = CircleShape,
+                        clip = false,
+                        ambientColor = shadowColor,
+                        spotColor = shadowColor,
+                    )
+                } else {
+                    Modifier
+                },
+            )
             .graphicsLayer {
                 scaleX = scale
                 scaleY = scale

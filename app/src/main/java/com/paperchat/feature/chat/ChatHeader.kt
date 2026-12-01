@@ -4,6 +4,8 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -52,6 +54,7 @@ import com.paperchat.network.search.SearchKind
 import com.paperchat.ui.component.ModelBrandIcon
 import com.paperchat.ui.component.PaperSwitch
 import com.paperchat.ui.component.modelBrandOf
+import com.paperchat.ui.paper.paperGlass
 import com.paperchat.ui.theme.PaperTheme
 
 private const val STACKED_FONT_SCALE = 1.9f
@@ -174,11 +177,18 @@ private fun HeadingTitle(
 ) {
     val shape = RoundedCornerShape(50)
     val contentAlpha = opacity * if (enabled) 1f else 0.45f
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
     Box(
         modifier = modifier
             .minimumInteractiveComponentSize()
-            .clip(shape)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                enabled = enabled,
+                role = Role.Button,
+                onClick = onClick,
+            )
             .semantics { contentDescription = "对话设置" },
         contentAlignment = Alignment.CenterStart,
     ) {
@@ -196,7 +206,9 @@ private fun HeadingTitle(
                     fontSize = 17.sp,
                     lineHeight = 22.sp,
                 ),
-                color = PaperTheme.colors.ink.copy(alpha = 0.88f * contentAlpha),
+                color = PaperTheme.colors.ink.copy(
+                    alpha = 0.88f * contentAlpha * if (pressed) 0.55f else 1f,
+                ),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.fillMaxWidth(),
@@ -218,14 +230,21 @@ private fun ExpertLabel(
     var open by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(50)
     val labelAlpha = opacity * if (enabled) 1f else 0.45f
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val pressedAlpha = if (pressed) 0.55f else 1f
 
     Box {
         Row(
             modifier = Modifier
                 .minimumInteractiveComponentSize()
-                .clip(shape)
                 .semantics { contentDescription = "选择专家" }
-                .clickable(enabled = enabled, role = Role.Button) { open = true },
+                .clickable(
+                    interactionSource = interaction,
+                    indication = null,
+                    enabled = enabled,
+                    role = Role.Button,
+                ) { open = true },
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Row(
@@ -239,7 +258,7 @@ private fun ExpertLabel(
                     text = activeExpert?.name ?: "专家",
                     style = MaterialTheme.typography.labelMedium,
                     color = (if (activeExpert == null) colors.inkTertiary else colors.inkSecondary)
-                        .copy(alpha = labelAlpha),
+                        .copy(alpha = labelAlpha * pressedAlpha),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.widthIn(
@@ -250,7 +269,7 @@ private fun ExpertLabel(
                 Text(
                     text = "▾",
                     style = MaterialTheme.typography.labelMedium.copy(fontSize = 9.sp),
-                    color = colors.inkTertiary.copy(alpha = labelAlpha),
+                    color = colors.inkTertiary.copy(alpha = labelAlpha * pressedAlpha),
                 )
             }
         }
@@ -346,12 +365,14 @@ private fun ModelLabel(
     var reasoningOpen by remember { mutableStateOf(false) }
     val labelAlpha = opacity * if (enabled) 1f else 0.45f
     val hasModel = activeModelName.isNotBlank()
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val pressedAlpha = if (pressed) 0.55f else 1f
 
     Box {
         Box(
             modifier = Modifier
                 .size(48.dp)
-                .clip(CircleShape)
                 .semantics {
                     contentDescription = if (hasModel) {
                         "选择模型，当前 $activeModelName"
@@ -359,7 +380,12 @@ private fun ModelLabel(
                         "选择模型"
                     }
                 }
-                .clickable(enabled = enabled, role = Role.Button) {
+                .clickable(
+                    interactionSource = interaction,
+                    indication = null,
+                    enabled = enabled,
+                    role = Role.Button,
+                ) {
                     reasoningOpen = false
                     open = true
                 },
@@ -379,7 +405,7 @@ private fun ModelLabel(
                     ),
                     label = activeModelName,
                     tint = (if (hasModel) colors.inkSecondary else colors.inkTertiary)
-                        .copy(alpha = labelAlpha),
+                        .copy(alpha = labelAlpha * pressedAlpha),
                     modifier = Modifier.size(18.dp),
                 )
             }
@@ -579,6 +605,7 @@ fun SearchAction(
             modifier = Modifier
                 .minimumInteractiveComponentSize()
                 .size(36.dp)
+                .paperGlass(CircleShape, nested = true)
                 .clip(CircleShape)
                 .then(
                     if (searchOn) Modifier.background(colors.washSubtle) else Modifier,

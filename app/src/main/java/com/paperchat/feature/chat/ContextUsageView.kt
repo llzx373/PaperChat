@@ -27,7 +27,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.StrokeCap
@@ -52,6 +51,7 @@ import com.paperchat.data.usage.UsageSummary
 import com.paperchat.ui.component.TokenFormat
 import com.paperchat.ui.motion.LocalMotionScale
 import com.paperchat.ui.motion.PaperEase
+import com.paperchat.ui.paper.paperGlass
 import com.paperchat.ui.theme.PaperTheme
 
 @Composable
@@ -72,7 +72,6 @@ fun ContextUsageRing(
     Box(
         modifier = modifier
             .minimumInteractiveComponentSize()
-            .clip(CircleShape)
             .clickable(
                 interactionSource = interaction,
                 indication = null,
@@ -87,12 +86,19 @@ fun ContextUsageRing(
             .graphicsLayer { alpha = if (pressed) 0.55f else 1f },
         contentAlignment = Alignment.Center,
     ) {
-        UsageRingVisual(
-            usage = usage,
-            diameter = 36.dp,
-            strokeWidth = 2.5.dp,
-            textSize = 9.5.sp,
-        )
+        Box(
+            modifier = Modifier
+                .size(36.dp)
+                .paperGlass(CircleShape, nested = true),
+            contentAlignment = Alignment.Center,
+        ) {
+            UsageRingVisual(
+                usage = usage,
+                diameter = 36.dp,
+                strokeWidth = 2.5.dp,
+                textSize = 9.5.sp,
+            )
+        }
     }
 }
 

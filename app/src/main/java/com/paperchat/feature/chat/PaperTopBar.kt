@@ -1,7 +1,5 @@
 package com.paperchat.feature.chat
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -17,32 +15,29 @@ import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import com.paperchat.ui.component.LocalPaperPageWidth
+import com.paperchat.ui.paper.LocalPaperGlassNested
+import com.paperchat.ui.paper.LocalPaperHazeState
+import com.paperchat.ui.paper.PaperGlassTokens
+import com.paperchat.ui.paper.paperGlass
 import com.paperchat.ui.theme.PaperTheme
 import dev.chrisbanes.haze.HazeState
-import dev.chrisbanes.haze.hazeEffect
-
-private val LocalPaperHazeState = compositionLocalOf<HazeState?> { null }
-private val PAPER_GLASS_BLUR_RADIUS = 48.dp
 
 @Composable
 fun PaperTopBar(
@@ -51,6 +46,8 @@ fun PaperTopBar(
     center: @Composable RowScope.() -> Unit = {},
     end: @Composable RowScope.() -> Unit,
     hazeState: HazeState? = null,
+    glassBand: Boolean = false,
+    glassOpacity: Float = 1f,
 ) {
     val statusTop = WindowInsets.statusBars
         .asPaddingValues()
@@ -61,62 +58,44 @@ fun PaperTopBar(
     } else {
         Modifier.requiredWidth(pageWidth)
     }
+    val sideInset = if (glassBand) 10.dp else 6.dp
 
     CompositionLocalProvider(LocalPaperHazeState provides hazeState) {
         Row(
             modifier = modifier
                 .then(fullWidthModifier)
                 .fillMaxWidth()
-                .padding(top = statusTop + 4.dp, start = 6.dp, end = 6.dp),
+                .padding(top = statusTop + 4.dp, start = sideInset, end = sideInset)
+                .then(
+                    if (glassBand) {
+                        Modifier.paperGlass(
+                            shape = RoundedCornerShape(PaperGlassTokens.TopBarRadius),
+                            opacity = glassOpacity,
+                            blurRadius = PaperGlassTokens.TopBarBlur,
+                            nested = false,
+                        )
+                    } else {
+                        Modifier
+                    },
+                )
+                .padding(
+                    horizontal = if (glassBand) 2.dp else 0.dp,
+                    vertical = if (glassBand) 2.dp else 0.dp,
+                ),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            start()
-            Row(
-                modifier = Modifier.weight(1f),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                center()
+            CompositionLocalProvider(LocalPaperGlassNested provides glassBand) {
+                start()
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    center()
+                }
+                end()
             }
-            end()
         }
     }
-}
-
-@Composable
-internal fun Modifier.paperGlass(shape: Shape, opacity: Float = 1f): Modifier {
-    val colors = PaperTheme.colors
-    val hazeState = LocalPaperHazeState.current
-    val surfaceAlpha = opacity.coerceIn(0f, 1f)
-    val blurModifier = if (hazeState == null || surfaceAlpha <= 0f || surfaceAlpha >= 1f) {
-        Modifier
-    } else {
-        Modifier.hazeEffect(state = hazeState) {
-            blurRadius = PAPER_GLASS_BLUR_RADIUS
-            noiseFactor = 0f
-            tints = emptyList()
-            alpha = surfaceAlpha
-        }
-    }
-    return this
-        .clip(shape)
-        .then(blurModifier)
-        .background(colors.glassFill.copy(alpha = surfaceAlpha), shape)
-        .background(
-            Brush.verticalGradient(
-                listOf(
-                    colors.glassHighlight.copy(
-                        alpha = colors.glassHighlight.alpha * surfaceAlpha,
-                    ),
-                    Color.Transparent,
-                ),
-            ),
-            shape,
-        )
-        .border(
-            width = 1.dp,
-            color = colors.glassBorder.copy(alpha = colors.glassBorder.alpha * surfaceAlpha),
-            shape = shape,
-        )
 }
 
 @Composable

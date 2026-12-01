@@ -92,7 +92,7 @@ class SettingsPageTest {
             onSave = { saved = it },
         )
 
-        compose.onNodeWithContentDescription("对话按钮不透明度")
+        compose.onNodeWithContentDescription("玻璃通透度")
             .performScrollTo()
             .performSemanticsAction(SemanticsActions.SetProgress) { it(0.35f) }
         compose.onNodeWithContentDescription("对话背景模糊度")
