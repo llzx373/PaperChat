@@ -204,16 +204,24 @@ fun PlaceCard(
     }
 }
 
+/**
+ * 全屏地点详情层（FR-MAP-07）。
+ *
+ * 入参是地点自身的字段而不是 [CitationEntity]：来源区地点卡和正文 `map` 围栏地点卡
+ * （`MdPlace`）共用这一个查看器，后者没有实体、也没有编号与来源概念。
+ */
 @Composable
 fun PlaceViewerDialog(
-    citation: CitationEntity,
+    title: String,
+    address: String?,
+    latitude: Double?,
+    longitude: Double?,
+    distanceMeters: Int?,
     apiKey: String,
     onDismiss: () -> Unit,
     onSaveSnapshot: (() -> Unit)? = null,
 ) {
     val colors = PaperTheme.colors
-    val latitude = citation.latitude
-    val longitude = citation.longitude
     // x86_64 等缺少 3dmap 原生库的 ABI 上不创建 TextureMapView，避免 UnsatisfiedLinkError。
     val mapSupported = MapCapability.isSupported
     // 地图实例由 Dialog 持有：搜索框要读当前相机中心，选中结果后还要移动相机。
@@ -235,7 +243,7 @@ fun PlaceViewerDialog(
                 SettledMap(
                     latitude = latitude,
                     longitude = longitude,
-                    title = citation.title,
+                    title = title,
                     mapState = mapState,
                     locatedPlace = locatedPlace,
                     modifier = Modifier.fillMaxSize(),
@@ -304,15 +312,15 @@ fun PlaceViewerDialog(
                     )
                 }
                 Text(
-                    text = citation.title,
+                    text = title,
                     style = MaterialTheme.typography.titleMedium,
                     color = colors.ink,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-                citation.address?.takeIf { it.isNotBlank() }?.let { address ->
+                address?.takeIf { it.isNotBlank() }?.let { value ->
                     Text(
-                        text = address,
+                        text = value,
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.inkSecondary,
                         maxLines = 2,
@@ -323,7 +331,7 @@ fun PlaceViewerDialog(
                 Text(
                     text = buildString {
                         append("高德地图")
-                        citation.distanceMeters?.let { append(" · ${formatDistance(it)}") }
+                        distanceMeters?.let { append(" · ${formatDistance(it)}") }
                     },
                     style = MaterialTheme.typography.labelMedium.copy(fontSize = 10.sp),
                     color = colors.inkTertiary,

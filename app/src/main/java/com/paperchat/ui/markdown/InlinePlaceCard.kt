@@ -28,6 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -45,12 +46,17 @@ import com.paperchat.network.map.formatCoordinate
 import com.paperchat.network.map.formatDistance
 import com.paperchat.ui.theme.PaperTheme
 
+/** 正文地点卡根节点的测试标记；卡片的点击动作挂在根节点上，不在内部 Text 上。 */
+internal const val INLINE_PLACE_CARD_TAG = "inline-place-card"
+
 /**
  * 正文内联地点卡（FR-MAP-08）：模型输出 ```map 围栏时，正文里渲染成这张卡而不是代码块。
  *
  * 视觉沿用来源区 `PlaceCard`：84×62 缩略图、名称、地址、坐标或距离、外链图钉。
- * 与 `PlaceCard` 的差别是数据来自围栏里的 JSON（[MdPlace]），点开的是高德网页而不是全屏地图，
- * 因此没有编号、没有「来源」概念，也不依赖任何持久化实体。
+ * 数据来自围栏里的 JSON（[MdPlace]），不依赖任何持久化实体，因此没有编号、没有「来源」概念。
+ *
+ * 点击分两条路：有坐标且上游提供了 [LocalMarkdownPlaceOpener] 时打开与来源区同一个全屏
+ * 交互地图；否则退回高德网页（没有坐标时卡片只显示文字，不可点击也不报错）。
  */
 @Composable
 fun InlinePlaceCard(
@@ -60,7 +66,18 @@ fun InlinePlaceCard(
 ) {
     val colors = PaperTheme.colors
     val uriHandler = LocalUriHandler.current
-    val target = remember(place) { inlinePlaceUri(place) }
+    val mapOpener = LocalMarkdownPlaceOpener.current
+    val webUri = remember(place) { inlinePlaceUri(place) }
+    // key 用 Boolean 而不是 lambda 本身：上游每次重组都会新建闭包，用闭包做 key 会白算。
+    val mapAvailable = mapOpener != null
+    val cardTarget = remember(place, mapAvailable) {
+        inlinePlaceTarget(place, mapAvailable = mapAvailable)
+    }
+    val onCardClick: (() -> Unit)? = when (val target = cardTarget) {
+        InlinePlaceTarget.Map -> mapOpener?.let { opener -> { opener(place) } }
+        is InlinePlaceTarget.Web -> ({ uriHandler.openUri(target.url) })
+        InlinePlaceTarget.None -> null
+    }
 
     Row(
         modifier = modifier
@@ -68,12 +85,13 @@ fun InlinePlaceCard(
             .clip(RoundedCornerShape(12.dp))
             .background(colors.washSubtle)
             .then(
-                if (target == null) {
+                if (onCardClick == null) {
                     Modifier
                 } else {
-                    Modifier.clickable(role = Role.Button) { uriHandler.openUri(target) }
+                    Modifier.clickable(role = Role.Button) { onCardClick() }
                 },
             )
+            .testTag(INLINE_PLACE_CARD_TAG)
             .padding(9.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -111,8 +129,9 @@ fun InlinePlaceCard(
             }
         }
 
-        if (target != null) {
-            IconButton(onClick = { uriHandler.openUri(target) }) {
+        // 图钉始终是「在浏览器中查看」，与来源区 PlaceCard 口径一致；卡片主体才走全屏地图。
+        if (webUri != null) {
+            IconButton(onClick = { uriHandler.openUri(webUri) }) {
                 Icon(
                     imageVector = Icons.Rounded.Place,
                     contentDescription = "在浏览器中查看 ${place.name}",
@@ -122,6 +141,31 @@ fun InlinePlaceCard(
             }
         }
     }
+}
+
+/**
+ * 正文地点卡点击后去往哪里。
+ *
+ * [Map] 需要坐标 + 上游提供地图入口；[Web] 是有坐标但没有地图入口时的高德网页兜底；
+ * [None] 表示没有坐标，卡片只显示文字。
+ */
+internal sealed interface InlinePlaceTarget {
+    data object Map : InlinePlaceTarget
+    data class Web(val url: String) : InlinePlaceTarget
+    data object None : InlinePlaceTarget
+}
+
+/**
+ * 决定正文地点卡的点击目标：地图优先，其次高德网页，都没有则不可点。
+ *
+ * 抽成纯函数是为了在单测里锁定优先级——「有坐标却点不动」和「该开地图却跳浏览器」
+ * 都是这张卡曾经出过的问题。
+ */
+internal fun inlinePlaceTarget(place: MdPlace, mapAvailable: Boolean): InlinePlaceTarget {
+    if (place.latitude == null || place.longitude == null) return InlinePlaceTarget.None
+    if (mapAvailable) return InlinePlaceTarget.Map
+    val url = inlinePlaceUri(place) ?: return InlinePlaceTarget.None
+    return InlinePlaceTarget.Web(url)
 }
 
 /**

@@ -230,6 +230,29 @@ class MarkdownParserTest {
         assertThat(inlinePlaceFootnote(MdPlace(name = "西湖"))).isNull()
     }
 
+    /**
+     * 正文地点卡的点击优先级：坐标 + 地图入口 → 全屏地图；有坐标但无入口 → 高德网页；
+     * 没有坐标（或只给一半）→ 不可点。
+     */
+    @Test
+    fun inlinePlaceTargetPrefersMapThenWebThenNothing() {
+        val located = MdPlace(name = "西湖", latitude = 30.2509, longitude = 120.1446)
+
+        assertThat(inlinePlaceTarget(located, mapAvailable = true)).isEqualTo(InlinePlaceTarget.Map)
+
+        val web = inlinePlaceTarget(located, mapAvailable = false)
+        assertThat(web).isInstanceOf(InlinePlaceTarget.Web::class.java)
+        assertThat((web as InlinePlaceTarget.Web).url.startsWith("https://uri.amap.com/marker?"))
+            .isTrue()
+
+        assertThat(inlinePlaceTarget(MdPlace(name = "西湖"), mapAvailable = true))
+            .isEqualTo(InlinePlaceTarget.None)
+        assertThat(inlinePlaceTarget(MdPlace(name = "西湖"), mapAvailable = false))
+            .isEqualTo(InlinePlaceTarget.None)
+        assertThat(inlinePlaceTarget(MdPlace(name = "西湖", latitude = 30.2509), mapAvailable = true))
+            .isEqualTo(InlinePlaceTarget.None)
+    }
+
     @Test
     fun mapFenceExportTextUsesNameAndAddressAndKeepsBrokenPayload() {
         val content = """

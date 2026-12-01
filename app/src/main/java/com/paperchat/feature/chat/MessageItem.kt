@@ -95,6 +95,7 @@ import com.paperchat.ui.component.TokenFormat
 import com.paperchat.ui.markdown.MarkdownSelectionAction
 import com.paperchat.ui.markdown.MarkdownView
 import com.paperchat.ui.markdown.MdBlock
+import com.paperchat.ui.markdown.MdPlace
 import com.paperchat.ui.markdown.isSafeWebUrl
 import com.paperchat.ui.markdown.rememberParsedBlocks
 import com.paperchat.ui.motion.LocalMotionScale
@@ -146,6 +147,8 @@ fun MessageItem(
     onSwitchModel: () -> Unit = {},
     /** 未同意高德隐私政策时传空字符串，地点 / 路线卡不发起静态图请求。 */
     mapApiKey: String = com.paperchat.BuildConfig.AMAP_WEB_KEY,
+    /** 正文 ```map 围栏地点卡的点击入口；缺省 null 时卡片打开高德网页。 */
+    onOpenInlinePlace: ((MdPlace) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val content = streamingContent ?: message.content
@@ -198,6 +201,7 @@ fun MessageItem(
                 showSwitchModel = showSwitchModel,
                 onSwitchModel = onSwitchModel,
                 mapApiKey = mapApiKey,
+                onOpenInlinePlace = onOpenInlinePlace,
                 modifier = Modifier,
             )
         } else {
@@ -404,6 +408,8 @@ private fun AssistantMessage(
     onSwitchModel: () -> Unit = {},
     /** 未同意高德隐私政策时传空字符串，地点 / 路线卡不发起静态图请求。 */
     mapApiKey: String = com.paperchat.BuildConfig.AMAP_WEB_KEY,
+    /** 正文 ```map 围栏地点卡的点击入口；缺省 null 时卡片打开高德网页。 */
+    onOpenInlinePlace: ((MdPlace) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val colors = PaperTheme.colors
@@ -610,6 +616,7 @@ private fun AssistantMessage(
                         headingPositions = headingPositions,
                         highlightedHeadingIndex = highlightedHeading,
                         onHistoryCitationClick = onHistoryCitationClick,
+                        onOpenInlinePlace = onOpenInlinePlace,
                     )
                 }
 

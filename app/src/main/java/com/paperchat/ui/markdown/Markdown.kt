@@ -722,6 +722,17 @@ private val LocalMarkdownImageOpener = staticCompositionLocalOf<(MdBlock.Image) 
 internal val LocalHistoryCitationClick = staticCompositionLocalOf<(Int) -> Unit> { {} }
 
 /**
+ * 正文 `map` 围栏地点卡的打开入口。
+ *
+ * 与 [LocalHistoryCitationClick] 同一套理由：行内渲染链全在本包内，
+ * 只有消息层知道「这台设备同不同意高德隐私政策」「全屏地图由谁持有」。
+ *
+ * 缺省 null 表示上游没有提供地图入口，此时卡片沿用旧行为打开高德网页；
+ * 不能写成 `{}`，否则有坐标的地点会点不动。
+ */
+internal val LocalMarkdownPlaceOpener = staticCompositionLocalOf<((MdPlace) -> Unit)?> { null }
+
+/**
  * 一条注入系统文本菜单的自定义选区动作（R-01）。
  *
  * [key] 需在同一次组合内稳定，用作 `TextContextMenuItem` 的 key；[label] 就是菜单文案。
@@ -760,6 +771,13 @@ fun MarkdownView(
     highlightedHeadingIndex: Int? = null,
     /** R-14：点击 `[hN]` 只展开来源区并高亮对应历史行，不直接跳会话。 */
     onHistoryCitationClick: (Int) -> Unit = {},
+    /**
+     * 点击正文 `map` 围栏地点卡时打开全屏地图。
+     *
+     * 缺省 null 时沿用旧行为打开高德网页；只有持有点击结果落地页（`PlaceViewerDialog`）
+     * 且有隐私政策门控的消息层才提供。
+     */
+    onOpenInlinePlace: ((MdPlace) -> Unit)? = null,
 ) {
     val blocks = parsedBlocks ?: rememberParsedBlocks(content, streaming)
     var viewerImage by remember { mutableStateOf<MdBlock.Image?>(null) }
@@ -768,6 +786,7 @@ fun MarkdownView(
     CompositionLocalProvider(
         LocalMarkdownImageOpener provides { image -> viewerImage = image },
         LocalHistoryCitationClick provides onHistoryCitationClick,
+        LocalMarkdownPlaceOpener provides onOpenInlinePlace,
     ) {
         SelectionContainer(
             modifier = Modifier.markdownSelectionMenu(selectionActions, selection),

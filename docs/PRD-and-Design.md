@@ -651,11 +651,12 @@ URL: https://...
 - 渲染：新增 `InlinePlaceCard`（`ui/markdown/InlinePlaceCard.kt`），沿用 `PlaceCard` 的 84×62 缩略图、`paperColorFilter` 纸色滤镜与 `MAP_UNAVAILABLE` 占位文案，输入换成 `MdPlace`；`MarkdownBlockView` 增加 `MdBlock.MapPlaces` 分支，逐卡纵向排列（间距 8dp）。
   - 缩略图：坐标与 `BuildConfig.AMAP_WEB_KEY` 都有时用 `AmapWebClient.staticMapUrl`（`zoom=15`、168×124、单标记）+ `AsyncImage`；缺坐标、Key 为空或 `onError` 时显示纸色 +「地图不可用」。
   - 文本：名称、地址各最多 2 行省略；底行有 `distanceMeters` 显示「距离 620 m」，否则显示 `formatCoordinate` 的 `经度, 纬度`；两者都没有时整行省略。
-  - 点击：`inlinePlaceUri`（顶层 internal 纯函数）复用 `MapPlace.url` 拼 `https://uri.amap.com/marker?position=lng,lat&name=...`，经 `isSafeWebUrl` 判定后才交给 `LocalUriHandler`；卡片整体与右侧图钉按钮都可点，没有坐标时不加点击、不报错，只显示文字卡。
-  - 正文地点卡不打开全屏交互地图，也不提供「保存为附件」：这两条仍属于来源区 `PlaceCard` / `RouteCard`。
+  - 点击：优先级由 `inlinePlaceTarget`（顶层 internal 纯函数）决定——有坐标且上游经 `LocalMarkdownPlaceOpener` 提供了地图入口时返回 `InlinePlaceTarget.Map`，交给消息层打开与来源区同一个 `PlaceViewerDialog`（FR-MAP-07 全屏交互地图，含 POI 搜索与 ABI 降级）；没有入口时返回 `InlinePlaceTarget.Web`，即 `inlinePlaceUri` 复用 `MapPlace.url` 拼出的 `https://uri.amap.com/marker?position=lng,lat&name=...`，经 `isSafeWebUrl` 判定后才交给 `LocalUriHandler`；没有坐标时返回 `InlinePlaceTarget.None`，卡片不加点击、不报错，只显示文字卡。
+  - 入口透传：`MarkdownView(onOpenInlinePlace = ...)` 经 `LocalMarkdownPlaceOpener`（默认 null）下发，由 `MessageItem` / `ChatScreen` 提供；与来源区一致，受 `amapPrivacyAgreed` 门控——未同意时点卡片走 `requestMapPrivacy()` 而不是直接开地图。`InlinePlaceCard` 的右侧图钉保持「在浏览器中查看」不变。
+  - 正文地点卡不提供「保存为附件」：主页面的快照入口仍属于来源区 `PlaceCard` / `RouteCard`（正文地点没有实体，无法挂接引用快照）。
 - 提示词：`SystemPromptBuilder.MAP_RULE` 增加围栏格式说明（```map + JSON 数组、字段 name / address / latitude / longitude、可选 distanceMeters、最多 5 个、只能用 `map_search` / `geocode` 返回的真实地点）；未新增 `ExpertRule`，地图规则关闭时整条 `MAP_RULE` 都不注入。
 - 导出：`ConversationMarkdown` 经 `mapFencesToReadableText`（与解析器同文件，保证围栏格式只有一处定义）把 `map` 围栏换成每个地点一行「名称 · 地址」；解析失败或未闭合的围栏原样保留，导出信息量只增不减。
-- 测试：`MarkdownParserTest` 覆盖合法数组 / 单对象、缺 name、name 全空白、坐标越界、坐标只给一半、非数字坐标、非法 JSON、空数组、非对象条目、超过 5 个截断、未闭合围栏、逐字符流式解析不抛异常、`inlinePlaceUri` 仅 https 且需要成对坐标、导出文本；`ConversationMarkdownTest` 覆盖导出后的「名称 · 地址」形态。`InlinePlaceCard` 的 Compose 渲染只有编译保证，未加仪器测试。
+- 测试：`MarkdownParserTest` 覆盖合法数组 / 单对象、缺 name、name 全空白、坐标越界、坐标只给一半、非数字坐标、非法 JSON、空数组、非对象条目、超过 5 个截断、未闭合围栏、逐字符流式解析不抛异常、`inlinePlaceUri` 仅 https 且需要成对坐标、`inlinePlaceTarget` 的「地图 → 网页 → 不可点」优先级、导出文本；`ConversationMarkdownTest` 覆盖导出后的「名称 · 地址」形态；`InlinePlaceCardTest`（仪器测试）覆盖有入口时点卡进地图、无入口时保留网页落点、无坐标时不可点。
 - 对应 FR-MAP-08、backlog C-3。
 
 #### FR-MAP-13 地图内 POI 搜索框 `[x]`
@@ -2382,7 +2383,7 @@ docs/
 - `web_search` / `map_search` / `route_plan` / `geocode` 共享 `MAX_TOOL_ROUNDS = 3`，每类每轮最多 2 条；混排时是否互相饿死未做压力测试。
 - Release 与 Debug 的高德 Key 同源（Gradle 属性或 `.env`）；Web Key 随 APK 分发，反编译可提取，需通过高德控制台的配额与告警自行管控，必要时轮换。
 - 地点来源在 Markdown 导出中为带坐标的链接 + 地址 / 距离，路线为文本摘要（不外链），正文 `map` 围栏导出为「名称 · 地址」每行一条；地图卡渲染为图片（FR-MAP-16）只覆盖「导出会话包」，单文件 Markdown 导出仍不含图片。导出图最多 20 张、按来源编号（`idx`）取前 20 个可渲染的来源，超出部分静默丢弃；Key 未配置、配额超限或网络异常时该张（甚至整批）跳过，来源行退回文本，不做重试与进度提示。导出图固定 480×360（`scale=2`），不按来源视角裁剪，水印与审图号原样保留。
-- 正文地点卡（FR-MAP-08）只在消息正文里展示：点击打开高德网页，不打开全屏交互地图、也没有「保存为附件」；单条正文最多 5 个，超出截断；`InlinePlaceCard` 的实际排版、缩略图出图与弱网占位只有编译保证，未加仪器测试与真机验证。
+- 正文地点卡（FR-MAP-08）与来源区地点卡共用同一个全屏查看器 `PlaceViewerDialog`：有坐标时点卡片进交互地图，没有地图入口（未接 `LocalMarkdownPlaceOpener`）时退回高德网页；不提供「保存为附件」；单条正文最多 5 个，超出截断；`InlinePlaceCard` 的实际排版、缩略图出图与弱网占位只有编译保证，仪器测试 `InlinePlaceCardTest` 覆盖点击落点但未在真机执行。
 - `0.4.0-21` RC 使用 Debug 签名，无法覆盖安装到未来的正式签名包；切换前需备份并卸载重装。
 - 搜索使用 SQL LIKE；Android SQLite 无 FTS5，FTS4 中文分词不支持子串匹配，bigram 方案在当前数据量下收益不足，暂不建立 FTS 索引（见 [FTS 验证归档](./archive/Fts-Spike.md)）。
 - 2026 模型默认值表为静态规则，需要随服务商模型更新复核。

@@ -105,6 +105,7 @@ import com.paperchat.feature.providers.ProvidersPage
 import com.paperchat.feature.providers.ProvidersViewModel
 import com.paperchat.network.NetworkSecurity
 import com.paperchat.ui.markdown.MarkdownSelectionAction
+import com.paperchat.ui.markdown.MdPlace
 import com.paperchat.ui.motion.InkPageTransition
 import com.paperchat.ui.motion.InkTransitionDefaults
 import com.paperchat.ui.motion.LocalMotionScale
@@ -1532,6 +1533,8 @@ private fun ChatPage(
     }
     var viewerAttachment by remember { mutableStateOf<AttachmentEntity?>(null) }
     var viewerPlace by remember { mutableStateOf<CitationEntity?>(null) }
+    // 正文 ```map 围栏地点卡打开的全屏地图；与来源区 viewerPlace 互不干扰（后者还要存快照）。
+    var viewerInlinePlace by remember { mutableStateOf<MdPlace?>(null) }
     var conversationSettingsOpen by remember { mutableStateOf(false) }
     var contextUsageOpen by rememberSaveable { mutableStateOf(false) }
     var cameraUri by remember { mutableStateOf<Uri?>(null) }
@@ -1911,6 +1914,13 @@ private fun ChatPage(
                             com.paperchat.BuildConfig.AMAP_WEB_KEY
                         } else {
                             ""
+                        },
+                        onOpenInlinePlace = { place ->
+                            if (state.settings.amapPrivacyAgreed) {
+                                viewerInlinePlace = place
+                            } else {
+                                viewModel.requestMapPrivacy()
+                            }
                         },
                         modifier = if (shouldEmerge) Modifier.paperEmerge() else Modifier,
                     )
@@ -2464,7 +2474,11 @@ private fun ChatPage(
             val latitude = place.latitude
             val longitude = place.longitude
             PlaceViewerDialog(
-                citation = place,
+                title = place.title,
+                address = place.address,
+                latitude = latitude,
+                longitude = longitude,
+                distanceMeters = place.distanceMeters,
                 apiKey = com.paperchat.BuildConfig.AMAP_WEB_KEY,
                 onDismiss = { viewerPlace = null },
                 onSaveSnapshot = if (canSaveSnapshot && latitude != null && longitude != null) {
@@ -2481,6 +2495,19 @@ private fun ChatPage(
                 },
             )
         }
+    }
+
+    // 正文 ```map 围栏地点卡：与来源区地点卡共用同一个全屏查看器，但没有实体，故不提供「保存为附件」。
+    viewerInlinePlace?.let { place ->
+        PlaceViewerDialog(
+            title = place.name,
+            address = place.address,
+            latitude = place.latitude,
+            longitude = place.longitude,
+            distanceMeters = place.distanceMeters,
+            apiKey = com.paperchat.BuildConfig.AMAP_WEB_KEY,
+            onDismiss = { viewerInlinePlace = null },
+        )
     }
 }
 

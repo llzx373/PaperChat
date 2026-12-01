@@ -516,7 +516,7 @@ progress == 1f -> 创建 TextureMapView
 | --- | --- | --- | --- | --- |
 | C-1 | **FR-MAP-14 地图快照附件** | 复用 `AttachmentKind.IMAGE`，**无需数据库迁移** | 新增 `AttachmentProcessor.importMapSnapshot` + `ChatViewModel.attachMapSnapshot`；入口需 `allowsAttachments && allowsMap` | **已完成**：地点/路线查看器底部「保存为附件」，Web 静态图 + 4/10 限额（`81a4eb2`） |
 | C-2 | **FR-MAP-15 旅行 / 本地生活专家** | `ExpertSeeds.kt` + 提示词模板 | 内置专家 `builtIn = true` 只读；种子回填对老用户生效，无迁移 | **已完成**：内置「旅行规划」专家，六项规则全开（`18a450e`） |
-| C-3 | **FR-MAP-08 正文内联地点卡** | `ui/markdown/Markdown.kt` | 扩 `MdBlock`（新增 `Map` 分支）+ `MarkdownBlockView` 分支；注意流式解析时未闭合围栏不可崩 | **已完成**：```map 围栏解析为 `MapPlaces`（JSON 数组/单对象，最多 5 个），非法/未闭合降级代码块；导出转文本（`ce65c3e`） |
+| C-3 | **FR-MAP-08 正文内联地点卡** | `ui/markdown/Markdown.kt` | 扩 `MdBlock`（新增 `Map` 分支）+ `MarkdownBlockView` 分支；注意流式解析时未闭合围栏不可崩 | **已完成**：```map 围栏解析为 `MapPlaces`（JSON 数组/单对象，最多 5 个），非法/未闭合降级代码块；导出转文本（`ce65c3e`）；有坐标时点卡打开与来源区同一个 `PlaceViewerDialog`，无地图入口时退回高德网页 |
 | C-4 | **FR-MAP-12 地图选点** | `3dmap` 长按回调 | `SettingsStore` 已有 `mapLatitude`/`mapLongitude` 字段 | **已完成**：设置「在地图上选点」全屏地图，长按取点 + 逆地理反查，可清除坐标（`07c48a4`） |
 | C-5 | **FR-MAP-09 会话地图页** | `InkPageTransition` D-2 方案 | 全幅特例 + 延迟挂载；标记跳回消息并高亮来源 | **已完成**：`PaperPage.Map`，同坐标合并「N 处来源」，D-2 350ms，全幅不套 `PaperAdaptivePage`（`5fa03ad`） |
 | C-6 | **FR-MAP-10 纸色地图** | **外部依赖**：高德控制台创建并发布样式后才可下载离线 ZIP | 落地方式：ZIP 内 `style.data`/`style_extra.data`/`textures.zip` 打进 assets，用 `setStyleData/setStyleExtraData/setStyleTextureData`；纹理需单独申请权限 | **待办（阻塞于外部审批）** |
