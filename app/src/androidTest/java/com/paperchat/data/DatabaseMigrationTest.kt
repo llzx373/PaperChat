@@ -678,17 +678,17 @@ class DatabaseMigrationTest {
         if (version >= 14) {
             db.execSQL("ALTER TABLE usage_records ADD COLUMN firstTokenAt INTEGER")
         }
-        if (version >= 15) {
+        if (version >= 16) {
             db.execSQL("ALTER TABLE citations ADD COLUMN kind TEXT NOT NULL DEFAULT 'web'")
             db.execSQL("ALTER TABLE citations ADD COLUMN latitude REAL")
             db.execSQL("ALTER TABLE citations ADD COLUMN longitude REAL")
             db.execSQL("ALTER TABLE citations ADD COLUMN address TEXT")
             db.execSQL("ALTER TABLE citations ADD COLUMN distanceMeters INTEGER")
         }
-        if (version >= 16) {
+        if (version >= 17) {
             db.execSQL("ALTER TABLE citations ADD COLUMN routeJson TEXT")
         }
-        if (version >= 17) {
+        if (version >= 18) {
             db.execSQL(
                 """
                 CREATE TABLE `excerpts` (
@@ -713,6 +713,47 @@ class DatabaseMigrationTest {
             db.execSQL("CREATE INDEX `index_excerpts_messageId` ON `excerpts` (`messageId`)")
             db.execSQL(
                 "CREATE UNIQUE INDEX `index_excerpts_dedupeKey` ON `excerpts` (`dedupeKey`)",
+            )
+        }
+        if (version >= 19) {
+            db.execSQL(
+                """
+                CREATE TABLE `drafts` (
+                    `conversationId` TEXT NOT NULL,
+                    `text` TEXT NOT NULL DEFAULT '',
+                    `updatedAt` INTEGER NOT NULL,
+                    PRIMARY KEY(`conversationId`),
+                    FOREIGN KEY(`conversationId`) REFERENCES `conversations`(`id`)
+                        ON UPDATE NO ACTION ON DELETE CASCADE
+                )
+                """.trimIndent(),
+            )
+            db.execSQL(
+                """
+                CREATE TABLE `draft_attachments` (
+                    `id` TEXT NOT NULL,
+                    `conversationId` TEXT NOT NULL,
+                    `kind` TEXT NOT NULL,
+                    `fileName` TEXT NOT NULL,
+                    `mimeType` TEXT NOT NULL,
+                    `sizeBytes` INTEGER NOT NULL,
+                    `localPath` TEXT NOT NULL,
+                    `sendPath` TEXT,
+                    `width` INTEGER,
+                    `height` INTEGER,
+                    `extractedText` TEXT,
+                    `textTruncated` INTEGER NOT NULL,
+                    `sortOrder` INTEGER NOT NULL,
+                    `createdAt` INTEGER NOT NULL,
+                    PRIMARY KEY(`id`),
+                    FOREIGN KEY(`conversationId`) REFERENCES `conversations`(`id`)
+                        ON UPDATE NO ACTION ON DELETE CASCADE
+                )
+                """.trimIndent(),
+            )
+            db.execSQL(
+                "CREATE INDEX `index_draft_attachments_conversationId` " +
+                    "ON `draft_attachments` (`conversationId`)",
             )
         }
         if (version >= 20) {

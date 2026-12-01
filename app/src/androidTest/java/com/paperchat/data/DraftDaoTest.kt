@@ -73,7 +73,7 @@ class DraftDaoTest {
     }
 
     @Test
-    fun deleteAttachmentKeepsOtherRows() = runBlocking {
+    fun deleteAttachmentKeepsOtherRows(): Unit = runBlocking {
         chatDao.insertConversation(conversation("c1"))
         dao.insertAttachments(
             listOf(
@@ -115,7 +115,7 @@ class DraftDaoTest {
     }
 
     @Test
-    fun getAllAttachmentPathsCoversLocalAndSendPaths() = runBlocking {
+    fun getAllAttachmentPathsCoversLocalAndSendPaths(): Unit = runBlocking {
         chatDao.insertConversation(conversation("c1"))
         dao.insertAttachments(
             listOf(

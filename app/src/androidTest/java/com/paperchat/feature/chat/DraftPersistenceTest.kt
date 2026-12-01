@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.viewModelScope
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -32,6 +33,7 @@ import com.paperchat.network.ToolDefinition
 import com.paperchat.network.map.AmapWebClient
 import com.paperchat.network.search.SearchService
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
@@ -118,7 +120,8 @@ class DraftPersistenceTest {
     @After
     fun tearDown() {
         viewModelStore.clear()
-        runBlocking { withContext(Dispatchers.Default) { delay(100) } }
+        // 等 viewModelScope 的子协程全部结束再关库，避免在途查询撞上已关闭的连接池。
+        runBlocking { viewModel.viewModelScope.coroutineContext[Job]?.join() }
         database.close()
         attachmentStore.clearAll()
     }
@@ -140,7 +143,7 @@ class DraftPersistenceTest {
     }
 
     @Test
-    fun draftAttachmentsRestoreInOrderAndRemoveDeletesRecordAndFile() = runBlocking {
+    fun draftAttachmentsRestoreInOrderAndRemoveDeletesRecordAndFile(): Unit = runBlocking {
         val conversationId = viewModel.state.value.conversationId!!
         val dir = attachmentStore.conversationDir(conversationId)
         val first = File(dir, "first.txt").apply { writeText("first") }
@@ -160,14 +163,20 @@ class DraftPersistenceTest {
 
         viewModel.removeDraftAttachment("a")
         awaitAttachmentIds(conversationId, listOf("b"))
+        awaitFileGone(first)
         assertThat(first.exists()).isFalse()
         assertThat(second.exists()).isTrue()
         assertThat(viewModel.state.value.draftAttachments.map { it.id }).containsExactly("b")
     }
 
     @Test
-    fun missingDraftAttachmentIsDroppedWithNotice() = runBlocking {
+    fun missingDraftAttachmentIsDroppedWithNotice(): Unit = runBlocking {
         val conversationId = viewModel.state.value.conversationId!!
+        // 先切走，取消首次草稿恢复，避免它抢先读到下面插入的两行并消费掉“丢失”提示。
+        val other = repository.createConversation()
+        viewModel.selectConversation(other.id)
+        awaitState { it.conversationId == other.id }
+
         val dir = attachmentStore.conversationDir(conversationId)
         val present = File(dir, "present.txt").apply { writeText("present") }
         draftDao.insertAttachments(
@@ -177,10 +186,14 @@ class DraftPersistenceTest {
             ),
         )
 
-        switchAwayAndBack(conversationId)
-        awaitState { it.conversationId == conversationId && it.draftAttachments.size == 1 }
+        // 丢失提示只有 3 秒，切回后立即等待。
+        viewModel.selectConversation(conversationId)
+        awaitState {
+            it.conversationId == conversationId &&
+                it.draftAttachments.size == 1 &&
+                it.attachmentNotice == "1 个草稿附件已丢失"
+        }
         assertThat(viewModel.state.value.draftAttachments.single().id).isEqualTo("present")
-        assertThat(viewModel.state.value.attachmentNotice).isEqualTo("1 个草稿附件已丢失")
         assertThat(draftDao.getAttachments(conversationId).map { it.id }).containsExactly("present")
     }
 
@@ -211,7 +224,7 @@ class DraftPersistenceTest {
     }
 
     @Test
-    fun failedSendKeepsDraftRecordsAndFiles() = runBlocking {
+    fun failedSendKeepsDraftRecordsAndFiles(): Unit = runBlocking {
         val conversationId = viewModel.state.value.conversationId!!
         val dir = attachmentStore.conversationDir(conversationId)
         val file = File(dir, "keep.txt").apply { writeText("keep") }
@@ -281,6 +294,14 @@ class DraftPersistenceTest {
         withContext(Dispatchers.Default) {
             withTimeout(5_000) {
                 while (draftDao.getAttachments(conversationId).map { it.id } != expected) delay(20)
+            }
+        }
+    }
+
+    private suspend fun awaitFileGone(file: File) {
+        withContext(Dispatchers.Default) {
+            withTimeout(5_000) {
+                while (file.exists()) delay(20)
             }
         }
     }
