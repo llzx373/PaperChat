@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
+import androidx.lifecycle.viewModelScope
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -41,6 +42,7 @@ import com.paperchat.network.ToolDefinition
 import com.paperchat.network.map.AmapWebClient
 import com.paperchat.network.search.SearchService
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.awaitCancellation
@@ -126,9 +128,9 @@ class ChatViewModelTest {
     @After
     fun tearDown() {
         viewModelStore.clear()
-        runBlocking {
-            withContext(Dispatchers.Default) { delay(100) }
-        }
+        // clear() 只负责取消 viewModelScope；等到所有子协程真正结束后再关库，
+        // 否则仍在执行的查询会撞上已关闭的连接池，直接拖垮测试进程。
+        runBlocking { viewModel.viewModelScope.coroutineContext[Job]?.join() }
         database.close()
         attachmentStore.clearAll()
     }
@@ -324,8 +326,8 @@ class ChatViewModelTest {
         viewModel.saveSettings(viewModel.state.value.settings.copy(autoCompactEnabled = false))
         awaitState { !it.settings.autoCompactEnabled }
         val model = viewModel.state.value.activeModel!!
-        providerRepository.updateModel(model.copy(contextWindow = 200, maxOutputTokens = 1))
-        awaitState { it.activeModel?.contextWindow == 200 }
+        providerRepository.updateModel(model.copy(contextWindow = 600, maxOutputTokens = 1))
+        awaitState { it.activeModel?.contextWindow == 600 }
         val conversationId = viewModel.state.value.conversationId!!
         repeat(3) { index ->
             repository.addUserMessage(conversationId, "user-$index " + "long ".repeat(40))
@@ -481,8 +483,8 @@ class ChatViewModelTest {
     @Test
     fun automaticCompactStoresSummaryWithoutDeletingMessages() = runBlocking {
         val model = viewModel.state.value.activeModel!!
-        providerRepository.updateModel(model.copy(contextWindow = 200, maxOutputTokens = 1))
-        awaitState { it.activeModel?.contextWindow == 200 }
+        providerRepository.updateModel(model.copy(contextWindow = 600, maxOutputTokens = 1))
+        awaitState { it.activeModel?.contextWindow == 600 }
         val conversationId = viewModel.state.value.conversationId!!
         repeat(3) { index ->
             repository.addUserMessage(conversationId, "user-$index " + "long ".repeat(40))
@@ -581,8 +583,8 @@ class ChatViewModelTest {
     @Test
     fun compactFailureFallsBackToNormalHistoryTrimming() = runBlocking {
         val model = viewModel.state.value.activeModel!!
-        providerRepository.updateModel(model.copy(contextWindow = 200, maxOutputTokens = 1))
-        awaitState { it.activeModel?.contextWindow == 200 }
+        providerRepository.updateModel(model.copy(contextWindow = 600, maxOutputTokens = 1))
+        awaitState { it.activeModel?.contextWindow == 600 }
         val conversationId = viewModel.state.value.conversationId!!
         repeat(3) { index ->
             repository.addUserMessage(conversationId, "user-$index " + "long ".repeat(40))

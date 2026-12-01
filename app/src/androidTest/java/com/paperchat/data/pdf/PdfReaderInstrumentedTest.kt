@@ -79,7 +79,7 @@ class PdfReaderInstrumentedTest {
         val ready = awaitReady(viewModel)
         assertThat(ready.pageCount).isEqualTo(3)
         assertThat(ready.pageIndex).isEqualTo(0)
-        assertThat(viewModel.state.value.image).isNotNull()
+        awaitPage(viewModel, 0)
         assertThat(viewModel.state.value.title).isEqualTo("paper.pdf")
 
         viewModel.nextPage()
@@ -139,11 +139,11 @@ class PdfReaderInstrumentedTest {
         assertThat(documents).hasSize(1)
         val document = documents.single()
         assertThat(document.mimeType).isEqualTo("application/pdf")
-        assertThat(document.localPath).isEqualTo(scanned.absolutePath)
         assertThat(document.textTruncated).isFalse()
         assertThat(document.extractedText)
-            .isEqualTo("扫描版 PDF，共 2 页。原始文件保留用于阅读。")
-        // 原始 PDF 不再被删除。
+            .isEqualTo("扫描版 PDF，共 2 页，本次已发送 2 页图片。原始文件保留用于阅读。")
+        // 原始 PDF 不再被删除；文档附件指向导入时保留的副本。
+        assertThat(scanned.isFile).isTrue()
         assertThat(File(document.localPath).isFile).isTrue()
 
         val viewModel = newViewModel()

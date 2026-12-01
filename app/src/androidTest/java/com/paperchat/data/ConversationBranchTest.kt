@@ -166,7 +166,7 @@ class ConversationBranchTest {
             .isEqualTo(expectedBranchInfos(all, active))
         assertThat(repository.getBranchInfos(conversation.id, active).getValue("a3"))
             .isEqualTo(MessageBranchInfo(index = 1, count = 2, previousId = "a2", nextId = null))
-        assertThat(repository.getBranchInfos(conversation.id, active).getValue("a2"))
+        assertThat(repository.getBranchInfos(conversation.id, all).getValue("a2"))
             .isEqualTo(MessageBranchInfo(index = 0, count = 2, previousId = null, nextId = "a3"))
         // 消息窗口只加载了一部分时结果同样只取决于父子关系。
         val window = active.takeLast(2)
