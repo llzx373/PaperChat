@@ -47,6 +47,8 @@ data class BackupSettings(
     val keepKeyboardEnabled: Boolean = true,
     /** R-16：会话右缘的回合导航开关。旧备份缺省 true。 */
     val roundRailEnabled: Boolean = true,
+    /** R-16：出现刻度所需的最少轮数。旧备份缺省 1（两轮及以上就出现）。 */
+    val roundRailMinRounds: Int = 1,
     val streamingEnabled: Boolean = true,
     val autoCompactEnabled: Boolean = true,
     val compactRecentMessages: Int = 8,

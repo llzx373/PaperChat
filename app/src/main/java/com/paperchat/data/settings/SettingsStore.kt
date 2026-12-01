@@ -267,6 +267,19 @@ class SettingsStore(
         get() = prefs.getBoolean(KEY_ROUND_RAIL, true)
         set(value) = prefs.edit().putBoolean(KEY_ROUND_RAIL, value).apply()
 
+    /**
+     * R-16：出现刻度所需的最少轮数，默认 1（两轮及以上就出现）。
+     *
+     * 写入与读取都夹在 1–20；旧版本安装没有这个键，直接回退到默认。
+     */
+    var roundRailMinRounds: Int
+        get() = normalizeMinRounds(
+            prefs.getInt(KEY_ROUND_RAIL_MIN_ROUNDS, ROUND_RAIL_MIN_ROUNDS_DEFAULT),
+        )
+        set(value) = prefs.edit()
+            .putInt(KEY_ROUND_RAIL_MIN_ROUNDS, normalizeMinRounds(value))
+            .apply()
+
     var streamingEnabled: Boolean
         get() = prefs.getBoolean(KEY_STREAMING, true)
         set(value) = prefs.edit().putBoolean(KEY_STREAMING, value).apply()
@@ -384,6 +397,7 @@ class SettingsStore(
         keepKeyboardEnabled: Boolean,
         streamingEnabled: Boolean,
         roundRailEnabled: Boolean,
+        roundRailMinRounds: Int,
     ) {
         prefs.edit()
             .putString(KEY_PAPER_TONE, PaperTone.normalize(paperTone))
@@ -399,6 +413,7 @@ class SettingsStore(
             .putBoolean(KEY_KEEP_KEYBOARD, keepKeyboardEnabled)
             .putBoolean(KEY_STREAMING, streamingEnabled)
             .putBoolean(KEY_ROUND_RAIL, roundRailEnabled)
+            .putInt(KEY_ROUND_RAIL_MIN_ROUNDS, normalizeMinRounds(roundRailMinRounds))
             .apply()
     }
 
@@ -518,6 +533,7 @@ class SettingsStore(
         autoTitleEnabled = autoTitleEnabled,
         keepKeyboardEnabled = keepKeyboardEnabled,
         roundRailEnabled = roundRailEnabled,
+        roundRailMinRounds = roundRailMinRounds,
         streamingEnabled = streamingEnabled,
         autoCompactEnabled = autoCompactEnabled,
         compactRecentMessages = compactRecentMessages,
@@ -582,6 +598,8 @@ class SettingsStore(
         autoTitleEnabled = settings.autoTitleEnabled
         keepKeyboardEnabled = settings.keepKeyboardEnabled
         roundRailEnabled = settings.roundRailEnabled
+        // MERGE 与其它数值设置一致取备份值；旧备份缺省 1，不会把本地调高的门槛意外清零。
+        roundRailMinRounds = settings.roundRailMinRounds
         streamingEnabled = settings.streamingEnabled
         autoCompactEnabled = settings.autoCompactEnabled
         compactRecentMessages = settings.compactRecentMessages
@@ -679,6 +697,7 @@ class SettingsStore(
         private const val KEY_AUTO_TITLE = "auto_title_enabled"
         private const val KEY_KEEP_KEYBOARD = "keep_keyboard_enabled"
         private const val KEY_ROUND_RAIL = "round_rail_enabled"
+        private const val KEY_ROUND_RAIL_MIN_ROUNDS = "round_rail_min_rounds"
         private const val KEY_STREAMING = "streaming_enabled"
         private const val KEY_ONBOARDING_DONE = "onboarding_done"
         private const val KEY_SEARCH_PRIVACY_ACK = "search_privacy_acknowledged"

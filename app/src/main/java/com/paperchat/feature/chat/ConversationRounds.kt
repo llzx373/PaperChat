@@ -13,9 +13,6 @@ import com.paperchat.data.MessageRole
  * 所有函数都是纯函数，可直接在 JVM 单测里跑。
  */
 
-/** 刻度带至少要有这么多轮才出现；少于这个数量，滚动本身比导航更省事。 */
-internal const val RAIL_MIN_ROUNDS = 6
-
 /** 面板行标题最多显示的字符数；与目录项保持同一口径。 */
 internal const val ROUND_LABEL_MAX_LENGTH = 40
 

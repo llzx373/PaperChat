@@ -28,7 +28,7 @@
 - 版本名格式 `n.n.n-x`，例如 `0.4.0-22`；除非明确要求，否则只递增 `x`。
 - `versionCode` 每次构建递增，保持单调，避免覆盖安装失败。
 - APK 命名：`PaperChat-<versionName>-<variant>.apk`。
-- 当前 `versionCode = 31`，`versionName = 0.4.0-27`。
+- 当前 `versionCode = 33`，`versionName = 0.4.0-29`。
 - Release 变体已启用 R8、resource shrink、arm64-only 与原生库压缩；Baseline Profile、Macrobenchmark 已配置。`0.4.0-22` 以 Debug 签名 RC 形式手动发布到 Gitea，正式签名包尚未对外发布。
 
 ### 0.2 当前范围

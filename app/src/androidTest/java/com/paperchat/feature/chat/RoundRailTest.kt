@@ -20,6 +20,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.google.common.truth.Truth.assertThat
 import com.paperchat.data.MessageEntity
 import com.paperchat.data.MessageRole
+import com.paperchat.data.settings.ROUND_RAIL_MIN_ROUNDS_DEFAULT
 import com.paperchat.ui.theme.PaperChatTheme
 import org.junit.Rule
 import org.junit.Test
@@ -57,6 +58,7 @@ class RoundRailTest {
         rounds: List<ChatRound>,
         currentIndex: Int = 0,
         historyOmitted: Int = 0,
+        minRounds: Int = ROUND_RAIL_MIN_ROUNDS_DEFAULT,
         onSelect: (ChatRound) -> Unit = {},
         onLoadEarlier: () -> Unit = {},
     ) {
@@ -69,6 +71,7 @@ class RoundRailTest {
                         currentIndex = currentIndex,
                         panelOpen = panelOpen,
                         historyOmitted = historyOmitted,
+                        minRounds = minRounds,
                         onSelect = onSelect,
                         onLoadEarlier = onLoadEarlier,
                         onOpenPanel = { panelOpen = true },
@@ -82,13 +85,38 @@ class RoundRailTest {
 
     @Test
     fun stripHiddenBelowMinimumRounds() {
-        showRail(rounds(RAIL_MIN_ROUNDS - 1))
+        showRail(rounds(ROUND_RAIL_MIN_ROUNDS_DEFAULT + 1), minRounds = ROUND_RAIL_MIN_ROUNDS_DEFAULT + 2)
         compose.onNodeWithTag("round-rail-strip").assertDoesNotExist()
     }
 
     @Test
     fun stripShownAtMinimumRounds() {
-        showRail(rounds(RAIL_MIN_ROUNDS))
+        showRail(rounds(ROUND_RAIL_MIN_ROUNDS_DEFAULT), minRounds = ROUND_RAIL_MIN_ROUNDS_DEFAULT)
+        compose.onNodeWithTag("round-rail-strip").assertIsDisplayed()
+    }
+
+    @Test
+    fun stripAppearsWithTwoRoundsByDefault() {
+        // 默认门槛是 1：两轮会话就必须出现刻度，这是本版修正的核心口径。
+        showRail(rounds(2))
+        compose.onNodeWithTag("round-rail-strip").assertIsDisplayed()
+    }
+
+    @Test
+    fun stripStaysHiddenForEmptyConversation() {
+        showRail(rounds(0))
+        compose.onNodeWithTag("round-rail-strip").assertDoesNotExist()
+    }
+
+    @Test
+    fun largerMinimumHidesRoundsBelowIt() {
+        showRail(rounds(5), minRounds = 6)
+        compose.onNodeWithTag("round-rail-strip").assertDoesNotExist()
+    }
+
+    @Test
+    fun largerMinimumStillShowsAtThreshold() {
+        showRail(rounds(6), minRounds = 6)
         compose.onNodeWithTag("round-rail-strip").assertIsDisplayed()
     }
 

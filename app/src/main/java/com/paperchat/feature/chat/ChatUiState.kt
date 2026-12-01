@@ -26,6 +26,7 @@ import com.paperchat.data.settings.GenerationOverrides
 import com.paperchat.data.settings.MotionScale
 import com.paperchat.data.settings.PageTransitionStyle
 import com.paperchat.data.settings.PaperTone
+import com.paperchat.data.settings.ROUND_RAIL_MIN_ROUNDS_DEFAULT
 import com.paperchat.data.settings.SettingsStore
 import com.paperchat.data.usage.ConversationUsage
 import com.paperchat.data.usage.MessageUsage
@@ -59,6 +60,8 @@ data class ChatSettings(
     val keepKeyboardEnabled: Boolean = true,
     /** R-16：会话右缘的回合导航（刻度 + 横条面板）是否显示；默认开启。 */
     val roundRailEnabled: Boolean = true,
+    /** R-16：出现刻度所需的最少轮数；默认 1，即两轮及以上就出现。 */
+    val roundRailMinRounds: Int = ROUND_RAIL_MIN_ROUNDS_DEFAULT,
     val streamingEnabled: Boolean = true,
     val generation: GenerationOverrides = GenerationOverrides(),
     val autoCompactEnabled: Boolean = true,

@@ -2165,6 +2165,7 @@ private fun ChatPage(
                     rounds = rounds,
                     currentIndex = activeRoundIndex,
                     panelOpen = roundPanelOpen,
+                    minRounds = state.settings.roundRailMinRounds,
                     historyOmitted = state.historyOmittedMessages,
                     onSelect = ::jumpToRound,
                     onLoadEarlier = viewModel::loadEarlierMessages,

@@ -212,9 +212,9 @@
 
 ### R-16 回合导航 `[x]`
 
-- **交付**：`0.4.0-28` 开发版。对话页右缘一列淡墨刻度标出已加载窗口内的每一轮，点开是贴右缘的横条面板，点行跳到那一轮；轮次由 `feature/chat/ConversationRounds.kt` 从已加载消息现算，界面在 `feature/chat/RoundRail.kt`，尺寸与时长集中在 `RoundRailTokens`。
-- **边界**：只导航已加载窗口（初始 30 条），更早的消息由面板顶部「加载更早」显式触发；无 Room 表、无索引、无网络请求，仅在备份里新增一个设置字段 `roundRailEnabled`。无拖拽擦洗、缩略图、失败轮标记。
-- **验收**：JVM 单测 `ConversationRoundsTest`（分轮、首行标题、Markdown 清洗、截断不切代理对、下标映射、越界回退、跳转方式、刻度布局不溢出）；仪器测试 `RoundRailTest` 已编译、无设备未运行；`testDebugUnitTest` / `compileDebugAndroidTestKotlin` 通过。手动验收项（真机刻度位置、面板滚动、远近跳转手感、双栏与横屏）按现有搁置策略待执行。
+- **交付**：`0.4.0-29` 开发版。对话页右缘一列淡墨刻度标出已加载窗口内的每一轮，点开是贴右缘的横条面板，点行跳到那一轮；轮次由 `feature/chat/ConversationRounds.kt` 从已加载消息现算，界面在 `feature/chat/RoundRail.kt`，尺寸与时长集中在 `RoundRailTokens`。刻度显隐门槛为可设置项（默认 1 轮，范围 1–20，定义在 `data/settings/RoundRailRange.kt`）。
+- **边界**：只导航已加载窗口（初始 30 条），更早的消息由面板顶部「加载更早」显式触发；无 Room 表、无索引、无网络请求，仅在备份里新增两个设置字段 `roundRailEnabled` 与 `roundRailMinRounds`。无拖拽擦洗、缩略图、失败轮标记。
+- **验收**：JVM 单测 `ConversationRoundsTest`（分轮、首行标题、Markdown 清洗、截断不切代理对、下标映射、越界回退、跳转方式、刻度布局不溢出）与 `RoundRailRangeTest`（门槛默认 1、值域 1–20、越界夹紧）；仪器测试 `RoundRailTest` 已编译、无设备未运行；`testDebugUnitTest` / `compileDebugAndroidTestKotlin` / `lintDebug` 通过。手动验收项（真机刻度位置、面板滚动、远近跳转手感、双栏与横屏）按现有搁置策略待执行。
 - **文档**：[R-16 设计文档](./roadmap/R-16-round-rail.md)、[`PRD §4.5.2`](./PRD-and-Design.md)、[`FEATURES §2.11`](./FEATURES.md)。
 
 ---

@@ -53,6 +53,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.paperchat.data.settings.ROUND_RAIL_MIN_ROUNDS_DEFAULT
+import com.paperchat.data.settings.normalizeMinRounds
 import com.paperchat.ui.motion.PaperEase
 import com.paperchat.ui.motion.inkDissolve
 import com.paperchat.ui.theme.PaperTheme
@@ -70,9 +72,23 @@ internal object RoundRailTokens {
     val TickWidth = 18.dp
     val TickWidthCurrent = 24.dp
 
-    /** 刻度高度：普通 2dp，当前轮 3dp。 */
-    val TickHeight = 2.dp
-    val TickHeightCurrent = 3.dp
+    /** 刻度高度：普通 3dp，当前轮 4dp。低于 2dp 在多数屏幕上淡到看不见。 */
+    val TickHeight = 3.dp
+    val TickHeightCurrent = 4.dp
+
+    /**
+     * 刻度在高分屏上的最小绘制高度（px）。
+     *
+     * dp 换算到 3x 屏只得到 9px，细线抗锯齿后仍会糊成一片；这里给一个像素下限，
+     * 保证刻度在任何密度下都能被眼睛分辨。
+     */
+    const val TickMinHeightPx = 3f
+
+    /** 普通刻度透明度：35% 时与纸色的对比度只有 1.64:1，等于看不见。 */
+    const val TickAlpha = 0.8f
+
+    /** 流式轮描边透明度：比普通刻度更重，仍弱于当前轮。 */
+    const val TickStreamingAlpha = 0.95f
 
     /** 刻度之间的最大 / 最小间距；轮数太多时压缩到最小值，再压缩每 N 轮合并成一根。 */
     val TickGapMax = 8.dp
@@ -117,6 +133,7 @@ internal object RoundRailTokens {
  * @param rounds 当前已加载窗口内的回合；为空时整块不出现。
  * @param currentIndex 当前视口所在回合；`-1` 表示没有（空会话）。
  * @param panelOpen 面板是否展开。
+ * @param minRounds 出现刻度所需的最少轮数（用户可在设置里调整，默认 1）。
  * @param historyOmitted 更早还有多少条消息没加载；> 0 时面板顶部给出「加载更早」。
  * @param onSelect 选中某一轮；参数是用户消息 id。
  * @param onLoadEarlier 加载更早消息。
@@ -134,8 +151,9 @@ internal fun RoundRail(
     onOpenPanel: () -> Unit,
     onClosePanel: () -> Unit,
     modifier: Modifier = Modifier,
+    minRounds: Int = ROUND_RAIL_MIN_ROUNDS_DEFAULT,
 ) {
-    val stripVisible = rounds.size >= RAIL_MIN_ROUNDS
+    val stripVisible = rounds.size >= normalizeMinRounds(minRounds)
     // 两个进度都保留 State：动画每帧变化，如果在这里 by 解构，整个 RoundRail（含面板列表）
     // 每帧都会重组；改成往下传 lambda，读取只发生在 graphicsLayer 的延迟块里。
     val stripAlpha = animateFloatAsState(
@@ -235,8 +253,9 @@ private fun RoundStrip(
         if (rounds.isEmpty()) return@Canvas
         // 在绘制阶段读一次：淡入 / 淡出只让这次绘制失效，不会重组刻度带。
         val stripAlpha = alpha()
-        val tickHeight = RoundRailTokens.TickHeight.toPx()
-        val tickHeightCurrent = RoundRailTokens.TickHeightCurrent.toPx()
+        val tickHeight = maxOf(RoundRailTokens.TickHeight.toPx(), RoundRailTokens.TickMinHeightPx)
+        val tickHeightCurrent =
+            maxOf(RoundRailTokens.TickHeightCurrent.toPx(), tickHeight)
         val layout = tickLayout(
             roundCount = rounds.size,
             availableHeightPx = size.height,
@@ -273,8 +292,10 @@ private fun RoundStrip(
             val y = startY + slot * (slotHeight + layout.gapPx) + (slotHeight - height) / 2f
             val color = when {
                 current -> colors.accent.copy(alpha = stripAlpha)
-                round.isStreaming -> colors.inkTertiary.copy(alpha = 0.55f * stripAlpha)
-                else -> colors.inkTertiary.copy(alpha = 0.35f * stripAlpha)
+                round.isStreaming -> colors.inkTertiary.copy(
+                    alpha = RoundRailTokens.TickStreamingAlpha * stripAlpha,
+                )
+                else -> colors.inkTertiary.copy(alpha = RoundRailTokens.TickAlpha * stripAlpha)
             }
             val topLeft = Offset(right - width, y)
             val tickSize = Size(width, height)

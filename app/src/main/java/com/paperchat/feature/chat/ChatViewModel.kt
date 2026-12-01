@@ -78,6 +78,7 @@ import com.paperchat.data.settings.MemoryText
 import com.paperchat.data.settings.MotionScale
 import com.paperchat.data.settings.PaperTone
 import com.paperchat.data.settings.SettingsStore
+import com.paperchat.data.settings.normalizeMinRounds
 import com.paperchat.data.usage.ConversationUsage
 import com.paperchat.data.usage.UsageKind
 import com.paperchat.network.TokenUsage
@@ -337,6 +338,7 @@ class ChatViewModel(
         autoTitleEnabled = settingsStore.autoTitleEnabled,
         keepKeyboardEnabled = settingsStore.keepKeyboardEnabled,
         roundRailEnabled = settingsStore.roundRailEnabled,
+        roundRailMinRounds = settingsStore.roundRailMinRounds,
         streamingEnabled = settingsStore.streamingEnabled,
         generation = settingsStore.generationOverrides,
         autoCompactEnabled = settingsStore.autoCompactEnabled,
@@ -4810,6 +4812,7 @@ class ChatViewModel(
             chatButtonOpacity = updated.chatButtonOpacity.coerceIn(0f, 1f),
             chatBackgroundBlur = updated.chatBackgroundBlur.coerceIn(0f, 30f),
             motionScale = MotionScale.normalize(updated.motionScale),
+            roundRailMinRounds = normalizeMinRounds(updated.roundRailMinRounds),
             clarifyMode = ClarifyMode.normalize(updated.clarifyMode),
             clarifyMaxQuestions = updated.clarifyMaxQuestions.coerceIn(
                 ClarifyProtocol.MIN_QUESTIONS,
@@ -4853,6 +4856,7 @@ class ChatViewModel(
                     keepKeyboardEnabled = normalized.keepKeyboardEnabled,
                     streamingEnabled = normalized.streamingEnabled,
                     roundRailEnabled = normalized.roundRailEnabled,
+                    roundRailMinRounds = normalized.roundRailMinRounds,
                 )
                 settingsStore.saveGeneration(normalized.generation)
                 settingsStore.saveCompact(

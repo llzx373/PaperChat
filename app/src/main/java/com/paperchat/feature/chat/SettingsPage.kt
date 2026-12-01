@@ -54,6 +54,7 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.paperchat.BuildConfig
 import com.paperchat.data.EnabledModel
@@ -67,6 +68,9 @@ import com.paperchat.data.settings.MemoryText
 import com.paperchat.data.settings.MotionScale
 import com.paperchat.data.settings.PageTransitionStyle
 import com.paperchat.data.settings.PaperTone
+import com.paperchat.data.settings.ROUND_RAIL_MIN_ROUNDS_MAX
+import com.paperchat.data.settings.ROUND_RAIL_MIN_ROUNDS_MIN
+import com.paperchat.data.settings.normalizeMinRounds
 import com.paperchat.network.search.SearchKind
 import com.paperchat.ui.component.PaperChoiceChip
 import com.paperchat.ui.component.PaperCollapsibleSection
@@ -429,6 +433,52 @@ fun SettingsPage(
                     checked = draft.roundRailEnabled,
                     onCheckedChange = { draft = draft.copy(roundRailEnabled = it) },
                 )
+                if (draft.roundRailEnabled) {
+                    Spacer(Modifier.height(18.dp))
+                    // R-16：门槛按轮数配置，默认 1 即两轮及以上就出现刻度。
+                    PaperFieldLabel("最少的轮数才显示刻度")
+                    Spacer(Modifier.height(7.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        StepButton(
+                            label = "−",
+                            enabled = draft.roundRailMinRounds > ROUND_RAIL_MIN_ROUNDS_MIN,
+                            onClick = {
+                                draft = draft.copy(
+                                    roundRailMinRounds = normalizeMinRounds(
+                                        draft.roundRailMinRounds - 1,
+                                    ),
+                                )
+                            },
+                        )
+                        Text(
+                            text = "${draft.roundRailMinRounds} 轮",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = colors.ink,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.width(64.dp),
+                        )
+                        StepButton(
+                            label = "+",
+                            enabled = draft.roundRailMinRounds < ROUND_RAIL_MIN_ROUNDS_MAX,
+                            onClick = {
+                                draft = draft.copy(
+                                    roundRailMinRounds = normalizeMinRounds(
+                                        draft.roundRailMinRounds + 1,
+                                    ),
+                                )
+                            },
+                        )
+                        Spacer(Modifier.weight(1f))
+                        Text(
+                            text = "${ROUND_RAIL_MIN_ROUNDS_MIN}–${ROUND_RAIL_MIN_ROUNDS_MAX} 轮",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.inkTertiary,
+                        )
+                    }
+                }
             }
 
             Spacer(Modifier.height(34.dp))
