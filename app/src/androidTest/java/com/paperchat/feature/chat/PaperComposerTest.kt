@@ -39,6 +39,7 @@ class PaperComposerTest {
         supportsTools: Boolean = true,
         online: Boolean = true,
         onOpenContextUsage: () -> Unit = {},
+        onNewChat: () -> Unit = {},
     ) {
         compose.setContent {
             PaperChatTheme(motionScale = 0f) {
@@ -71,6 +72,7 @@ class PaperComposerTest {
                         onTakePhoto = {},
                         onPickDocuments = {},
                         onRemoveAttachment = {},
+                        onNewChat = onNewChat,
                         onSend = onSend,
                         onStop = onStop,
                         focusRequester = focusRequester,
@@ -194,6 +196,20 @@ class PaperComposerTest {
         assertThat(ringBounds.left).isAtLeast(searchBounds.right)
         ring.performClick()
         assertThat(opened).isTrue()
+    }
+
+    @Test
+    fun newChatButtonSitsLeftOfInputAndInvokesCallback() {
+        var newChat = false
+        setComposer(value = "一行输入", onNewChat = { newChat = true })
+
+        val inputBounds = compose.onNodeWithText("一行输入").getUnclippedBoundsInRoot()
+        val button = compose.onNodeWithContentDescription("新对话")
+        val buttonBounds = button.getUnclippedBoundsInRoot()
+
+        assertThat(buttonBounds.right).isAtMost(inputBounds.left)
+        button.performClick()
+        assertThat(newChat).isTrue()
     }
 
     @Test

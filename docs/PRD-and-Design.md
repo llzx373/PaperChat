@@ -1011,7 +1011,8 @@ C-8（FR-MAP-16 会话包导出地图图片）已交付，见上文「FR-MAP-16 
 
 #### FR-FIND-01 查找入口与查找栏 `[x]`
 
-- 对话页顶栏 `end` 区抽成 `ChatTopBarEnd`：顺序为 **在会话中查找（`Icons.Rounded.FindInPage`）→ 会话地图 → 新对话 → 设置**；查找图标仅在 `state.messages.size >= 8`（`FIND_ENTRY_MIN_MESSAGES`）时出现，地图图标仍只在地点来源存在时出现。
+- 对话页顶栏 `end` 区抽成 `ChatTopBarEnd`：顺序为 **在会话中查找（`Icons.Rounded.FindInPage`）→ 会话地图 → 设置**；查找图标仅在 `state.messages.size >= 8`（`FIND_ENTRY_MIN_MESSAGES`）时出现，地图图标仍只在地点来源存在时出现。
+- 新建会话入口从顶栏移到输入条最左侧的 `NewChatButton`（`Icons.Outlined.AddComment`，气泡加号），与附件 / 搜索 / 上下文环同一行左侧、在文本输入框左边；点击后新建会话并把焦点与键盘送回输入框。宽屏左栏的「+」与窄屏溢出菜单保持原样。
 - 查找栏打开时 `end` 区只保留「关闭查找」，`非安全连接` 文案也一并隐藏，避免误触。
 - 查找栏固定在顶栏下方（`padding(top = topBarHeight)`），用 `Modifier.inkDissolve` 由 `animateFloatAsState` 驱动进出，不用页面转场；背景 `paperElevated`，底部 `HorizontalDivider(rule.copy(alpha = 0.7f))`，不用阴影卡片。
 - 组成：输入框（占位「在会话中查找」）、计数「第 N / 共 M 条」、上一个 / 下一个 / 关闭；图标按钮一律 48dp 触控区，计数带 `liveRegion = Polite`。字体 ≥ 190% 时改为两行布局。
@@ -1368,7 +1369,7 @@ InkPageTransition(
 - 双栏尺寸：左栏 280dp（系统字体 ≥ 150%，含 200%，时增宽到 320dp）；左栏与右栏之间是 1px `rule` 淡墨分隔线 + 24dp 间距；右栏宽度 = 可用宽度 − 左栏 − 分隔线 − 间距，夹在 **480–760dp**；整块内容最大 **1,120dp** 并水平居中（840dp 时右栏约 535dp，≥ 1,200dp 时为 760dp）。左右内边距沿用 `paperPageInset`，不使用 `PaperAdaptivePage` 的 760dp 单列限制。尺寸令牌集中在 `feature/chat/ChatPaneLayout.kt` 的 `ChatPaneTokens`，调用点不写死数字。
 - 左栏与右栏共用同一张纸：不画卡片、不加阴影；左栏不是抽屉，没有遮罩与滑入滑出动画，宽度变化时直接重排。
 - 左栏内容：顶部「纸页」+ 新建 + 摘抄本 + 资料架 + 设置；会话搜索（与手机页同一套本地搜索，250ms 防抖，搜索框不随列表滚动）；会话列表（排序、置顶标记、时间、预览、归档折叠区与手机页一致）；底部固定「摘抄本 · N」。选中态是 `washSubtle` 通栏 + 左侧 2dp `accent` 竖线，不使用圆角卡片；行高 ≥ 48dp。
-- 右栏就是原来的 `ChatPage`：宽屏隐藏左上角「纸页」菜单图标（列表常驻），地图 / 查找 / 新对话 / 设置保持；标题单行省略。
+- 右栏就是原来的 `ChatPage`：宽屏隐藏左上角「纸页」菜单图标（列表常驻），地图 / 查找 / 设置与输入条左侧的新对话保持；标题单行省略。
 - 切换会话不套页面转场：右栏只有内容层做一次 `Modifier.inkDissolve`（`InkTransitionDefaults.PaneSwapDurationMillis` = 180ms），顶栏标题与左栏选中态立即更新；不跳页、不横滑、不缩放。
 - 其他页面（设置、供应商、专家、搜索服务、使用统计、资料架）仍是 760dp 单列居中，不显示左栏；地图保持全幅。进入设置仍用 `COVER_FROM_RIGHT`，返回后回到双栏且左栏选中态保持。
 - 变宽时若手机布局的 `PaperPage.Conversations` 正打开，自动关闭并回到聊天（`EXIT_TO_LEFT`），避免出现两个列表；变窄只恢复顶栏菜单入口，不自动打开列表。

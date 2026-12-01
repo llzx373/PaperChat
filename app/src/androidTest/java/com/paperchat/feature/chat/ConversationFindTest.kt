@@ -52,7 +52,6 @@ class ConversationFindTest {
                     onOpenFind = {},
                     onCloseFind = {},
                     onOpenMap = {},
-                    onNewChat = {},
                     onOpenSettings = {},
                 )
             }
@@ -74,13 +73,12 @@ class ConversationFindTest {
                     onOpenFind = {},
                     onCloseFind = {},
                     onOpenMap = {},
-                    onNewChat = {},
                     onOpenSettings = {},
                 )
             }
         }
         compose.onNodeWithContentDescription("在会话中查找").assertIsDisplayed()
-        compose.onNodeWithContentDescription("新对话").assertIsDisplayed()
+        compose.onNodeWithContentDescription("设置").assertIsDisplayed()
     }
 
     @Test
@@ -98,7 +96,6 @@ class ConversationFindTest {
                         onOpenFind = {},
                         onCloseFind = {},
                         onOpenMap = {},
-                        onNewChat = {},
                         onOpenSettings = {},
                     )
                 }
@@ -125,7 +122,6 @@ class ConversationFindTest {
                     onOpenFind = {},
                     onCloseFind = {},
                     onOpenMap = {},
-                    onNewChat = {},
                     onOpenSettings = {},
                 )
             }
@@ -133,7 +129,6 @@ class ConversationFindTest {
         compose.onNodeWithContentDescription("关闭查找").assertIsDisplayed()
         compose.onNodeWithContentDescription("在会话中查找").assertDoesNotExist()
         compose.onNodeWithContentDescription("会话地图").assertDoesNotExist()
-        compose.onNodeWithContentDescription("新对话").assertDoesNotExist()
         compose.onNodeWithContentDescription("设置").assertDoesNotExist()
     }
 

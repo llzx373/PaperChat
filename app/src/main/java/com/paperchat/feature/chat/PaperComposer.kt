@@ -21,6 +21,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AddComment
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.AttachFile
 import androidx.compose.material.icons.rounded.CameraAlt
@@ -103,6 +104,7 @@ fun PaperComposer(
     onTakePhoto: () -> Unit,
     onPickDocuments: () -> Unit,
     onRemoveAttachment: (String) -> Unit,
+    onNewChat: () -> Unit = {},
     onSend: () -> Unit,
     onStop: () -> Unit,
     focusRequester: FocusRequester,
@@ -117,6 +119,7 @@ fun PaperComposer(
     val colors = PaperTheme.colors
     var focused by remember { mutableStateOf(false) }
     var composerWidth by remember { mutableIntStateOf(0) }
+    var newChatWidth by remember { mutableIntStateOf(0) }
     var secondaryActionsWidth by remember { mutableIntStateOf(0) }
     var primaryActionWidth by remember { mutableIntStateOf(0) }
     val lineHeight = with(LocalDensity.current) {
@@ -125,8 +128,9 @@ fun PaperComposer(
     val textTopPadding = (24.dp - lineHeight / 2).coerceAtLeast(0.dp)
     val textStyle = MaterialTheme.typography.bodyLarge.copy(color = colors.ink)
     val textMeasurer = rememberTextMeasurer()
-    val compactInputWidth = (composerWidth - secondaryActionsWidth - primaryActionWidth)
-        .coerceAtLeast(0)
+    val compactInputWidth = (
+        composerWidth - newChatWidth - secondaryActionsWidth - primaryActionWidth
+        ).coerceAtLeast(0)
     val stackSecondaryActions = remember(value, compactInputWidth, textStyle) {
         value.isNotEmpty() && compactInputWidth > 0 && textMeasurer.measure(
             text = AnnotatedString(value),
@@ -289,12 +293,52 @@ fun PaperComposer(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.Top,
         ) {
+            NewChatButton(
+                onClick = onNewChat,
+                modifier = Modifier
+                    .onSizeChanged { newChatWidth = it.width }
+                    .graphicsLayer { alpha = buttonOpacity.coerceIn(0f, 1f) },
+            )
+            Spacer(Modifier.width(2.dp))
             textInput(Modifier.weight(1f))
             if (!stackSecondaryActions) {
                 secondaryActions(Modifier)
             }
             primaryAction()
         }
+    }
+}
+
+@Composable
+private fun NewChatButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = PaperTheme.colors
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+
+    Box(
+        modifier = modifier
+            .minimumInteractiveComponentSize()
+            .size(36.dp)
+            .paperGlass(CircleShape, nested = true)
+            .clip(CircleShape)
+            .semantics { contentDescription = "新对话" }
+            .clickable(
+                interactionSource = interaction,
+                indication = null,
+                role = Role.Button,
+                onClick = onClick,
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = Icons.Outlined.AddComment,
+            contentDescription = null,
+            tint = colors.inkSecondary.copy(alpha = if (pressed) 0.55f else 1f),
+            modifier = Modifier.size(17.dp),
+        )
     }
 }
 

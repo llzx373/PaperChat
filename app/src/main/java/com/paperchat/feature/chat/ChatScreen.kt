@@ -2185,6 +2185,10 @@ private fun ChatPage(
                     },
                     onPickFromLibrary = onOpenLibrary,
                     onRemoveAttachment = viewModel::removeDraftAttachment,
+                    onNewChat = {
+                        onNewChat()
+                        requestComposerFocus()
+                    },
                     onSend = {
                         viewModel.send()
                         if (state.settings.keepKeyboardEnabled) {
@@ -2275,11 +2279,6 @@ private fun ChatPage(
                         } else {
                             viewModel.requestMapPrivacy()
                         }
-                    },
-                    onNewChat = {
-                        onNewChat()
-                        focusRequester.requestFocus()
-                        keyboard?.show()
                     },
                     onOpenSettings = onOpenSettings,
                 )

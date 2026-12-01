@@ -15,7 +15,6 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.FindInPage
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
@@ -60,7 +59,7 @@ private const val FIND_BAR_STACKED_FONT_SCALE = 1.9f
 /**
  * 对话页顶栏 `end` 区（R-03 之后整体抽出来，便于仪器测试覆盖入口显隐）。
  *
- * 查找栏打开时只保留关闭按钮；否则按「查找 → 地图 → 新对话 → 设置」排列，
+ * 新建会话已移到输入条左侧，这里按「查找 → 地图 → 设置」排列；
  * 查找图标仅在当前会话消息数 ≥ [FIND_ENTRY_MIN_MESSAGES] 时出现。
  */
 @Composable
@@ -74,9 +73,8 @@ internal fun ChatTopBarEnd(
     onOpenFind: () -> Unit,
     onCloseFind: () -> Unit,
     onOpenMap: () -> Unit,
-    onNewChat: () -> Unit,
     onOpenSettings: () -> Unit,
-    /** 窄屏只保留一个溢出菜单，避免 4 个 48dp 图标把标题挤到 0 宽。 */
+    /** 窄屏只保留一个溢出菜单，避免多个 48dp 图标把标题挤到 0 宽。 */
     compact: Boolean = false,
 ) {
     if (findOpen) {
@@ -126,14 +124,6 @@ internal fun ChatTopBarEnd(
                     )
                 }
                 DropdownMenuItem(
-                    text = { Text("新对话") },
-                    onClick = {
-                        menuOpen = false
-                        onNewChat()
-                    },
-                    enabled = enabled,
-                )
-                DropdownMenuItem(
                     text = { Text("设置") },
                     onClick = {
                         menuOpen = false
@@ -173,14 +163,6 @@ internal fun ChatTopBarEnd(
             enabled = enabled,
         )
     }
-    PaperIcon(
-        icon = Icons.Rounded.Add,
-        contentDescription = "新对话",
-        onClick = onNewChat,
-        glass = true,
-        opacity = opacity,
-        enabled = enabled,
-    )
     PaperIcon(
         icon = Icons.Rounded.Settings,
         contentDescription = "设置",
