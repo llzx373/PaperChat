@@ -8,6 +8,8 @@
 | 验证设备 | 25053RP5CC（Android 17，arm64-v8a，HyperOS V816） |
 | 已知探针 | `app/src/debug/java/com/paperchat/MapProbe3dActivity.kt`、`app/src/debug/AndroidManifest.xml` |
 
+> **2026-12 更新**：公开 Release 已改为默认关闭地图、不注入任何高德 Key；本文保留为能力验证与接入记录。自编译启用方式见 README「地图能力」。
+
 本文只记录**已经验证的事实**与**基于这些事实可实施的功能**。未验证的能力会显式标注，不把推测写成结论。
 
 ---
@@ -204,7 +206,7 @@ Phase 0 的完整验证记录见 `docs/AMap-3DMap-Requirements.md` §12。
 目标：验证“地图是否让回答更好读”，不引入 SDK、不增加权限、不改变 Release 体积。
 
 1. `MapProvider` 接口与 `AmapWebClient`（OkHttp、超时、错误映射、Key 脱敏）。
-2. `AMAP_WEB_KEY` 通过构建脚本注入 `BuildConfig`：优先 Gradle 属性 `-PamapWebKey`，否则读 `.env`；Debug 与 Release 同源，Key 随 APK 分发、可被提取。
+2. `AMAP_WEB_KEY` 通过构建脚本注入 `BuildConfig`：Debug 优先 `-PamapWebKey`，否则读 `.env`；公开 Release 不读取 `.env`、默认不注入任何高德 Key，只有显式 `-PenableMap=true` 时才使用传入的 Key。Key 随 APK 分发、可被提取。
 3. 请求模型与解析测试：MockWebServer 覆盖成功、空结果、配额超限、鉴权失败、超时。
 4. `map_search` 工具声明、编排与来源渲染；地点数据持久化方案二选一（新增表或扩展 citations）。
 5. 地点卡 Compose 组件：静态图 + 名称 / 地址 / 距离 + 全屏查看；ColorMatrix 纸色处理。

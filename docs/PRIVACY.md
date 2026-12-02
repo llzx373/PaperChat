@@ -45,7 +45,7 @@ PDF 阅读页（附件预览「阅读原文」/ 资料架「阅读」）**完全
 - API Key 使用 Android Keystore 中的 AES-GCM 密钥加密后保存。
 - Key 不写入 Room 数据库、日志、崩溃信息、Markdown 导出、`.paperchat` 备份或 Android 自动备份。
 - 合并恢复会保留当前设备上的现有密钥；替换恢复会清除当前设备上的旧供应商与搜索密钥，备份本身不恢复任何密钥。
-- Debug 构建可从仓库根目录 `.env` 读取开发用 Key；Release 构建不内置任何 Key。
+- Debug 构建可从仓库根目录 `.env` 读取开发用 Key；公开 Release 不内置任何 Key（包括高德地图 Key），地图能力默认关闭。自编译 Release 需要地图时，由构建者显式传入自己的高德 Key。
 - 应用已设置 `allowBackup=false`，不参与 Android 系统自动备份。
 
 ## 3. 网络请求与第三方
@@ -75,7 +75,7 @@ PDF 阅读页（附件预览「阅读原文」/ 资料架「阅读」）**完全
 
 同意状态（是否已选择、是否同意）只保存在本机设置中，不写入 Room、日志、Markdown 导出或 `.paperchat` 备份；换机恢复备份后需要重新选择。
 
-同意后，地图能力跟随搜索开关：只有开启搜索且专家规则允许地图时，应用才会向模型声明 `map_search` 工具。触发后，应用直接请求高德开放平台的 Web 服务（`restapi.amap.com`）：
+公开 Release 默认不启用地图能力，不包含高德 Key；以下请求只会在 Debug 或自编译并显式开启地图的版本中发生。同意后，地图能力跟随搜索开关：只有开启搜索且专家规则允许地图时，应用才会向模型声明 `map_search` 工具。触发后，应用直接请求高德开放平台的 Web 服务（`restapi.amap.com`）：
 
 - **关键词检索**：发送查询词与地理参照中的城市名。
 - **周边检索**：发送以地理参照经纬度表示的圆心、半径与查询词。
@@ -89,7 +89,7 @@ PDF 阅读页（附件预览「阅读原文」/ 资料架「阅读」）**完全
 
 高德 Key 不属于用户数据，不写入 Room、日志、Markdown 导出或 `.paperchat` 备份：Web 服务的 `key` 只出现在请求 URL 的查询串中，日志与错误提示一律脱敏；Android SDK 的 Key 通过清单占位符（`amapApiKey`）注入。
 
-两个 Key 都在构建时注入，Debug 与 Release 使用同一套逻辑：优先取 Gradle 属性（`-PamapWebKey` / `-PamapAndroidSdkKey`），否则读仓库根目录的 `.env`。Android SDK Key 取 `AMAP_ANDROID_SDK_KEY`（写入清单 `com.amap.api.v2.apikey`），Web 服务 Key 取 `AMAP_WEB_KEY`（写入 `BuildConfig`）。`.env` 不纳入版本控制，缺失时对应 Key 为空。
+Debug 构建从仓库根目录 `.env` 或 Gradle 属性读取高德 Key；公开 Release 不读取 `.env`，默认不注入任何高德 Key，`BuildConfig.AMAP_ENABLED` 为 `false`，地图能力关闭。自编译 Release 需要地图时，必须显式传 `-PenableMap=true -PamapWebKey=... -PamapAndroidSdkKey=...`。Android SDK Key 取 `AMAP_ANDROID_SDK_KEY`（写入清单 `com.amap.api.v2.apikey`），Web 服务 Key 取 `AMAP_WEB_KEY`（写入 `BuildConfig`）。`.env` 不纳入版本控制，缺失时对应 Key 为空。
 
 **关于 Key 的可提取性**：高德 Web 服务 Key 随 APK 分发，任何人都能从安装包中提取并消耗配额；高德不为 Web 服务 Key 提供包名 / 签名绑定。应用只能保证 Key 不进入日志、错误提示、Markdown 或备份，无法阻止反编译；需要严格保密时应改用自建代理转发高德请求。
 
@@ -111,7 +111,7 @@ PDF 阅读页（附件预览「阅读原文」/ 资料架「阅读」）**完全
 - 长期记忆不写入日志、崩溃信息或使用统计；统计只记录请求的 Token 数量，不保存系统提示或记忆原文。
 - 删除会话不会删除统计历史；统计页「清除统计数据」可独立删除全部统计。
 - Debug 构建可能输出网络错误日志；不会输出完整 API Key。
-- Release 构建不包含 Debug 日志；对话、搜索与 Web 地图的 Key 在 Release 中固定为空串，高德 Android SDK Key 则来自构建时的 `.env`。
+- Release 构建不包含 Debug 日志；公开 Release 不包含任何 Key（对话、搜索与高德均不注入），地图能力默认关闭。Debug 或自编译启用地图时，高德 Key 由构建参数提供，不会写入日志、统计或备份。
 
 ## 6. 数据删除
 

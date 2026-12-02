@@ -22,7 +22,7 @@ $env:JAVA_HOME='F:\SDK\jdk-21'
 
 小米 / HyperOS 通过 USB 安装时会弹出安全中心的「USB安装提示」，必须在倒计时内点击「继续安装」，否则会按用户取消处理。`scripts/install-apk.ps1` 会在安装期间轮询设备 UI 层级并自动点击该按钮；非小米设备或无需确认时行为与 `adb install -r` 一致。若本机执行策略禁止运行脚本，可改用 `powershell -ExecutionPolicy Bypass -File .\scripts\install-apk.ps1 <apk>`。
 
-Debug 与 Release 构建都会从仓库根目录 `.env` 注入开发用 Key：
+Debug 构建会从仓库根目录 `.env`（或 `-P` 属性）读取开发用 Key；公开 Release 不读取 `.env`，也不注入任何 Key，地图能力默认关闭。
 
 ```env
 DEEPSEEK_API_KEY=...
@@ -33,8 +33,8 @@ AMAP_ANDROID_SDK_KEY=...
 ```
 
 - Debug APK 内含这些 Key，只用于本地体验，不要公开分发。
-- Release 构建的对话与搜索 Key 为空（`DEEPSEEK_API_KEY` / `BOCHA_API_KEY` / `SILICONFLOW_API_KEY`）。
-- 高德 Key 是例外：`AMAP_WEB_KEY` 与 `AMAP_ANDROID_SDK_KEY` 在 Debug 与 Release 使用同一来源，优先 Gradle 属性 `-PamapWebKey` / `-PamapAndroidSdkKey`，否则读 `.env`。Web Key 随 APK 分发、可被反编译提取，需自行管控配额与轮换；缺省时对应能力降级为「地图服务未配置」。
+- 公开 Release 的 5 个 Key 全部为空（`DEEPSEEK_API_KEY` / `BOCHA_API_KEY` / `SILICONFLOW_API_KEY` / `AMAP_WEB_KEY` / `AMAP_ANDROID_SDK_KEY`），`BuildConfig.AMAP_ENABLED` 为 `false`，地图入口与地图工具关闭。
+- 自编译 Release 需要地图时，必须显式传 `-PenableMap=true`，并同时提供 `-PamapWebKey` 与 `-PamapAndroidSdkKey`；缺一会在配置阶段失败。Release 不会回退读取 `.env`。高德 Web Key 随 APK 分发、可被反编译提取，需自行管控配额与轮换。
 
 ## 3. 测试
 
@@ -189,10 +189,15 @@ Release 变体只打包 `arm64-v8a`，并压缩原生库；`0.4.0-22` 的 APK �
 Get-FileHash <apk> -Algorithm SHA256
 ```
 
-3. 确认 APK 只包含 `arm64-v8a`、dex 不含 `.env` Key。
+3. 确认 APK 只包含 `arm64-v8a`，并运行发布校验（无任何 Key、非 Debug 签名）：
+
+```powershell
+.\scripts\verify-release-apk.ps1 -ApkPath <apk>
+```
+
 4. 在 Gitea 仓库创建 `v<version>` Release，上传 APK 与 SHA-256 文本。
 
-`0.4.0-30` 使用 Debug 签名，仅用于真机验收。正式发布前必须生成并妥善保管 `release.jks`；签名切换无法覆盖安装，需先导出 `.paperchat` 备份，卸载旧包后重装并恢复。
+`0.4.0-30` 使用 Debug 签名，仅用于真机验收。正式发布前必须生成并妥善保管 `release.jks`；签名切换无法覆盖安装，需先导出 `.paperchat` 备份，卸载旧包后重装并恢复。公开 Release 必须使用正式签名，不能上传 Debug / Debug 签名包。
 
 ### 7.2 GitHub Actions 备用流程
 
@@ -204,10 +209,8 @@ Get-FileHash <apk> -Algorithm SHA256
 | `RELEASE_STORE_PASSWORD` | keystore 密码 |
 | `RELEASE_KEY_ALIAS` | key alias |
 | `RELEASE_KEY_PASSWORD` | key 密码 |
-| `AMAP_WEB_KEY` | 高德 Web 服务 Key，注入 `BuildConfig.AMAP_WEB_KEY`（地点搜索、静态地图等 HTTP 能力） |
-| `AMAP_ANDROID_SDK_KEY` | 高德 Android SDK Key，注入清单 `com.amap.api.v2.apikey`（`manifestPlaceholders["amapApiKey"]`，`3dmap` 地图渲染） |
 
-两个高德 secrets 是必需的：工作流在构建前校验，任一缺失（或只有空白字符）会立即失败并输出缺失项，不会进入构建、上传与 Release 创建步骤，从而避免产出地图与地点卡静默失效的正式包。构建时它们以 `-PamapWebKey` / `-PamapAndroidSdkKey` 传给 Gradle；CI 中没有 `.env`，Key 只来自这两个 secrets。
+公开 Release 不再需要高德 secrets：工作流直接执行 `:app:assembleRelease`，构建出的 APK 不带任何 Key、地图能力关闭，并在上传前运行 `scripts/verify-release-apk.ps1` 校验。需要地图的自编译版本不走这条公开工作流，按 README 传 `-PenableMap=true -PamapWebKey=... -PamapAndroidSdkKey=...`。
 
 Base64 编码示例：
 
@@ -215,7 +218,7 @@ Base64 编码示例：
 [Convert]::ToBase64String([IO.File]::ReadAllBytes("release.jks")) | Set-Clipboard
 ```
 
-工作流会构建签名 APK、生成 SHA-256，并创建 `v<version>` GitHub Release。
+工作流会构建签名 APK、校验 APK 不含 Key 且不是 Debug 签名、生成 SHA-256，并创建 `v<version>` GitHub Release。
 
 ## 8. 发布前回归
 
@@ -223,7 +226,7 @@ Base64 编码示例：
 - [ ] `:app:connectedDebugAndroidTest` 全部通过
 - [ ] `:app:lintDebug` 无 error
 - [ ] `:app:assembleRelease` 成功，arm64 APK ≤ 45MB（`0.4.0-22` 实测约 40.4MB）
-- [ ] Release APK 只含 `arm64-v8a`，dex 不含 `.env` Key
+- [ ] Release APK 只含 `arm64-v8a`，且 `scripts/verify-release-apk.ps1` 通过（不含任何 Key、不是 Debug 签名）
 - [ ] Android 15（API 35）与 Android 16（API 36）上冷启动、发送、附件、搜索、设置页
 - [ ] 系统字号 200% 下主要页面无截断
 - [ ] 系统「移除动画」下无必须依赖动画的功能

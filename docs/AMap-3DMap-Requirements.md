@@ -8,6 +8,8 @@
 | 前置文档 | `docs/AMap-Integration-Plan.md`（能力清单与实测记录） |
 | 目标 | 跳过 Web-only 试点，直接引入 `3dmap`，一次做到"可交互地图 + 地点来源 + 路线" |
 
+> **2026-12 更新**：公开 Release 已改为默认关闭地图、不注入任何高德 Key；本文保留为需求与验证记录。自编译启用方式见 README「地图能力」。
+
 本文给出**需求目标与验收口径**，不重复 `AMap-Integration-Plan.md` 已记录的实测事实。文中每条需求的「依赖」若标注 `Web`，说明它走 `AMAP_WEB_KEY` 的 HTTP 接口，`3dmap` 不提供该能力。
 
 ---
@@ -375,7 +377,7 @@ progress == 1f -> 创建 TextureMapView
 | 提示词 | `SystemPromptBuilder.kt` | 新增 `MAP_RULE`、`mapActive`、`mapReferencePrompt`；禁止编造地点与声称已导航 |
 | 设置 | `SettingsStore.kt` / `BackupModels.kt` | 地理参照城市与经纬度，随备份导出 / 恢复 |
 | UI | `SettingsPage.kt` / `ExpertDetailPage.kt` | 「地理参照」输入；专家规则第 6 项「地图规则」 |
-| Key | `app/build.gradle.kts` | Debug / Release 同源：`AMAP_WEB_KEY` 与 `AMAP_ANDROID_SDK_KEY` 优先取 Gradle 属性（`-PamapWebKey` / `-PamapAndroidSdkKey`），否则读根目录 `.env`；Web Key 随 APK 分发，可被提取，需自行管控配额与轮换 |
+| Key | `app/build.gradle.kts` | 公开 Release 默认不注入任何高德 Key、地图关闭；Debug 优先 `-P`，否则读 `.env`。自编译 Release 需显式 `-PenableMap=true -PamapWebKey=... -PamapAndroidSdkKey=...`；Web Key 随 APK 分发，可被提取，需自行管控配额与轮换 |
 
 ### 13.2 验证
 
@@ -506,7 +508,7 @@ progress == 1f -> 创建 TextureMapView
 | B-2 | **隐私初始化散落在各 Dialog 的 `LaunchedEffect`**，重复调用且入口不统一 | `PaperChatApp.kt` 新增 `onCreate`，统一调用 `MapsInitializer.updatePrivacyShow/Agree`；删除各处重复调用 | `grep updatePrivacyShow` 只剩一处 | **已完成**：只剩 `PaperChatApp.onCreate` 一处（`cbcaa96`） |
 | B-3 | **首启说明未提地图联网**；设置页"隐私说明"弹窗也未补高德 | `OnboardingPage.kt` 三条说明；`SettingsPage.kt` 隐私弹窗 | 文案中出现"地图会把查询与坐标发送给高德" | **已完成**：首启第三条改为「搜索与地图会联网」，弹窗与 `PRIVACY.md` §3.1 同步（`e80aa67`） |
 | B-4 | **Coil 磁盘缓存无上限、无 TTL**，地点缩略图无限增长 | `PaperChatApp.kt` 实现 `SingletonImageLoader.Factory`，设置磁盘上限并按 URL 规范化 key | 缓存目录大小有上限；清理缓存后仍正常 | **已完成**：64MB 上限 + `Keyer<Uri>` + `diskCacheKey` 拦截器（`18fc298`） |
-| B-5 | ~~**Release 的 `AMAP_WEB_KEY` 为空串**，Release 包地图检索/路线/缩略图全部降级；没有 Gradle 属性 / CI Secret 通道~~ **已修正** | `app/build.gradle.kts` release 分支 | 已增加 `-PamapWebKey` / `-PamapAndroidSdkKey` 覆盖，默认读 `.env`；Release 与 Debug 同源 | Release 包可检索地点并加载缩略图；日志与错误中 Key 已脱敏 | **已完成**：已验证 Release `BuildConfig.AMAP_WEB_KEY` 非空；Web Key 可被反编译提取，属已知风险，建议配额监控与定期轮换 |
+| B-5 | ~~**Release 的 `AMAP_WEB_KEY` 为空串**，Release 包地图检索/路线/缩略图全部降级；没有 Gradle 属性 / CI Secret 通道~~ **已修正** | `app/build.gradle.kts` release 分支 | 已增加 `-PamapWebKey` / `-PamapAndroidSdkKey` 覆盖。**2026-12 再次调整**：公开 Release 默认不注入任何高德 Key、地图关闭；仅自编译显式 `-PenableMap=true` 时使用构建参数，Release 不再读取 `.env` | 公开 Release 不显示地图入口/工具；自编译版本可检索地点并加载缩略图；日志与错误中 Key 已脱敏 | **已完成**：公开 Release 已验证无 Key；自编译启用地图时 Web Key 可被反编译提取，属已知风险，建议配额监控与定期轮换 |
 
 ### 16.3 C 类：未实现的需求项
 

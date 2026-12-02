@@ -318,8 +318,9 @@ PaperChat 是一个本地优先的 Android AI 对话应用，核心体验是「�
 
 ## 6. 地图与地点
 
-- 使用高德 Web 服务 API（`AMAP_WEB_KEY`）检索地点；地图渲染使用 `3dmap:10.0.600`（Release 体积 +11.47MB，仅 ARM）。
-- 开启搜索、专家允许地图规则**且用户已同意高德地图隐私政策**时，才向模型声明 `map_search`、`route_plan` 与 `geocode` 三个工具，由模型决定是否调用。未同意时不创建原生地图、不加载地点 / 路线缩略图（不发起静态图请求）；之后从顶栏会话地图、地点卡 / 路线卡或设置 → 搜索服务 →「在地图上选点」再点一次，会重新弹出同一个同意说明。同意状态（是否已选择、是否同意）只保存在本机设置，不写入 Room、日志、Markdown 导出与 `.paperchat` 备份。
+- **公开 Release 默认关闭地图**：不注入任何高德 Key，`BuildConfig.AMAP_ENABLED=false`，不声明地图工具、不显示地图入口、地图缩略图与「地理参照」设置；`MapPrivacy` 也不会初始化高德 SDK。需要地图时自行编译并携带自己的高德 Key，见 README「地图能力」。
+- 在启用了地图的构建中，使用高德 Web 服务 API（`AMAP_WEB_KEY`）检索地点；地图渲染使用 `3dmap:10.0.600`（Release 体积 +11.47MB，仅 ARM）。
+- 开启搜索、专家允许地图规则、**当前构建启用了地图且用户已同意高德地图隐私政策**时，才向模型声明 `map_search`、`route_plan` 与 `geocode` 三个工具，由模型决定是否调用。未同意时不创建原生地图、不加载地点 / 路线缩略图（不发起静态图请求）；之后从顶栏会话地图、地点卡 / 路线卡或设置 → 搜索服务 →「在地图上选点」再点一次，会重新弹出同一个同意说明。同意状态（是否已选择、是否同意）只保存在本机设置，不写入 Room、日志、Markdown 导出与 `.paperchat` 备份。
 - 工具调用与网页搜索共用 `MAX_TOOL_ROUNDS = 3` 的轮次上限；每一轮里 `web_search` / `map_search` / `route_plan` / `geocode` 各自最多执行 2 条，四者互不占用对方的条数，所以单种工具在一条回答里最多 6 条（3 轮 × 2 条）。超出后模型收到「本轮工具调用次数已达上限」，改用已有结果作答。
 - 支持两种检索：关键词 + 城市，或以坐标为中心的周边检索（默认半径 3,000 m）。
 - `geocode` 是双向工具：给 `address`（可带 `city`）解析坐标，给 `latitude` + `longitude` 反查格式化地址，两者二选一、地址优先；只有用户明确问「某地址在哪里 / 这个坐标是什么地方」时才调用，已有 `map_search` 结果时不重复解析。地址超过 120 字按 120 字截断，与 `AmapWebClient.geocode` 一致。
@@ -505,7 +506,7 @@ Gemini 不再支持，不保留协议与预设。
 - 「问整篇」只把阅读页当前显示的正文写成会话附件，不新增网络请求；只有用户点发送后才随对话请求发送给当前供应商。
 - API Key 使用 Android Keystore 中的 AES-256-GCM 密钥加密后保存，不写入 Room、日志、Markdown 或备份。
 - 应用禁止 Android 自动备份（`allowBackup=false`）。
-- Debug 构建可从仓库根目录 `.env` 注入 DeepSeek、Bocha、SiliconFlow 开发 Key；Release 构建不内置对话与搜索服务商的 Key，仅内置高德地图 Key（Web Key 可被反编译提取，需自行管控配额）。
+- Debug 构建可从仓库根目录 `.env` 注入 DeepSeek、Bocha、SiliconFlow 与高德开发 Key；公开 Release 不读取 `.env`、不内置任何 Key，地图能力默认关闭。需要地图的自编译 Release 必须显式传 `-PenableMap=true -PamapWebKey=... -PamapAndroidSdkKey=...`，Web Key 会随 APK 分发，需自行管控配额与轮换。
 - 网络默认只允许 HTTPS；只有供应商显式开启「允许 HTTP」后才放行明文。
 - 跳过 HTTPS 证书校验只作用于该供应商的独立客户端，并持续显示风险标记。
 - 不集成第三方统计、广告或崩溃上报 SDK。

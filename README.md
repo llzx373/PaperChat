@@ -16,7 +16,7 @@
 - **PDF 阅读页**：附件预览底部「阅读原文」、资料架 PDF 行内「阅读」进入全幅阅读页（不套 760dp 阅读列，宽度为屏幕减 32dp、最大 1,000dp）。逐页翻页、页码跳转、双指 1×–4× 缩放与双击 2×，记住上次读到第几页（单独 `pdf_reader` 偏好，不进备份）。**顶栏「目录」读取 PDF 自带大纲**，按层级缩进、点击跳页；**「查找」支持全文 / 本页文本层搜索**，先索引当前页再顺序补齐，显示进度与命中片段，可取消、可点结果跳页；扫描件会明确提示没有可搜索的文字层。「本页文字」按页提取文本、可复制或引用到输入框；「问这一页」有文本层时把本页引用块写进输入框（最多 4,000 字，**不自动发送**），扫描页在支持视觉的模型下把当前页作为图片草稿附件加入（遵守单条 4 张 / 总量 10 张）。扫描版 PDF 导入后不再删除原始 PDF，额外保留一个文档附件用于阅读；加密 / 损坏 / 文件丢失有明确错误态与「在系统中打开」。不上传整份 PDF，无新增权限、Room 表、备份字段与第三方库。
 - **网页搜索**：DeepSeek Search（默认）与 Bocha；搜索开 / 关两态，首次开启有隐私提示，回答带来源列表与可点击引用。
 - **来源阅读页**：点网页来源行即在应用内读纯文本正文（不加载图片、不执行脚本），标题、域名与抓取时间都在顶栏；抓取按「本地缓存 → DeepSeek 正文抓取 → 设备直连」回退，失败给出具体原因与「重试 / 在浏览器打开」。缓存 7 天、200 条 / 20 MB，断网可回看并标「缓存」/「缓存已过期」；正文可选中，复用划词动作（引用写回输入框但不关页、摘抄来源用文章标题）。**读完可点「问整篇」把整篇作为 `.md` 文档草稿加入当前会话**（模型只取前 40,000 字，不自动发送），或点「存入资料架」把正文与原始 URL 存成可跨会话复用的资料。只读 http / https，拒绝带用户名密码与本机 / 内网地址。
-- **地图与地点**：`map_search` 工具按关键词或周边检索真实地点，与网页结果共用同一套 `[n]` 引用；首次使用需同意高德隐私政策，未同意时不声明地图工具、不加载地点 / 路线缩略图。设置「地理参照」城市后，「附近」才有确定含义。不申请定位权限。
+- **地图与地点**：`map_search` 工具按关键词或周边检索真实地点，与网页结果共用同一套 `[n]` 引用；首次使用需同意高德隐私政策，未同意时不声明地图工具、不加载地点 / 路线缩略图。设置「地理参照」城市后，「附近」才有确定含义。不申请定位权限。**公开 Release 默认关闭地图能力；如需自编译启用，见下方「地图能力」。**
 - **专家系统**：内置写作、翻译、编程、学习、总结、旅行规划 6 位专家；专家由系统提示词与排版 / 事实 / 附件 / 搜索 / 地图 / 澄清规则组成，规则可门控对应入口。
 - **先澄清后回答**：发送前识别矛盾、歧义与缺失前提，用一题一屏的多 tab 卡片收集答案；可跳过、取消、恢复，失败时静默降级为直接回答。
 - **长对话能力**：上下文预算与裁剪提示、非破坏性 Context Compact 摘要胶囊、非破坏性消息分支、全局与会话级生成参数、继续生成。设置页「生成参数」与「上下文与澄清」各自独立成页。
@@ -37,12 +37,12 @@
 环境：JDK 21、Android SDK、Android 15（API 35）及以上设备或模拟器。
 
 ```powershell
-# 1. 可选：准备仓库根目录 .env（Debug 构建自动注入开发用 Key）
+# 1. 可选：准备仓库根目录 .env（仅 Debug 构建读取；公开 Release 不读取）
 # DEEPSEEK_API_KEY=...
 # BOCHA_API_KEY=...
 # SILICONFLOW_API_KEY=...
 # AMAP_WEB_KEY=...          # 高德 Web 服务 Key，用于地点搜索
-# AMAP_ANDROID_SDK_KEY=...   # 高德 Android SDK Key，仅地图探针使用
+# AMAP_ANDROID_SDK_KEY=...  # 高德 Android SDK Key，用于 3dmap 渲染
 
 # 2. 构建
 $env:JAVA_HOME='F:\SDK\jdk-21'
@@ -56,7 +56,24 @@ $env:JAVA_HOME='F:\SDK\jdk-21'
 
 首次启动会展示三条说明：AI 可能出错、数据仅存本机、搜索与地图会联网。随后在「设置 → 服务商与模型」中配置供应商与模型；Debug 构建检测到 `.env` 中的 DeepSeek Key 时会自动预置可用服务。
 
-> Debug APK 内含 `.env` 中的开发用 Key，仅用于本地体验，不要公开分发。Release 构建不内置对话与搜索服务商的 Key，仅内置高德地图 Key（`AMAP_WEB_KEY` 可被反编译提取，需自行管控配额；可用 `-PamapWebKey` / `-PamapAndroidSdkKey` 覆盖）。
+> Debug APK 内含 `.env` 中的开发用 Key，仅用于本地体验，不要公开分发。公开 Release 不读取 `.env`、不内置任何 Key，地图能力默认关闭。
+
+### 地图能力（默认关闭）
+
+公开 Release 不包含任何高德 Key，地点检索、地点卡、路线与 3D 地图均不启用。需要地图时自行编译并携带自己的高德 Key：
+
+```powershell
+# Debug：在根目录 .env 填 AMAP_WEB_KEY / AMAP_ANDROID_SDK_KEY 后构建
+.\gradlew.bat :app:assembleDebug
+
+# Release：显式开启地图并传入两把 Key；Release 不读取 .env，缺一会直接构建失败
+.\gradlew.bat :app:assembleRelease `
+  "-PenableMap=true" `
+  "-PamapWebKey=<你的高德 Web 服务 Key>" `
+  "-PamapAndroidSdkKey=<你的高德 Android SDK Key>"
+```
+
+高德 Web Key 会随 APK 分发，任何人都能提取；请自行限制配额、监控用量并定期轮换，不要把带 Key 的 APK 公开分发。高德 Android SDK Key 需要按包名与签名 SHA1 在高德控制台登记。
 
 ## 文档
 
@@ -108,9 +125,12 @@ $env:JAVA_HOME='F:\SDK\jdk-21'
 
 # Debug 构建
 .\gradlew.bat :app:assembleDebug
+
+# 发布前校验：APK 不含任何 Key，且不是 Debug 签名
+.\scripts\verify-release-apk.ps1 -ApkPath app\build\outputs\apk\release\PaperChat-0.4.0-30-release.apk
 ```
 
-版本号采用 `n.n.n-x`，除非明确要求否则只递增 `x`；当前发布 Debug 构建与 Debug 签名 RC，正式签名包尚未对外发布。Baseline Profile、Macrobenchmark、Release 构建与 Gitea 手动发布流程见 [构建与发布](./docs/RELEASE.md)。
+版本号采用 `n.n.n-x`，除非明确要求否则只递增 `x`；开发版仍使用 Debug 构建，对外发布使用无 Key 的 Release 构建并配置正式签名。Baseline Profile、Macrobenchmark、Release 构建与 Gitea 手动发布流程见 [构建与发布](./docs/RELEASE.md)。
 
 ## 本版暂未包含
 
