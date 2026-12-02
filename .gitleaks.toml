@@ -1,0 +1,12 @@
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Known test fixtures and third-party native false positives"
+regexes = [
+  '''web-key-0123456789abcdef''',
+  '''test-key''',
+  '''bocha-key''',
+  '''search-secret''',
+  '''sk-(events|label|type)''',
+]

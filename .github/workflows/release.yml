@@ -27,28 +27,6 @@ jobs:
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
 
-      - name: Validate AMap keys
-        env:
-          AMAP_WEB_KEY: ${{ secrets.AMAP_WEB_KEY }}
-          AMAP_ANDROID_SDK_KEY: ${{ secrets.AMAP_ANDROID_SDK_KEY }}
-        run: |
-          set -euo pipefail
-          missing=0
-          web_key="${AMAP_WEB_KEY:-}"
-          android_sdk_key="${AMAP_ANDROID_SDK_KEY:-}"
-          if [ -z "${web_key//[[:space:]]/}" ]; then
-            echo "::error::缺少 AMAP_WEB_KEY secret：Release 包的 BuildConfig.AMAP_WEB_KEY 会为空，地点搜索与静态地图不可用。"
-            missing=1
-          fi
-          if [ -z "${android_sdk_key//[[:space:]]/}" ]; then
-            echo "::error::缺少 AMAP_ANDROID_SDK_KEY secret：Release 包的 manifestPlaceholders[\"amapApiKey\"] 会为空，3dmap 地图渲染不可用。"
-            missing=1
-          fi
-          if [ "$missing" -ne 0 ]; then
-            echo "高德 Key 未配置，已中止：不生成地图与地点卡不可用的正式包。"
-            exit 1
-          fi
-
       - name: Configure release signing
         env:
           KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
@@ -71,13 +49,8 @@ jobs:
           chmod 600 keystore.properties release.jks
 
       - name: Build release APK
-        env:
-          AMAP_WEB_KEY: ${{ secrets.AMAP_WEB_KEY }}
-          AMAP_ANDROID_SDK_KEY: ${{ secrets.AMAP_ANDROID_SDK_KEY }}
         run: |
-          ./gradlew :app:assembleRelease --no-daemon \
-            -PamapWebKey="$AMAP_WEB_KEY" \
-            -PamapAndroidSdkKey="$AMAP_ANDROID_SDK_KEY"
+          ./gradlew :app:assembleRelease --no-daemon
 
       - name: Verify and checksum
         run: |
@@ -85,6 +58,7 @@ jobs:
           APK=$(find app/build/outputs/apk/release -maxdepth 1 -name 'PaperChat-*-release.apk' | head -n 1)
           test -n "$APK"
           ls -lh "$APK"
+          pwsh ./scripts/verify-release-apk.ps1 -ApkPath "$APK"
           sha256sum "$APK" | tee sha256.txt
           echo "APK_PATH=$APK" >> "$GITHUB_ENV"
 

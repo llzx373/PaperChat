@@ -4,9 +4,14 @@
 !.env.example
 local.properties
 keystore.properties
+signing.properties
+secrets.properties
 *.jks
 *.keystore
 *.p12
+*.p8
+*.pem
+*.key
 
 # Android / Gradle
 .gradle/
@@ -26,6 +31,7 @@ app/release/
 # Local demo captures and APKs
 artifacts/
 *.apk
+*.aab
 
 # OS
 .DS_Store
