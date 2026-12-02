@@ -1,0 +1,55 @@
+name: Bug report
+description: Report a reproducible problem in PaperChat
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please remove API keys, tokens, personal data and private chat content before posting.
+        Security vulnerabilities should be reported privately via SECURITY.md, not as a public issue.
+  - type: input
+    id: version
+    attributes:
+      label: PaperChat version
+      placeholder: 0.4.0-30
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Android version and device
+      placeholder: Android 16 / Pixel 9 Pro XL
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: "1. Open ...\n2. Tap ...\n3. See ..."
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behavior
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behavior
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or screenshots
+      description: Remove API keys, tokens and private content first.
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Privacy check
+      options:
+        - label: I removed API keys, tokens and personal data from this report.
+          required: true

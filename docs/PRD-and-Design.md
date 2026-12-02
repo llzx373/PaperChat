@@ -24,12 +24,12 @@
 
 ### 0.1 版本策略
 
-- 当前阶段只发布 Debug 构建。
+- 开发阶段使用 Debug 构建验收；公开 Release 采用无 Key + 正式签名，当前尚未发布。
 - 版本名格式 `n.n.n-x`，例如 `0.4.0-22`；除非明确要求，否则只递增 `x`。
 - `versionCode` 每次构建递增，保持单调，避免覆盖安装失败。
 - APK 命名：`PaperChat-<versionName>-<variant>.apk`。
 - 当前 `versionCode = 34`，`versionName = 0.4.0-30`。
-- Release 变体已启用 R8、resource shrink、arm64-only 与原生库压缩；Baseline Profile、Macrobenchmark 已配置。`0.4.0-22` 以 Debug 签名 RC 形式手动发布到 Gitea，正式签名包尚未对外发布。
+- Release 变体已启用 R8、resource shrink、arm64-only 与原生库压缩；Baseline Profile、Macrobenchmark 已配置。`0.4.0-22` 当时以 Debug 签名 RC 形式发布到 Gitea；公开源码现已迁移到 GitHub，正式签名包尚未对外发布。
 
 ### 0.2 当前范围
 
@@ -2370,11 +2370,11 @@ docs/
 - 阅读闭环补全（R-15，开发版）：`data/reader/ReaderArticle.kt`（`ReaderArticle` / 文件名 / 40,000 字截断 / SHA-256 / 门控）、`AttachmentProcessor.importReaderArticle`、`ChatViewModel.attachReaderArticle`、来源阅读页「问整篇 / 存入资料架」动作行；`LibraryDocumentEntity.sourceUrl` 与 `Migration(21→22)`、`LibraryDao.getBySourceUrl`、`LibraryRules.safeSourceUrl` / `sourceHost`、`LibraryRepository.saveReaderPage`、`LibraryViewModel.saveReaderArticle`、资料架域名副标题与预览域名；`data/pdf/PdfOutline.kt` + `PdfPageTextReader.outline()`、`PdfReaderViewModel` 目录加载与 `PdfReaderPage` 目录弹层；`data/pdf/PdfSearch.kt`（稀疏页索引、查询 / 文本归一化、每页命中与片段）、`PdfReaderViewModel` 全文 / 本页查找状态机与取消、`PdfReaderPage` 查找弹层、`PaperTextField` 键盘搜索动作；`.paperchat` v8（`sourceUrl` 导出 / 恢复、MERGE 双重去重，兼容 v1–v7）；无新权限、无网络请求、无第三方库。
 - 首次启动说明、搜索隐私提示、AI 内容标识、Keystore 加密。
 - Android 17 真机（API 37）完成 Release RC 验收：启动、真实模型对话、澄清全流程、搜索与来源、200% 字号、移除动画、冷启动 / 滚动 / 流式 Macrobenchmark。
-- 单元 / 网络 / Room / Compose 测试、R8、Baseline Profile、Macrobenchmark、arm64 Release 构建、Debug 签名 RC 与 Gitea 手动发布流程。
+- 单元 / 网络 / Room / Compose 测试、R8、Baseline Profile、Macrobenchmark、arm64 Release 构建、Debug 签名 RC 与 GitHub Releases（Gitea 私有镜像）。
 
 ### 7.2 已知限制
 
-- 当前发布 Debug 与 Debug 签名 RC；正式 Release 签名尚未启用，正式包尚未对外发布。
+- 公开源码已发布到 GitHub；当前 APK 仍为 Debug 与 Debug 签名 RC，正式 Release 签名尚未启用，正式包尚未对外发布。
 - Release 变体只含 `arm64-v8a` 并压缩原生库，`0.4.0-22` APK 约 40.4MB（其中 `3dmap` 原生库约 11.5MB；引入前 28.87MB）；Debug 仍含 `arm64-v8a` 与 `x86_64`。
 - 高德 `3dmap` 只提供 `arm64-v8a` / `armeabi-v7a` 原生库，x86_64 设备不提供交互地图：地点卡 / 路线卡的全屏地图按 ABI 降级为纸色占位与「此设备不支持交互地图」文本提示，列表缩略图（Web 静态图）不受影响。
 - 纸色地图（FR-MAP-10）受高德控制台样式文件阻塞，当前用 `RenderEffect` 降饱和 + 暖色偏移过渡。
@@ -2498,7 +2498,7 @@ docs/
 | D-10 | v1.0 不做任何分享能力 |
 | D-11 | 公开 Release 不内置任何 Key（对话、搜索与高德），地图能力默认关闭；模型与搜索由用户自行填写，地图需自编译并自带高德 Key |
 | D-12 | DeepSeek Fetch 正文抓取默认开启，提供设置开关 |
-| D-13 | v1.0 通过自建 Gitea Release 手动提供 APK，暂不上架应用商店；对外发布使用无 Key 的 Release 包与正式签名，Debug 构建仅本地验收、不得公开分发 |
+| D-13 | v1.0 通过 GitHub Releases 提供 APK，Gitea 保留私有镜像，暂不上架应用商店；对外发布使用无 Key 的 Release 包与正式签名，Debug 构建仅本地验收、不得公开分发 |
 | D-14 | Bocha 使用 `.env` 的 `BOCHA_API_KEY` 预置；默认搜索仍为 DeepSeek |
 | D-15 | 放弃 Gemini；只保留 OpenAI 兼容、OpenAI Responses、Anthropic 三种协议 |
 | D-16 | 搜索提供商独立配置面板；只内置 DeepSeek / Bocha，不提供自定义搜索提供商 |
@@ -2542,9 +2542,9 @@ docs/
 
 ### 10.2 仍需确认
 
-1. **仓库开源形态**：仅发布 APK，还是同时公开源码？影响 README、许可证与发布流程。
+1. **仓库开源形态**：源码已在 GitHub 公开；许可证仍未选择，添加 LICENSE 前默认保留所有权利。
 2. **Release 时机**：功能完整后的验收标准是否仍以本文第 8 节为准。
-3. **后续分发与上架**：是否迁移到 GitHub Releases，以及是否上架应用商店。
+3. **后续分发与上架**：GitHub Releases 已启用；是否上架应用商店仍待定。
 4. **包名与域名**：`com.paperchat` 是否最终确认。
 
 ---

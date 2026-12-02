@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Usage guide
+    url: https://github.com/llzx373/PaperChat/blob/main/docs/USER-GUIDE.md
+    about: Installation, provider setup, search, experts and troubleshooting.
+  - name: Report a security vulnerability
+    url: https://github.com/llzx373/PaperChat/security/advisories/new
+    about: Please report vulnerabilities and key exposure privately.

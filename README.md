@@ -2,7 +2,16 @@
 
 把 AI 对话放回纸上的 Android 助手。
 
-当前版本 **0.4.0-30（Debug）**。打开应用只有一页纸：纸面、墨迹、光。对话、搜索、文档阅读、专家、会话管理与设置都在同一张纸上完成，不依赖底部 Tab 或卡片流。
+A paper-first, local-first Android AI assistant with BYOK and streaming Markdown.
+
+[![Security](https://github.com/llzx373/PaperChat/actions/workflows/security.yml/badge.svg)](https://github.com/llzx373/PaperChat/actions/workflows/security.yml)
+[![Android 15+](https://img.shields.io/badge/Android-15%2B-3DDC84?logo=android&logoColor=white)](#快速开始)
+[![Kotlin](https://img.shields.io/badge/Kotlin-2.4-7F52FF?logo=kotlin&logoColor=white)](#技术栈)
+[![Jetpack Compose](https://img.shields.io/badge/Jetpack%20Compose-Material%203-4285F4?logo=jetpackcompose&logoColor=white)](#技术栈)
+
+最新开发版 **0.4.0-30**。打开应用只有一页纸：纸面、墨迹、光。对话、搜索、文档阅读、专家、会话管理与设置都在同一张纸上完成，不依赖底部 Tab 或卡片流。
+
+公开 APK 尚未发布；当前请从源码构建（见下方[快速开始](#快速开始)），后续版本会发布到 GitHub Releases。
 
 ## 界面
 
@@ -10,6 +19,17 @@
 | :---: | :---: | :---: |
 | <img src="./docs/screenshots/empty-light.png" width="240" alt="新纸空状态与推荐问题" /> | <img src="./docs/screenshots/chat-light.png" width="240" alt="对话、玻璃顶栏与浮动输入条" /> | <img src="./docs/screenshots/chat-dark.png" width="240" alt="夜纸深色对话" /> |
 | 新纸上的空状态与推荐问题 | 玻璃顶栏、流式正文与浮动输入条 | 深色夜纸下的同一套纸面 |
+
+## 为什么是 PaperChat
+
+- **一页纸，而不是聊天列表**：没有底部 Tab、卡片流和满屏弹窗；对话、搜索、阅读、设置都在同一张纸上完成，页面切换只用墨迹覆盖。纸张、夜纸、字号与玻璃通透度都可以按自己的手感调。
+- **把回答读成文档**：块级 Markdown、代码高亮、自适应表格、LaTeX、Mermaid 与来源引用都直接长在正文里；划词即可摘抄 / 引用 / 解释 / 翻译 / 接着写，长回答自动生成目录。
+- **BYOK，多供应商**：DeepSeek、OpenAI 兼容、OpenAI Responses、Anthropic，以及 Ollama / LM Studio 本地模型。服务商、端点、模型和 Key 都由你管理，Key 用 Android Keystore 加密。
+- **本地优先**：会话、附件、资料架、摘抄、统计和备份都在本机；没有第三方统计 / 崩溃上报 SDK，`.paperchat` 备份不包含 API Key。
+- **长对话不丢线索**：上下文预算、非破坏性压缩、消息分支、编辑重发、换模型重答与先澄清后回答，让长对话始终可回退、可追溯。
+- **公开 Release 默认安全**：不内置任何 API Key，地图能力默认关闭；需要地图时自行编译并携带自己的高德 Key。
+
+如果你每天在手机上读论文、长文或技术文档，希望 AI 回答像一页可批注的纸，而不是一条条聊天气泡，PaperChat 就是为这个场景做的。
 
 ## 能做什么
 
@@ -38,6 +58,14 @@
 - **本地优先**：Room 本地持久化、Keystore 加密密钥、无第三方统计 SDK；`.paperchat` 版本化备份（不含 API Key），以及本地使用统计、年度热力图与按模型单价估算的使用成本。
 
 完整的参数、限制与实现说明见 [功能介绍](./docs/FEATURES.md)。逐步骤操作说明见 [使用手册](./docs/USER-GUIDE.md)。
+
+## 技术栈
+
+- Kotlin 2.4 · Jetpack Compose · Material 3 · 单 Activity 全 Compose
+- Room 本地持久化 · OkHttp + Kotlin Serialization 流式协议 · Coil 图片
+- 自研块级 Markdown / LaTeX / Mermaid 渲染与流式解析
+- Android Keystore AES-GCM 密钥 · 无第三方统计 / 崩溃上报 SDK
+- PDFBox 文本与扫描页 · 可选高德地图（自编译启用）；公开 Release 零 Key
 
 ## 快速开始
 
@@ -137,7 +165,12 @@ $env:JAVA_HOME='F:\SDK\jdk-21'
 .\scripts\verify-release-apk.ps1 -ApkPath app\build\outputs\apk\release\PaperChat-0.4.0-30-release.apk
 ```
 
-版本号采用 `n.n.n-x`，除非明确要求否则只递增 `x`；开发版仍使用 Debug 构建，对外发布使用无 Key 的 Release 构建并配置正式签名。Baseline Profile、Macrobenchmark、Release 构建与 Gitea 手动发布流程见 [构建与发布](./docs/RELEASE.md)。
+版本号采用 `n.n.n-x`，除非明确要求否则只递增 `x`；开发版仍使用 Debug 构建，对外发布使用无 Key 的 Release 构建并配置正式签名。Baseline Profile、Macrobenchmark、Release 构建与 GitHub Releases 发布流程见 [构建与发布](./docs/RELEASE.md)。
+
+## 反馈
+
+- Bug、功能建议：请提交 GitHub Issues。
+- 安全漏洞或密钥泄露：不要公开贴 Key，请按 [SECURITY.md](./SECURITY.md) 私密报告。
 
 ## 本版暂未包含
 

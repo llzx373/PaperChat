@@ -1,6 +1,6 @@
 # PaperChat 构建、测试与发布
 
-适用于 `0.4.0-30`。当前发布 Debug 构建与 Debug 签名 RC；正式签名包尚未对外发布。
+适用于 `0.4.0-30`。源码已发布到 GitHub；当前发布 Debug 构建与 Debug 签名 RC，正式签名包尚未对外发布。
 
 ## 1. 环境
 
@@ -176,9 +176,9 @@ Release 变体只打包 `arm64-v8a`，并压缩原生库；`0.4.0-22` 的 APK �
 
 ## 7. 分发
 
-### 7.1 当前渠道：Gitea 手动发布
+### 7.1 当前渠道：GitHub Releases
 
-当前仓库托管在自建 Gitea，包由本机构建后手动上传：
+公开仓库为 `https://github.com/llzx373/PaperChat`，Gitea 仅保留为私有镜像。包由本机构建或 GitHub Actions 构建后发布到 GitHub Releases：
 
 1. 按第 6 节构建 RC 或正式包。
 2. 校验签名、ABI 与 SHA-256：
@@ -195,13 +195,19 @@ Get-FileHash <apk> -Algorithm SHA256
 .\scripts\verify-release-apk.ps1 -ApkPath <apk>
 ```
 
-4. 在 Gitea 仓库创建 `v<version>` Release，上传 APK 与 SHA-256 文本。
+4. 在 GitHub 创建 `v<version>` Release，上传 APK 与 SHA-256 文本：
+
+```powershell
+gh release create "v<version>" <apk> sha256.txt `
+  --title "PaperChat <version>" `
+  --notes "Release notes"
+```
 
 `0.4.0-30` 使用 Debug 签名，仅用于真机验收。正式发布前必须生成并妥善保管 `release.jks`；签名切换无法覆盖安装，需先导出 `.paperchat` 备份，卸载旧包后重装并恢复。公开 Release 必须使用正式签名，不能上传 Debug / Debug 签名包。
 
-### 7.2 GitHub Actions 备用流程
+### 7.2 GitHub Actions 自动发布
 
-`.github/workflows/release.yml` 保留给未来迁移到 GitHub 时使用，当前不参与发布。工作流手动触发并填写版本号，需要配置以下 secrets：
+`.github/workflows/release.yml` 是公开 Release 的主流程：手动触发并填写版本号，构建无 Key 的签名 APK、运行发布校验、生成 SHA-256，并创建 GitHub Release。需要配置以下 secrets：
 
 | Secret | 内容 |
 | --- | --- |
@@ -234,4 +240,4 @@ Base64 编码示例：
 - [ ] 首次安装引导、空 Key 引导、权限拒绝路径
 - [ ] 先澄清后回答的三类典型输入（矛盾 / 歧义 / 缺约束）
 - [ ] 合并恢复与替换恢复各跑一遍，确认附件可打开、密钥提示正确
-- [ ] 签名、SHA-256 与 Gitea Release 上传内容正确
+- [ ] 签名、SHA-256 与 GitHub Release 上传内容正确
