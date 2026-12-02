@@ -5,6 +5,7 @@
 A paper-first, local-first Android AI assistant with BYOK and streaming Markdown.
 
 [![Security](https://github.com/llzx373/PaperChat/actions/workflows/security.yml/badge.svg)](https://github.com/llzx373/PaperChat/actions/workflows/security.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](./LICENSE)
 [![Android 15+](https://img.shields.io/badge/Android-15%2B-3DDC84?logo=android&logoColor=white)](#快速开始)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.4-7F52FF?logo=kotlin&logoColor=white)](#技术栈)
 [![Jetpack Compose](https://img.shields.io/badge/Jetpack%20Compose-Material%203-4285F4?logo=jetpackcompose&logoColor=white)](#技术栈)
@@ -175,3 +176,7 @@ $env:JAVA_HOME='F:\SDK\jdk-21'
 ## 本版暂未包含
 
 语音输入与朗读、定时备份、跨设备同步、分享、外部平台导入、应用商店上架。Gemini 不再支持；Anthropic 协议仍可作为自定义供应商协议使用。完整限制见 [功能介绍](./docs/FEATURES.md#13-暂未包含)。
+
+## License
+
+[MIT](./LICENSE) © 2026 PaperChat contributors
