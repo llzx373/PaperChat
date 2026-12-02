@@ -5,7 +5,7 @@
 | 文档版本 | v1.0 |
 | 日期 | 2026-11-19 |
 | 状态 | 候选池；只表达优先级，不代表排期承诺 |
-| 基线版本 | `0.4.0-27` |
+| 基线版本 | `0.4.0-30` |
 | 目标版本 | `1.0.0` |
 | 关联文档 | [README](../README.md)、[功能介绍](./FEATURES.md)、[需求与设计](./PRD-and-Design.md) |
 
@@ -216,6 +216,17 @@
 - **边界**：只导航已加载窗口（初始 30 条），更早的消息由面板顶部「加载更早」显式触发；无 Room 表、无索引、无网络请求，仅在备份里新增两个设置字段 `roundRailEnabled` 与 `roundRailMinRounds`。无拖拽擦洗、缩略图、失败轮标记。
 - **验收**：JVM 单测 `ConversationRoundsTest`（分轮、首行标题、Markdown 清洗、截断不切代理对、下标映射、越界回退、跳转方式、刻度布局不溢出）与 `RoundRailRangeTest`（门槛默认 1、值域 1–20、越界夹紧）；仪器测试 `RoundRailTest` 已编译、无设备未运行；`testDebugUnitTest` / `compileDebugAndroidTestKotlin` / `lintDebug` 通过。手动验收项（真机刻度位置、面板滚动、远近跳转手感、双栏与横屏）按现有搁置策略待执行。
 - **文档**：[R-16 设计文档](./roadmap/R-16-round-rail.md)、[`PRD §4.5.2`](./PRD-and-Design.md)、[`FEATURES §2.11`](./FEATURES.md)。
+
+---
+
+### R-17 玻璃纸面与输入条重排 `[x]`
+
+- **交付**：`0.4.0-30` 开发版，两个切片。
+  - **R-17A 顶栏玻璃带与浮动输入条**：顶栏改为薄玻璃带（Haze 采样正文），标题 / 专家 / 模型与顶栏按钮叠厚玻璃片；输入条脱离消息流，由 `feature/chat/ComposerDock.kt` 浮在正文之上，列表底部按实测高度留白，提示条、错误条与澄清状态共用同一块玻璃并向上长高。玻璃令牌集中在 `ui/paper/PaperGlass.kt`（薄带与厚片分级填充、顶部高光、底部暗缘、1–2dp 中性阴影），玻璃带内部控件不再各自采样模糊。「对话按钮不透明度」改为「玻璃通透度」，100% 时玻璃仍可见、模糊常开。
+  - **R-17B 新建会话按钮移位**：入口从顶栏移到输入条最左侧（`Icons.Outlined.AddComment` 气泡加号），点击后新建会话并把焦点与键盘送回输入框；`ChatTopBarEnd` 去掉「新对话」图标与窄屏溢出菜单项。
+- **边界**：不改消息渲染、不改生成与草稿逻辑；玻璃只有薄带与厚玻璃片两级，不扩展到页面卡片或对话框。宽屏左栏的新建按钮保持原样。
+- **验收**：`testDebugUnitTest`（含 `PaperGlassTest`：薄带 0.72 / 厚片 0.88 浅色与 0.80 / 0.92 深色上限、随通透度线性缩放、越界夹紧）、`assembleDebug`、`compileDebugAndroidTestKotlin` 通过；仪器测试 `PaperComposerTest`（新按钮位于输入框左侧并触发回调）与 `ConversationFindTest` 在 Pixel 9 Pro XL (API 36) 上全部通过。深色 / 浅色实机截图人工确认按钮位置与图标风格。
+- **文档**：[`PRD §4.1 / §4.2 / §4.5.3`](./PRD-and-Design.md)、[`FEATURES §9`](./FEATURES.md)、[`USER-GUIDE §3.2`](./USER-GUIDE.md)。
 
 ---
 
