@@ -262,6 +262,7 @@ class ChatViewModel(
                     isOnline = networkStatus.isOnline(),
                     showOnboarding = !boot.onboardingDone,
                     showMapPrivacyPrompt = boot.onboardingDone &&
+                        MapCapability.isEnabled &&
                         !boot.settings.amapPrivacyDecided &&
                         !boot.databaseRecoveryRequired,
                     storageUsage = boot.storageUsage,
@@ -1609,6 +1610,10 @@ class ChatViewModel(
         }
         if (snapshot.isStreaming) return
         if (!snapshot.allowsAttachments || !snapshot.allowsMap) return
+        if (!MapCapability.isEnabled) {
+            _state.update { it.copy(attachmentNotice = "地图服务未配置") }
+            return
+        }
         if (snapshot.attachmentsBusy) return
         if (snapshot.activeModel?.supportsVision != true) {
             _state.update { it.copy(error = "当前模型不支持图片输入，请切换视觉模型") }
@@ -2931,13 +2936,15 @@ class ChatViewModel(
         _state.update {
             it.copy(
                 showOnboarding = false,
-                showMapPrivacyPrompt = !it.settings.amapPrivacyDecided,
+                showMapPrivacyPrompt = MapCapability.isEnabled &&
+                    !it.settings.amapPrivacyDecided,
             )
         }
     }
 
     /** 用户对高德地图 SDK 隐私政策的选择；同意后才允许创建原生地图与地图工具。 */
     fun answerMapPrivacy(agreed: Boolean) {
+        if (!MapCapability.isEnabled) return
         settingsStore.amapPrivacyDecided = true
         settingsStore.amapPrivacyAgreed = agreed
         onMapPrivacyChanged(agreed)
@@ -2954,6 +2961,7 @@ class ChatViewModel(
 
     /** 用户尝试使用地图但尚未同意时，重新弹出同一个确认对话框。 */
     fun requestMapPrivacy() {
+        if (!MapCapability.isEnabled) return
         if (!_state.value.settings.amapPrivacyAgreed) {
             _state.update { it.copy(showMapPrivacyPrompt = true) }
         }
@@ -3453,7 +3461,7 @@ class ChatViewModel(
                         roundsLeft
                     val tools = buildList {
                         if (allowTools) add(WEB_SEARCH_TOOL)
-                        if (allowTools && expertAllowsMap(expert) && settings.amapPrivacyAgreed) {
+                        if (allowTools && MapCapability.isEnabled && expertAllowsMap(expert) && settings.amapPrivacyAgreed) {
                             add(MAP_SEARCH_TOOL)
                             add(ROUTE_PLAN_TOOL)
                             add(GEOCODE_TOOL)
@@ -5082,9 +5090,13 @@ class ChatViewModel(
         clarificationBlocks: Map<String, String> = emptyMap(),
         preparedAttachmentCache: MutableMap<String, PreparedAttachment>? = null,
     ): BuiltContext = withContext(Dispatchers.IO) {
-        val searchActive = expertAllowsSearch(expert) && SearchMode.isOn(mode) && supportsTools
-        val mapActive = expertAllowsMap(expert) && SearchMode.isOn(mode) && supportsTools
         val settings = _state.value.settings
+        val searchActive = expertAllowsSearch(expert) && SearchMode.isOn(mode) && supportsTools
+        val mapActive = MapCapability.isEnabled &&
+            settings.amapPrivacyAgreed &&
+            expertAllowsMap(expert) &&
+            SearchMode.isOn(mode) &&
+            supportsTools
         // R-14：历史检索工具在对话请求里声明时，系统提示同步追加「结果只是数据」的说明。
         // 澄清判定、压缩、连接测试等内部请求不经过这里，因此不会带上这句。
         val historyActive = supportsTools && settings.historySearchEnabled

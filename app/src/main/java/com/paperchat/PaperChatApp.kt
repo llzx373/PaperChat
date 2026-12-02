@@ -25,8 +25,10 @@ class PaperChatApp : Application(), SingletonImageLoader.Factory {
         super.onCreate()
         // 3dmap 要求在任何 MapView 创建前完成隐私合规初始化。同意状态来自用户的选择，
         // 未同意时明确告诉 SDK，不能由应用替用户同意。
-        val agreed = SettingsStore(this).amapPrivacyAgreed
-        MapPrivacy.prepare(this, agreed)
+        if (BuildConfig.AMAP_ENABLED) {
+            val agreed = SettingsStore(this).amapPrivacyAgreed
+            MapPrivacy.prepare(this, agreed)
+        }
     }
 
     /** 进程级缓存没有页面生命周期，内存压力统一在这里回收，分级策略见 ui/markdown/BitmapCacheTrim.kt。 */

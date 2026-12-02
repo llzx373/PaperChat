@@ -20,20 +20,33 @@ val envMap: Map<String, String> = if (envFile.exists()) {
     emptyMap()
 }
 
-fun envSecret(name: String): String =
-    (envMap[name] ?: "").replace("\\", "\\\\").replace("\"", "\\\"")
+fun gradleProperty(name: String): String =
+    (project.findProperty(name) as? String)?.trim().orEmpty()
 
-// 高德 Key 优先取 Gradle 属性（-PamapWebKey / -PamapAndroidSdkKey），其次读根目录 .env。
-// Release 与 Debug 使用同一来源：Web Key 会随 APK 分发，可被提取，需自行管控配额与轮换。
-fun amapKey(property: String, envName: String): String {
-    val value = (project.findProperty(property) as? String)
-        ?.takeIf { it.isNotBlank() }
-        ?: envMap[envName].orEmpty()
-    return value.replace("\\", "\\\\").replace("\"", "\\\"")
+fun envValue(name: String): String = envMap[name].orEmpty().trim()
+
+fun escaped(value: String): String = value.replace("\\", "\\\\").replace("\"", "\\\"")
+
+fun envSecret(name: String): String = escaped(envValue(name))
+
+// Debug 构建方便本地联调：优先 Gradle 属性，其次根目录 .env。
+// 公开 Release 不读取 .env；只有显式 -PenableMap=true 时才使用传入的高德 Key。
+fun debugAmapKey(property: String, envName: String): String =
+    gradleProperty(property).ifBlank { envValue(envName) }
+
+val debugAmapWebKey = debugAmapKey("amapWebKey", "AMAP_WEB_KEY")
+val debugAmapAndroidSdkKey = debugAmapKey("amapAndroidSdkKey", "AMAP_ANDROID_SDK_KEY")
+val debugMapEnabled = debugAmapWebKey.isNotBlank() && debugAmapAndroidSdkKey.isNotBlank()
+
+val releaseMapRequested = gradleProperty("enableMap").toBoolean()
+val releaseAmapWebKey = if (releaseMapRequested) gradleProperty("amapWebKey") else ""
+val releaseAmapAndroidSdkKey = if (releaseMapRequested) gradleProperty("amapAndroidSdkKey") else ""
+val releaseMapEnabled = releaseAmapWebKey.isNotBlank() && releaseAmapAndroidSdkKey.isNotBlank()
+if (releaseMapRequested && !releaseMapEnabled) {
+    throw GradleException(
+        "启用地图需要同时提供 -PamapWebKey 与 -PamapAndroidSdkKey；公开 Release 默认不注入任何 Key。",
+    )
 }
-
-val amapWebKey = amapKey("amapWebKey", "AMAP_WEB_KEY")
-val amapAndroidSdkKey = amapKey("amapAndroidSdkKey", "AMAP_ANDROID_SDK_KEY")
 
 val keystoreFile = rootProject.file("keystore.properties")
 val keystoreProperties = Properties().apply {
@@ -77,8 +90,9 @@ android {
             ndk {
                 abiFilters += listOf("arm64-v8a", "x86_64")
             }
-            manifestPlaceholders["amapApiKey"] = amapAndroidSdkKey
-            buildConfigField("String", "AMAP_WEB_KEY", "\"$amapWebKey\"")
+            manifestPlaceholders["amapApiKey"] = debugAmapAndroidSdkKey
+            buildConfigField("boolean", "AMAP_ENABLED", debugMapEnabled.toString())
+            buildConfigField("String", "AMAP_WEB_KEY", "\"${escaped(debugAmapWebKey)}\"")
             buildConfigField("String", "DEEPSEEK_API_KEY", "\"${envSecret("DEEPSEEK_API_KEY")}\"")
             buildConfigField("String", "BOCHA_API_KEY", "\"${envSecret("BOCHA_API_KEY")}\"")
             buildConfigField("String", "SILICONFLOW_API_KEY", "\"${envSecret("SILICONFLOW_API_KEY")}\"")
@@ -89,7 +103,7 @@ android {
             ndk {
                 abiFilters.add("arm64-v8a")
             }
-            manifestPlaceholders["amapApiKey"] = amapAndroidSdkKey
+            manifestPlaceholders["amapApiKey"] = releaseAmapAndroidSdkKey
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
@@ -98,10 +112,11 @@ android {
                 useDebugReleaseSigning -> signingConfig = signingConfigs.getByName("debug")
                 hasReleaseSigning -> signingConfig = signingConfigs.getByName("release")
             }
+            buildConfigField("boolean", "AMAP_ENABLED", releaseMapEnabled.toString())
             buildConfigField("String", "DEEPSEEK_API_KEY", "\"\"")
             buildConfigField("String", "BOCHA_API_KEY", "\"\"")
             buildConfigField("String", "SILICONFLOW_API_KEY", "\"\"")
-            buildConfigField("String", "AMAP_WEB_KEY", "\"$amapWebKey\"")
+            buildConfigField("String", "AMAP_WEB_KEY", "\"${escaped(releaseAmapWebKey)}\"")
         }
     }
 

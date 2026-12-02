@@ -591,9 +591,11 @@ fun ChatScreen(
                             animateEmptyEntrance = !emptyChatEmerged,
                             onEmptyChatEmerged = { emptyChatEmerged = true },
                             onMessageEmerged = { emergedMessageIds[it] = Unit },
-                            mapPlaceCount = mapPlaces.size,
+                            mapPlaceCount = if (MapCapability.isEnabled) mapPlaces.size else 0,
                             onOpenMap = {
-                                navigateTo(PaperPage.Map, PageTransitionMotion.COVER_FROM_RIGHT)
+                                if (MapCapability.isEnabled) {
+                                    navigateTo(PaperPage.Map, PageTransitionMotion.COVER_FROM_RIGHT)
+                                }
                             },
                             focusCitation = focusCitation,
                             focusExcerptMessage = focusExcerpt
@@ -1880,10 +1882,12 @@ private fun ChatPage(
                             }
                         },
                         onOpenPlace = { citation ->
-                            if (state.settings.amapPrivacyAgreed) {
-                                viewerPlace = citation
-                            } else {
-                                viewModel.requestMapPrivacy()
+                            if (MapCapability.isEnabled) {
+                                if (state.settings.amapPrivacyAgreed) {
+                                    viewerPlace = citation
+                                } else {
+                                    viewModel.requestMapPrivacy()
+                                }
                             }
                         },
                         onOpenWebSource = onOpenWebSource,
@@ -1917,16 +1921,18 @@ private fun ChatPage(
                             modelsLoading = !state.modelsLoaded,
                         ),
                         onSwitchModel = { viewModel.openModelSwitch(message.id) },
-                        mapApiKey = if (state.settings.amapPrivacyAgreed) {
+                        mapApiKey = if (MapCapability.isEnabled && state.settings.amapPrivacyAgreed) {
                             com.paperchat.BuildConfig.AMAP_WEB_KEY
                         } else {
                             ""
                         },
                         onOpenInlinePlace = { place ->
-                            if (state.settings.amapPrivacyAgreed) {
-                                viewerInlinePlace = place
-                            } else {
-                                viewModel.requestMapPrivacy()
+                            if (MapCapability.isEnabled) {
+                                if (state.settings.amapPrivacyAgreed) {
+                                    viewerInlinePlace = place
+                                } else {
+                                    viewModel.requestMapPrivacy()
+                                }
                             }
                         },
                         modifier = if (shouldEmerge) Modifier.paperEmerge() else Modifier,
@@ -2274,10 +2280,12 @@ private fun ChatPage(
                     },
                     onCloseFind = { closeFindBar() },
                     onOpenMap = {
-                        if (state.settings.amapPrivacyAgreed) {
-                            onOpenMap()
-                        } else {
-                            viewModel.requestMapPrivacy()
+                        if (MapCapability.isEnabled) {
+                            if (state.settings.amapPrivacyAgreed) {
+                                onOpenMap()
+                            } else {
+                                viewModel.requestMapPrivacy()
+                            }
                         }
                     },
                     onOpenSettings = onOpenSettings,
@@ -2408,7 +2416,7 @@ private fun ChatPage(
         )
     }
 
-    if (state.showMapPrivacyPrompt) {
+    if (MapCapability.isEnabled && state.showMapPrivacyPrompt) {
         MapPrivacyDialog(
             onAgree = { viewModel.answerMapPrivacy(true) },
             onDecline = { viewModel.answerMapPrivacy(false) },

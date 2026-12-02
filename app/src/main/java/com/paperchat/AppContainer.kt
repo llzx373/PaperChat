@@ -133,6 +133,7 @@ class AppContainer(context: Context) {
         )
 
     fun setMapPrivacyAgreed(agreed: Boolean) {
+        if (!BuildConfig.AMAP_ENABLED) return
         com.paperchat.network.map.MapPrivacy.prepare(appContext, agreed)
     }
 

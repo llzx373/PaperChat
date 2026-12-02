@@ -359,49 +359,51 @@ fun SearchProvidersPage(
                 color = colors.inkTertiary,
             )
 
-            Spacer(Modifier.height(38.dp))
-            PaperSectionTitle("地理参照")
+            if (MapCapability.isEnabled) {
+                Spacer(Modifier.height(38.dp))
+                PaperSectionTitle("地理参照")
 
-            PaperTextField(
-                value = draft.mapCity,
-                onValueChange = { draft = draft.copy(mapCity = it) },
-                placeholder = "城市名，例如 杭州",
-                singleLine = true,
-            )
-            Spacer(Modifier.height(12.dp))
-            NavigationRow(
-                title = "在地图上选点",
-                subtitle = if (draft.amapPrivacyAgreed) {
-                    pickerSubtitle(draft.mapLatitude, draft.mapLongitude)
-                } else {
-                    "需要先同意高德地图隐私政策"
-                },
-                onClick = {
-                    if (draft.amapPrivacyAgreed) {
-                        showMapPicker = true
+                PaperTextField(
+                    value = draft.mapCity,
+                    onValueChange = { draft = draft.copy(mapCity = it) },
+                    placeholder = "城市名，例如 杭州",
+                    singleLine = true,
+                )
+                Spacer(Modifier.height(12.dp))
+                NavigationRow(
+                    title = "在地图上选点",
+                    subtitle = if (draft.amapPrivacyAgreed) {
+                        pickerSubtitle(draft.mapLatitude, draft.mapLongitude)
                     } else {
-                        showMapPrivacy = true
-                    }
-                },
-            )
-            if (draft.mapLatitude != null && draft.mapLongitude != null) {
-                PaperTextButton(
-                    text = "清除坐标",
-                    onClick = { draft = draft.copy(mapLatitude = null, mapLongitude = null) },
+                        "需要先同意高德地图隐私政策"
+                    },
+                    onClick = {
+                        if (draft.amapPrivacyAgreed) {
+                            showMapPicker = true
+                        } else {
+                            showMapPrivacy = true
+                        }
+                    },
+                )
+                if (draft.mapLatitude != null && draft.mapLongitude != null) {
+                    PaperTextButton(
+                        text = "清除坐标",
+                        onClick = { draft = draft.copy(mapLatitude = null, mapLongitude = null) },
+                        color = colors.inkTertiary,
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    text = "只用于让「附近」「这边」有参照：周边检索会把所选坐标当作圆心。不会申请定位权限，也不会上报真实位置。",
+                    style = MaterialTheme.typography.bodySmall,
                     color = colors.inkTertiary,
-                    style = MaterialTheme.typography.labelMedium,
                 )
             }
-            Spacer(Modifier.height(8.dp))
-            Text(
-                text = "只用于让「附近」「这边」有参照：周边检索会把所选坐标当作圆心。不会申请定位权限，也不会上报真实位置。",
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.inkTertiary,
-            )
         }
     }
 
-    if (showMapPrivacy) {
+    if (MapCapability.isEnabled && showMapPrivacy) {
         MapPrivacyDialog(
             onAgree = {
                 onMapPrivacyDecision(true)
@@ -417,7 +419,7 @@ fun SearchProvidersPage(
         )
     }
 
-    if (showMapPicker) {
+    if (MapCapability.isEnabled && showMapPicker) {
         MapPickerDialog(
             initialCity = draft.mapCity,
             initialLatitude = draft.mapLatitude,

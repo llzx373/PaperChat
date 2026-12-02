@@ -42,4 +42,19 @@ class MapCapabilityTest {
     fun blankAbiEntriesDoNotSupportInteractiveMap() {
         assertThat(supportsInteractiveMap(listOf("", " ", "x86"))).isFalse()
     }
+
+    @Test
+    fun disabledMapIsUnavailableEvenOnArm() {
+        assertThat(mapAvailable(enabled = false, abis = listOf("arm64-v8a"))).isFalse()
+    }
+
+    @Test
+    fun enabledMapStillRequiresArmAbi() {
+        assertThat(mapAvailable(enabled = true, abis = listOf("x86_64"))).isFalse()
+    }
+
+    @Test
+    fun enabledMapOnArmIsAvailable() {
+        assertThat(mapAvailable(enabled = true, abis = listOf("arm64-v8a"))).isTrue()
+    }
 }

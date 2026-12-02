@@ -8,6 +8,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import com.paperchat.BuildConfig
 import com.paperchat.ui.theme.PaperTheme
 
 /**
@@ -21,6 +22,10 @@ import com.paperchat.ui.theme.PaperTheme
 /** 纯函数，不依赖 Android 类，可直接在 JVM 单测中运行。 */
 internal fun supportsInteractiveMap(abis: List<String>): Boolean = abis.any(::isArmAbi)
 
+/** 地图开关与 ABI 同时满足时才允许创建原生地图；公开 Release 的 [enabled] 为 false。 */
+internal fun mapAvailable(enabled: Boolean, abis: List<String>): Boolean =
+    enabled && supportsInteractiveMap(abis)
+
 /** 兼容 `arm64-v8a` / `arm64` / `aarch64` / `armeabi-v7a` / `armeabi` / `armv7a` 等写法。 */
 private fun isArmAbi(abi: String): Boolean {
     val normalized = abi.trim().lowercase()
@@ -31,8 +36,12 @@ private fun isArmAbi(abi: String): Boolean {
 private val ARM_ABI_MARKERS = listOf("arm64", "aarch64", "armeabi", "armv7", "armv8")
 
 internal object MapCapability {
+    /** 公开 Release 不注入高德 Key，构建时设为 false；Debug / 自编译带 Key 时为 true。 */
+    val isEnabled: Boolean
+        get() = BuildConfig.AMAP_ENABLED
+
     val isSupported: Boolean
-        get() = supportsInteractiveMap(android.os.Build.SUPPORTED_ABIS.toList())
+        get() = mapAvailable(isEnabled, android.os.Build.SUPPORTED_ABIS.toList())
 }
 
 /**
@@ -49,7 +58,11 @@ internal fun UnsupportedMapPlaceholder(modifier: Modifier = Modifier) {
         contentAlignment = Alignment.Center,
     ) {
         Text(
-            text = "此设备不支持交互地图",
+            text = if (MapCapability.isEnabled) {
+                "此设备不支持交互地图"
+            } else {
+                "此版本未启用地图服务"
+            },
             style = MaterialTheme.typography.bodyMedium,
             color = colors.inkTertiary,
         )
