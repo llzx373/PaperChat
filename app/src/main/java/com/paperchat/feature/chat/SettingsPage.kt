@@ -50,7 +50,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -84,7 +83,6 @@ import java.util.Locale
 private enum class SettingsDialog {
     Privacy,
     Licenses,
-    Feedback,
 }
 
 /** 设置页的可折叠分区，键用于 rememberSaveable 持久化展开状态。 */
@@ -549,14 +547,6 @@ fun SettingsPage(
                     subtitle = "主要依赖与许可证",
                     onClick = { dialog = SettingsDialog.Licenses },
                 )
-                Spacer(Modifier.height(14.dp))
-                HorizontalDivider(color = colors.rule.copy(alpha = 0.7f))
-                Spacer(Modifier.height(14.dp))
-                ActionRow(
-                    title = "反馈",
-                    subtitle = "问题与建议",
-                    onClick = { dialog = SettingsDialog.Feedback },
-                )
             }
 
             Spacer(Modifier.height(26.dp))
@@ -614,20 +604,6 @@ fun SettingsPage(
                 LocalContext.current.assets.open("licenses/Merman.txt").bufferedReader().use { it.readText() },
             onDismiss = { dialog = null },
         )
-
-        SettingsDialog.Feedback -> {
-            val uriHandler = LocalUriHandler.current
-            SettingsInfoDialog(
-                title = "反馈",
-                body = "在项目仓库提交 Issue 时，请附上问题描述、复现步骤、应用版本与设备信息。",
-                onDismiss = { dialog = null },
-                actionLabel = "打开 Issue",
-                onAction = {
-                    uriHandler.openUri("https://example.invalid/paperchat/issues")
-                    dialog = null
-                },
-            )
-        }
 
         null -> Unit
     }
@@ -812,8 +788,6 @@ private fun SettingsInfoDialog(
     title: String,
     body: String,
     onDismiss: () -> Unit,
-    actionLabel: String? = null,
-    onAction: (() -> Unit)? = null,
 ) {
     val colors = PaperTheme.colors
     AlertDialog(
@@ -825,21 +799,10 @@ private fun SettingsInfoDialog(
         text = { Text(body, style = MaterialTheme.typography.bodyMedium) },
         confirmButton = {
             PaperTextButton(
-                text = actionLabel ?: "知道了",
-                onClick = onAction ?: onDismiss,
+                text = "知道了",
+                onClick = onDismiss,
                 color = colors.accent,
             )
-        },
-        dismissButton = if (actionLabel != null) {
-            {
-                PaperTextButton(
-                    text = "知道了",
-                    onClick = onDismiss,
-                    color = colors.inkTertiary,
-                )
-            }
-        } else {
-            null
         },
     )
 }

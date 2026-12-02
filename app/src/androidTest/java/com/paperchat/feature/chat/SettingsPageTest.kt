@@ -130,12 +130,11 @@ class SettingsPageTest {
     }
 
     @Test
-    fun aboutSectionExposesFeedbackDialog() {
+    fun aboutSectionDoesNotExposeFeedbackEntry() {
         SetSettingsPage()
 
         compose.onNodeWithText("关于").performScrollTo().performClick()
-        compose.onNodeWithText("反馈").performScrollTo().performClick()
-        compose.onNodeWithText("打开 Issue").assertExists()
+        compose.onNodeWithText("反馈").assertDoesNotExist()
     }
 
     @Test
