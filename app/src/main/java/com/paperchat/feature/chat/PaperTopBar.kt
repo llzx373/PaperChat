@@ -1,5 +1,7 @@
 package com.paperchat.feature.chat
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -32,7 +34,9 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import com.paperchat.ui.component.LocalPaperPageWidth
+import com.paperchat.ui.motion.PaperEase
 import com.paperchat.ui.paper.LocalPaperGlassNested
+import com.paperchat.ui.paper.LocalPaperGlassNestedQuiet
 import com.paperchat.ui.paper.LocalPaperHazeState
 import com.paperchat.ui.paper.PaperGlassTokens
 import com.paperchat.ui.paper.paperGlass
@@ -48,6 +52,7 @@ fun PaperTopBar(
     hazeState: HazeState? = null,
     glassBand: Boolean = false,
     glassOpacity: Float = 1f,
+    quiet: Boolean = false,
 ) {
     val statusTop = WindowInsets.statusBars
         .asPaddingValues()
@@ -59,6 +64,12 @@ fun PaperTopBar(
         Modifier.requiredWidth(pageWidth)
     }
     val sideInset = if (glassBand) 10.dp else 6.dp
+    // 背后没有内容经过时，玻璃带与其内的厚片一起降到静息纸纱。
+    val settle by animateFloatAsState(
+        targetValue = if (quiet) 1f else 0f,
+        animationSpec = tween(PaperGlassTokens.QuietSettleMillis, easing = PaperEase),
+        label = "topBarGlassQuiet",
+    )
 
     CompositionLocalProvider(LocalPaperHazeState provides hazeState) {
         Row(
@@ -73,6 +84,7 @@ fun PaperTopBar(
                             opacity = glassOpacity,
                             blurRadius = PaperGlassTokens.TopBarBlur,
                             nested = false,
+                            quiet = settle,
                         )
                     } else {
                         Modifier
@@ -84,7 +96,10 @@ fun PaperTopBar(
                 ),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            CompositionLocalProvider(LocalPaperGlassNested provides glassBand) {
+            CompositionLocalProvider(
+                LocalPaperGlassNested provides glassBand,
+                LocalPaperGlassNestedQuiet provides settle,
+            ) {
                 start()
                 Row(
                     modifier = Modifier.weight(1f),

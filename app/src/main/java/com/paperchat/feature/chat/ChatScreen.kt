@@ -2009,6 +2009,8 @@ private fun ChatPage(
         ComposerDock(
             hazeState = hazeState,
             glassOpacity = state.settings.chatButtonOpacity,
+            // 空会话首屏背后是平整纸面，玻璃降到静息纸纱；换用自绘背景图时保持厚玻璃。
+            quiet = messages.isEmpty() && state.settings.chatBackgroundUri.isBlank(),
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .onSizeChanged { composerDockHeight = it.height },
@@ -2294,6 +2296,8 @@ private fun ChatPage(
             hazeState = hazeState,
             glassBand = true,
             glassOpacity = state.settings.chatButtonOpacity,
+            // 列表停在顶部时玻璃带背后没有内容经过，降到静息纸纱。
+            quiet = !scrolledFromTop && state.settings.chatBackgroundUri.isBlank(),
         )
 
         // FR-R03-02：查找栏固定在顶栏下方，进出走 inkDissolve，不参与页面转场。

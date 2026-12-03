@@ -46,6 +46,10 @@ data class PaperColors(
     val glassFill: Color
         get() = paperElevated
 
+    /** 静息纸纱底色：回到纸本色，比 glassFill 更贴近页面。 */
+    val glassQuietFill: Color
+        get() = paper
+
     val glassBorder: Color
         get() = rule.copy(
             alpha = if (isDark) PaperLayerAlpha.GLASS_BORDER_DARK else PaperLayerAlpha.GLASS_BORDER_LIGHT,
