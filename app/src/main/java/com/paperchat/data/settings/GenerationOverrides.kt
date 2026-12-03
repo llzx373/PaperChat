@@ -80,4 +80,8 @@ object GenerationCapabilities {
     fun supportsThinkingBudget(protocol: String): Boolean = protocol == ProviderProtocol.ANTHROPIC.id
 }
 
-private val reasoningLevels = setOf("minimal", "low", "medium", "high", "xhigh", "max")
+/** 思考强度档位，从弱到强的唯一值域来源。 */
+val REASONING_EFFORT_LEVELS: List<String> =
+    listOf("minimal", "low", "medium", "high", "xhigh", "max")
+
+private val reasoningLevels = REASONING_EFFORT_LEVELS.toSet()

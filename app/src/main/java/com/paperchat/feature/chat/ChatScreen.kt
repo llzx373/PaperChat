@@ -1268,6 +1268,11 @@ private fun ChatPage(
 ) {
     val focusRequester = remember { FocusRequester() }
     val hazeState = rememberHazeState()
+    // 最高思考强度的常驻印迹：顶栏模型金环 + 输入框顶边金线，两处共用同一份派生值。
+    val reasoningSupported = state.activeModel?.supportsReasoning == true &&
+        state.activeProvider?.protocol?.let(GenerationCapabilities::supportsReasoningEffort) == true
+    val reasoningAtMax = reasoningSupported &&
+        (state.generationOverrides?.reasoningEffort ?: state.settings.generation.reasoningEffort) == "max"
     // FR-R11-03：宽屏在左栏切换会话时，只让右栏内容层做一次 ≤180ms 的 inkDissolve，
     // 顶栏标题与左栏选中态立即更新；手机布局（页面转场）下整段不生效。
     val paneSwapProgress = remember { Animatable(1f) }
@@ -2011,6 +2016,7 @@ private fun ChatPage(
             glassOpacity = state.settings.chatButtonOpacity,
             // 空会话首屏背后是平整纸面，玻璃降到静息纸纱；换用自绘背景图时保持厚玻璃。
             quiet = messages.isEmpty() && state.settings.chatBackgroundUri.isBlank(),
+            atMax = reasoningAtMax,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .onSizeChanged { composerDockHeight = it.height },
@@ -2243,10 +2249,9 @@ private fun ChatPage(
                     activeModelApiName = state.activeModel?.apiName,
                     modelOptions = state.enabledModels,
                     onSelectModel = viewModel::selectModel,
-                    reasoningEffort = state.generationOverrides?.reasoningEffort
-                        ?: state.settings.generation.reasoningEffort,
-                    supportsReasoningEffort = state.activeModel?.supportsReasoning == true &&
-                        state.activeProvider?.protocol?.let(GenerationCapabilities::supportsReasoningEffort) == true,
+                    reasoningEffort = state.generationOverrides?.reasoningEffort,
+                    inheritedReasoningEffort = state.settings.generation.reasoningEffort,
+                    supportsReasoningEffort = reasoningSupported,
                     onSelectReasoningEffort = { effort ->
                         val current = state.generationOverrides ?: GenerationOverrides()
                         viewModel.saveConversationGeneration(current.copy(reasoningEffort = effort))

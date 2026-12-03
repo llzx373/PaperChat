@@ -10,7 +10,7 @@ A paper-first, local-first Android AI assistant with BYOK and streaming Markdown
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.4-7F52FF?logo=kotlin&logoColor=white)](#技术栈)
 [![Jetpack Compose](https://img.shields.io/badge/Jetpack%20Compose-Material%203-4285F4?logo=jetpackcompose&logoColor=white)](#技术栈)
 
-最新开发版 **0.4.0-31**。打开应用只有一页纸：纸面、墨迹、光。对话、搜索、文档阅读、专家、会话管理与设置都在同一张纸上完成，不依赖底部 Tab 或卡片流。
+最新开发版 **0.4.0-32**。打开应用只有一页纸：纸面、墨迹、光。对话、搜索、文档阅读、专家、会话管理与设置都在同一张纸上完成，不依赖底部 Tab 或卡片流。
 
 公开 APK 尚未发布；当前请从源码构建（见下方[快速开始](#快速开始)），后续版本会发布到 GitHub Releases。
 
@@ -85,7 +85,7 @@ $env:JAVA_HOME='F:\SDK\jdk-21'
 .\gradlew.bat :app:assembleDebug
 
 # 3. 安装（小米 / HyperOS 自动确认 USB 安装弹窗）
-.\scripts\install-apk.ps1 app\build\outputs\apk\debug\PaperChat-0.4.0-31-debug.apk
+.\scripts\install-apk.ps1 app\build\outputs\apk\debug\PaperChat-0.4.0-32-debug.apk
 ```
 
 `scripts/install-apk.ps1` 会在安装期间自动点击小米安全中心的「继续安装」，非小米设备或无需确认时行为与 `adb install -r` 一致。
@@ -164,7 +164,7 @@ $env:JAVA_HOME='F:\SDK\jdk-21'
 .\gradlew.bat :app:assembleDebug
 
 # 发布前校验：APK 不含任何 Key，且不是 Debug 签名
-.\scripts\verify-release-apk.ps1 -ApkPath app\build\outputs\apk\release\PaperChat-0.4.0-31-release.apk
+.\scripts\verify-release-apk.ps1 -ApkPath app\build\outputs\apk\release\PaperChat-0.4.0-32-release.apk
 ```
 
 版本号采用 `n.n.n-x`，除非明确要求否则只递增 `x`；开发版仍使用 Debug 构建，对外发布使用无 Key 的 Release 构建并配置正式签名。Baseline Profile、Macrobenchmark、Release 构建与 GitHub Releases 发布流程见 [构建与发布](./docs/RELEASE.md)。

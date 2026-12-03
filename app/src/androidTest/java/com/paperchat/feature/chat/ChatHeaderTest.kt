@@ -68,11 +68,53 @@ class ChatHeaderTest {
         }
 
         compose.onNodeWithContentDescription("选择模型，当前 deepseek-reasoner").performClick()
-        compose.onNodeWithText("中").assertIsDisplayed()
-        compose.onNodeWithText("思考级别").performClick()
+        compose.onNodeWithText("思考强度").assertIsDisplayed()
         compose.onNodeWithText("高").performClick()
 
         assertThat(selected).isEqualTo("high")
+    }
+
+    @Test
+    fun reasoningTrackClearsOverrideWithDefaultChip() {
+        var selected: String? = "unset"
+        compose.setContent {
+            PaperChatTheme(motionScale = 0f) {
+                ChatHeading(
+                    title = "论文阅读",
+                    activeModelName = "deepseek-reasoner",
+                    activeModelId = "model",
+                    modelOptions = emptyList(),
+                    onSelectModel = { _, _ -> },
+                    reasoningEffort = "high",
+                    inheritedReasoningEffort = "low",
+                    supportsReasoningEffort = true,
+                    onSelectReasoningEffort = { selected = it },
+                )
+            }
+        }
+
+        compose.onNodeWithContentDescription("选择模型，当前 deepseek-reasoner").performClick()
+        compose.onNodeWithText("默认").performClick()
+
+        assertThat(selected).isNull()
+    }
+
+    @Test
+    fun reasoningTrackHiddenWhenModelDoesNotSupportIt() {
+        compose.setContent {
+            PaperChatTheme(motionScale = 0f) {
+                ChatHeading(
+                    title = "论文阅读",
+                    activeModelName = "deepseek-reasoner",
+                    activeModelId = "model",
+                    modelOptions = emptyList(),
+                    onSelectModel = { _, _ -> },
+                )
+            }
+        }
+
+        compose.onNodeWithContentDescription("选择模型，当前 deepseek-reasoner").performClick()
+        compose.onNodeWithText("思考强度").assertDoesNotExist()
     }
 
     @Test

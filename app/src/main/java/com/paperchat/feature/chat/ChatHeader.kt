@@ -1,7 +1,11 @@
 package com.paperchat.feature.chat
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -21,7 +25,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Search
@@ -40,6 +43,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -54,10 +58,12 @@ import com.paperchat.network.search.SearchKind
 import com.paperchat.ui.component.ModelBrandIcon
 import com.paperchat.ui.component.PaperSwitch
 import com.paperchat.ui.component.modelBrandOf
+import com.paperchat.ui.motion.LocalMotionScale
+import com.paperchat.ui.motion.PaperEase
 import com.paperchat.ui.paper.paperGlass
 import com.paperchat.ui.theme.PaperTheme
 
-private const val STACKED_FONT_SCALE = 1.9f
+internal const val STACKED_FONT_SCALE = 1.9f
 private val HEADING_CONTROL_HEIGHT = 36.dp
 
 @Composable
@@ -70,6 +76,7 @@ fun ChatHeading(
     activeProviderName: String? = null,
     activeModelApiName: String? = null,
     reasoningEffort: String? = null,
+    inheritedReasoningEffort: String? = null,
     supportsReasoningEffort: Boolean = false,
     onSelectReasoningEffort: (String?) -> Unit = {},
     activeExpert: ExpertEntity? = null,
@@ -119,6 +126,7 @@ fun ChatHeading(
                     options = modelOptions,
                     onSelect = onSelectModel,
                     reasoningEffort = reasoningEffort,
+                    inheritedReasoningEffort = inheritedReasoningEffort,
                     supportsReasoningEffort = supportsReasoningEffort,
                     onSelectReasoningEffort = onSelectReasoningEffort,
                     enabled = enabled,
@@ -158,6 +166,7 @@ fun ChatHeading(
                 options = modelOptions,
                 onSelect = onSelectModel,
                 reasoningEffort = reasoningEffort,
+                inheritedReasoningEffort = inheritedReasoningEffort,
                 supportsReasoningEffort = supportsReasoningEffort,
                 onSelectReasoningEffort = onSelectReasoningEffort,
                 enabled = enabled,
@@ -355,6 +364,7 @@ private fun ModelLabel(
     options: List<EnabledModel>,
     onSelect: (String, String) -> Unit,
     reasoningEffort: String?,
+    inheritedReasoningEffort: String?,
     supportsReasoningEffort: Boolean,
     onSelectReasoningEffort: (String?) -> Unit,
     enabled: Boolean,
@@ -362,12 +372,22 @@ private fun ModelLabel(
 ) {
     val colors = PaperTheme.colors
     var open by remember { mutableStateOf(false) }
-    var reasoningOpen by remember { mutableStateOf(false) }
     val labelAlpha = opacity * if (enabled) 1f else 0.45f
     val hasModel = activeModelName.isNotBlank()
     val interaction = remember { MutableInteractionSource() }
     val pressed by interaction.collectIsPressedAsState()
     val pressedAlpha = if (pressed) 0.55f else 1f
+    val atMax = supportsReasoningEffort && (reasoningEffort ?: inheritedReasoningEffort) == "max"
+    val motion = LocalMotionScale.current.coerceIn(0f, 1f)
+    val maxGlow = animateFloatAsState(
+        targetValue = if (atMax) 1f else 0f,
+        animationSpec = if (motion <= 0f) {
+            snap()
+        } else {
+            tween((ReasoningTrackTokens.GlowMillis * motion).toInt().coerceAtLeast(1), easing = PaperEase)
+        },
+        label = "modelMaxGlow",
+    )
 
     Box {
         Box(
@@ -386,7 +406,6 @@ private fun ModelLabel(
                     enabled = enabled,
                     role = Role.Button,
                 ) {
-                    reasoningOpen = false
                     open = true
                 },
             contentAlignment = Alignment.Center,
@@ -394,7 +413,18 @@ private fun ModelLabel(
             Box(
                 modifier = Modifier
                     .size(HEADING_CONTROL_HEIGHT)
-                    .paperGlass(CircleShape, opacity),
+                    .paperGlass(CircleShape, opacity)
+                    .then(
+                        if (maxGlow.value <= 0.001f) {
+                            Modifier
+                        } else {
+                            Modifier.border(
+                                width = 1.dp,
+                                color = colors.gold.copy(alpha = ReasoningTrackTokens.GlowAlpha * maxGlow.value),
+                                shape = CircleShape,
+                            )
+                        },
+                    ),
                 contentAlignment = Alignment.Center,
             ) {
                 ModelBrandIcon(
@@ -404,8 +434,11 @@ private fun ModelLabel(
                         apiName = activeModelApiName,
                     ),
                     label = activeModelName,
-                    tint = (if (hasModel) colors.inkSecondary else colors.inkTertiary)
-                        .copy(alpha = labelAlpha * pressedAlpha),
+                    tint = lerp(
+                        if (hasModel) colors.inkSecondary else colors.inkTertiary,
+                        colors.gold,
+                        maxGlow.value,
+                    ).copy(alpha = labelAlpha * pressedAlpha),
                     modifier = Modifier.size(18.dp),
                 )
             }
@@ -417,167 +450,72 @@ private fun ModelLabel(
             containerColor = colors.paperElevated,
             shape = RoundedCornerShape(16.dp),
         ) {
-            if (reasoningOpen) {
-                ReasoningEffortMenu(
-                    selected = reasoningEffort,
-                    onBack = { reasoningOpen = false },
-                    onSelect = {
-                        onSelectReasoningEffort(it)
-                        reasoningOpen = false
-                        open = false
-                    },
-                )
+            if (options.isEmpty()) {
+                MenuLabel("还没有启用模型")
             } else {
-                if (options.isEmpty()) {
-                    MenuLabel("还没有启用模型")
-                } else {
-                    var lastProvider = ""
-                    options.forEach { option ->
-                        if (option.providerName != lastProvider) {
-                            MenuLabel(option.providerName)
-                            lastProvider = option.providerName
-                        }
-                        DropdownMenuItem(
-                            text = {
-                                Text(
-                                    text = option.model.displayName,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = if (option.model.id == activeModelId) {
-                                        colors.accent
-                                    } else {
-                                        colors.ink
-                                    },
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            },
-                            trailingIcon = {
-                                if (option.model.id == activeModelId) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Check,
-                                        contentDescription = null,
-                                        tint = colors.accent,
-                                        modifier = Modifier.size(14.dp),
-                                    )
-                                }
-                            },
-                            leadingIcon = {
-                                ModelBrandIcon(
-                                    brand = modelBrandOf(
-                                        providerName = option.providerName,
-                                        modelName = option.model.displayName,
-                                        apiName = option.model.apiName,
-                                    ),
-                                    label = option.model.displayName,
-                                    tint = if (option.model.id == activeModelId) {
-                                        colors.accent
-                                    } else {
-                                        colors.inkSecondary
-                                    },
-                                    modifier = Modifier.size(16.dp),
-                                )
-                            },
-                            onClick = {
-                                onSelect(option.model.providerId, option.model.id)
-                                open = false
-                            },
-                        )
+                var lastProvider = ""
+                options.forEach { option ->
+                    if (option.providerName != lastProvider) {
+                        MenuLabel(option.providerName)
+                        lastProvider = option.providerName
                     }
-                }
-                if (supportsReasoningEffort) {
-                    HorizontalDivider(color = colors.rule.copy(alpha = 0.7f))
                     DropdownMenuItem(
                         text = {
                             Text(
-                                text = "思考级别",
+                                text = option.model.displayName,
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = colors.ink,
+                                color = if (option.model.id == activeModelId) {
+                                    colors.accent
+                                } else {
+                                    colors.ink
+                                },
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
                         },
                         trailingIcon = {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    text = reasoningEffortLabel(reasoningEffort),
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = colors.inkTertiary,
-                                )
-                                Spacer(Modifier.width(5.dp))
+                            if (option.model.id == activeModelId) {
                                 Icon(
-                                    imageVector = Icons.Rounded.ChevronRight,
+                                    imageVector = Icons.Rounded.Check,
                                     contentDescription = null,
-                                    tint = colors.inkTertiary,
-                                    modifier = Modifier.size(16.dp),
+                                    tint = colors.accent,
+                                    modifier = Modifier.size(14.dp),
                                 )
                             }
                         },
-                        onClick = { reasoningOpen = true },
+                        leadingIcon = {
+                            ModelBrandIcon(
+                                brand = modelBrandOf(
+                                    providerName = option.providerName,
+                                    modelName = option.model.displayName,
+                                    apiName = option.model.apiName,
+                                ),
+                                label = option.model.displayName,
+                                tint = if (option.model.id == activeModelId) {
+                                    colors.accent
+                                } else {
+                                    colors.inkSecondary
+                                },
+                                modifier = Modifier.size(16.dp),
+                            )
+                        },
+                        onClick = {
+                            onSelect(option.model.providerId, option.model.id)
+                            open = false
+                        },
                     )
                 }
             }
-        }
-    }
-}
-
-private val reasoningEffortOptions: List<Pair<String?, String>> = listOf(
-    null to "默认",
-    "minimal" to "最低",
-    "low" to "低",
-    "medium" to "中",
-    "high" to "高",
-    "xhigh" to "极高",
-    "max" to "最高",
-)
-
-private fun reasoningEffortLabel(value: String?): String =
-    reasoningEffortOptions.firstOrNull { it.first == value }?.second ?: "默认"
-
-@Composable
-private fun ReasoningEffortMenu(
-    selected: String?,
-    onBack: () -> Unit,
-    onSelect: (String?) -> Unit,
-) {
-    val colors = PaperTheme.colors
-    DropdownMenuItem(
-        text = {
-            Text(
-                text = "思考级别",
-                style = MaterialTheme.typography.bodyMedium,
-                color = colors.ink,
-            )
-        },
-        leadingIcon = {
-            Icon(
-                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                contentDescription = "返回模型列表",
-                tint = colors.inkSecondary,
-                modifier = Modifier.size(17.dp),
-            )
-        },
-        onClick = onBack,
-    )
-    MenuLabel("仅对当前对话生效")
-    reasoningEffortOptions.forEach { (value, label) ->
-        DropdownMenuItem(
-            text = {
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = if (value == selected) colors.accent else colors.ink,
+            if (supportsReasoningEffort) {
+                HorizontalDivider(color = colors.rule.copy(alpha = 0.7f))
+                ReasoningEffortSection(
+                    overrideValue = reasoningEffort,
+                    inheritedValue = inheritedReasoningEffort,
+                    enabled = enabled,
+                    onSelect = onSelectReasoningEffort,
                 )
-            },
-            trailingIcon = {
-                if (value == selected) {
-                    Icon(
-                        imageVector = Icons.Rounded.Check,
-                        contentDescription = null,
-                        tint = colors.accent,
-                        modifier = Modifier.size(14.dp),
-                    )
-                }
-            },
-            onClick = { onSelect(value) },
-        )
+            }
+        }
     }
 }
 

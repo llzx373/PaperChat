@@ -144,7 +144,8 @@ fun PaperComposer(
             value = value,
             onValueChange = onValueChange,
             modifier = inputModifier
-                .padding(top = textTopPadding)
+                // 顶部留白放在 decorationBox 内层：padding 若留在最外层，
+                // 这一截会落在 BasicTextField 的可点区域之外，玻璃壳上半截点不动。
                 .focusRequester(focusRequester)
                 .onFocusChanged {
                     focused = it.isFocused
@@ -168,7 +169,11 @@ fun PaperComposer(
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
             keyboardActions = KeyboardActions(onSend = { onSend() }),
             decorationBox = { innerTextField ->
-                Box(Modifier.fillMaxWidth()) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(top = textTopPadding),
+                ) {
                     if (value.isEmpty() && !focused) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,

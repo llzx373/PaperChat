@@ -174,6 +174,34 @@ Release 变体只打包 `arm64-v8a`，并压缩原生库；`0.4.0-22` 的 APK �
 .\gradlew.bat -PuseDebugReleaseSigning :app:assembleRelease
 ```
 
+### 6.1 本地全功能包（Debug 签名 + 地图）
+
+本地自用或真机验收时，可以构建一个带地图、用 Debug key 签名的 Release 包。Release 变体不会回退读取 `.env`，高德 Key 必须显式传入：
+
+```powershell
+$env_map = @{}
+Get-Content .env | ForEach-Object {
+    if ($_ -match '^\s*([A-Za-z0-9_]+)\s*=\s*(.*)$') {
+        $env_map[$matches[1]] = $matches[2].Trim().Trim('"').Trim("'")
+    }
+}
+
+.\gradlew.bat `
+  -PuseDebugReleaseSigning `
+  "-PenableMap=true" `
+  "-PamapWebKey=$($env_map['AMAP_WEB_KEY'])" `
+  "-PamapAndroidSdkKey=$($env_map['AMAP_ANDROID_SDK_KEY'])" `
+  :app:assembleRelease
+```
+
+产物与常规 Release 一致：`app/build/outputs/apk/release/PaperChat-<version>-release.apk`，只含 `arm64-v8a`，可选择 `scripts/install-apk.ps1` 安装。
+
+这类包与公开 Release 的区别：
+
+- 模型与搜索 Key（`DEEPSEEK_API_KEY` / `BOCHA_API_KEY` / `SILICONFLOW_API_KEY`）仍为空，需要在应用内自行填写；只有高德 Key 被打进包。
+- `scripts/verify-release-apk.ps1` 会因检出 `AMAP_ANDROID_SDK_KEY` 与 `AMAP_WEB_KEY` 而失败，这是预期结果。**不要用该脚本的失败结论去“修复”构建**，也不要把这个包当作公开 Release 上传。
+- 高德 Web Key 随 APK 分发、可被反编译提取，只适合自用或小范围真机验证。
+
 ## 7. 分发
 
 ### 7.1 当前渠道：GitHub Releases
