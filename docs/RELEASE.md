@@ -1,6 +1,6 @@
 # PaperChat 构建、测试与发布
 
-适用于 `0.4.0-30`。源码已发布到 GitHub；当前发布 Debug 构建与 Debug 签名 RC，正式签名包尚未对外发布。
+适用于 `0.4.0-31`。源码已发布到 GitHub；当前发布 Debug 构建与 Debug 签名 RC，正式签名包尚未对外发布。
 
 ## 1. 环境
 
@@ -17,7 +17,7 @@ $env:JAVA_HOME='F:\SDK\jdk-21'
 
 ```powershell
 .\gradlew.bat :app:assembleDebug
-.\scripts\install-apk.ps1 app\build\outputs\apk\debug\PaperChat-0.4.0-30-debug.apk
+.\scripts\install-apk.ps1 app\build\outputs\apk\debug\PaperChat-0.4.0-31-debug.apk
 ```
 
 小米 / HyperOS 通过 USB 安装时会弹出安全中心的「USB安装提示」，必须在倒计时内点击「继续安装」，否则会按用户取消处理。`scripts/install-apk.ps1` 会在安装期间轮询设备 UI 层级并自动点击该按钮；非小米设备或无需确认时行为与 `adb install -r` 一致。若本机执行策略禁止运行脚本，可改用 `powershell -ExecutionPolicy Bypass -File .\scripts\install-apk.ps1 <apk>`。
@@ -161,7 +161,7 @@ keytool -genkeypair -v -keystore release.jks -alias paperchat `
 输出：
 
 ```text
-app/build/outputs/apk/release/PaperChat-0.4.0-30-release.apk
+app/build/outputs/apk/release/PaperChat-0.4.0-31-release.apk
 ```
 
 Release 变体只打包 `arm64-v8a`，并压缩原生库；`0.4.0-22` 的 APK 约 40.4MB（含高德 `3dmap` 原生库约 11.5MB）。Debug 变体仍包含 `arm64-v8a` 与 `x86_64`，但高德 `3dmap` 只有 ARM 原生库，x86_64 上交互地图不可用。
@@ -203,7 +203,7 @@ gh release create "v<version>" <apk> sha256.txt `
   --notes "Release notes"
 ```
 
-`0.4.0-30` 使用 Debug 签名，仅用于真机验收。正式发布前必须生成并妥善保管 `release.jks`；签名切换无法覆盖安装，需先导出 `.paperchat` 备份，卸载旧包后重装并恢复。公开 Release 必须使用正式签名，不能上传 Debug / Debug 签名包。
+`0.4.0-31` 使用 Debug 签名，仅用于真机验收。正式发布前必须生成并妥善保管 `release.jks`；签名切换无法覆盖安装，需先导出 `.paperchat` 备份，卸载旧包后重装并恢复。公开 Release 必须使用正式签名，不能上传 Debug / Debug 签名包。
 
 ### 7.2 GitHub Actions 自动发布
 

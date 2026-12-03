@@ -24,7 +24,7 @@
     Skip apksigner verification entirely.
 
 .EXAMPLE
-    .\scripts\verify-release-apk.ps1 -ApkPath app\build\outputs\apk\release\PaperChat-0.4.0-30-release.apk
+    .\scripts\verify-release-apk.ps1 -ApkPath app\build\outputs\apk\release\PaperChat-0.4.0-31-release.apk
 #>
 [CmdletBinding()]
 param(

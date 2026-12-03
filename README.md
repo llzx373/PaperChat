@@ -10,7 +10,7 @@ A paper-first, local-first Android AI assistant with BYOK and streaming Markdown
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.4-7F52FF?logo=kotlin&logoColor=white)](#技术栈)
 [![Jetpack Compose](https://img.shields.io/badge/Jetpack%20Compose-Material%203-4285F4?logo=jetpackcompose&logoColor=white)](#技术栈)
 
-最新开发版 **0.4.0-30**。打开应用只有一页纸：纸面、墨迹、光。对话、搜索、文档阅读、专家、会话管理与设置都在同一张纸上完成，不依赖底部 Tab 或卡片流。
+最新开发版 **0.4.0-31**。打开应用只有一页纸：纸面、墨迹、光。对话、搜索、文档阅读、专家、会话管理与设置都在同一张纸上完成，不依赖底部 Tab 或卡片流。
 
 公开 APK 尚未发布；当前请从源码构建（见下方[快速开始](#快速开始)），后续版本会发布到 GitHub Releases。
 
@@ -85,7 +85,7 @@ $env:JAVA_HOME='F:\SDK\jdk-21'
 .\gradlew.bat :app:assembleDebug
 
 # 3. 安装（小米 / HyperOS 自动确认 USB 安装弹窗）
-.\scripts\install-apk.ps1 app\build\outputs\apk\debug\PaperChat-0.4.0-30-debug.apk
+.\scripts\install-apk.ps1 app\build\outputs\apk\debug\PaperChat-0.4.0-31-debug.apk
 ```
 
 `scripts/install-apk.ps1` 会在安装期间自动点击小米安全中心的「继续安装」，非小米设备或无需确认时行为与 `adb install -r` 一致。
@@ -135,6 +135,7 @@ $env:JAVA_HOME='F:\SDK\jdk-21'
 - **宽屏双栏只走 `feature/chat/AdaptiveChatScaffold` + `ChatPaneLayout.chatPaneFrame`**：可用宽度 ≥ 840dp 时聊天页双栏（左栏 280dp，字体 ≥ 150% 时 320dp；1px `rule` 分隔线；24dp 间距；右栏夹在 480–760dp；整体 ≤ 1,120dp 居中），< 840dp 与 `PaperAdaptivePage` 完全一致；其他页面仍走 `PaperAdaptivePage`，地图保持全幅。不要在页面内各自判断宽度，也不要在调用点硬编码栏宽。
 - 宽屏在左栏切换会话不触发页面转场：右栏内容层用 `Modifier.inkDissolve`（`InkTransitionDefaults.PaneSwapDurationMillis`），顶栏标题与左栏选中态立即更新。
 - `PaperSurface` 只画一次；页面内容不再自带纸张背景、阴影或圆角。
+- **玻璃分三级、静息用纸纱**：`PaperGlassWeight` 的 `Sheet`（顶栏薄带）/ `Thick`（标题、按钮、浮动输入条）之外，`Quiet` 是背后无内容时的静息层级。背后的 Haze 源没有可模糊的内容时传 `quiet = true`（`paperGlass` 内部按 240ms 缓动降到低填充 + `paper` 底色），不要为此另写一套背景色；嵌套控件由 `LocalPaperGlassNestedQuiet` 自动跟随。设置对话背景图的页面不降级。
 - 回合导航（R-16）的纯逻辑只在 `feature/chat/ConversationRounds.kt`（分轮 / 首行标题 / 下标映射 / 跳转方式，纯 JVM 可测），界面在 `feature/chat/RoundRail.kt`，尺寸与时长集中在 `RoundRailTokens`。它是对话页的覆盖层，不进 `PaperPage`、不触发页面转场；只导航已加载窗口，不扩窗、不写库、不建索引。新增「当前轮 / 选中轮」口径时改 `ConversationRounds.kt`，不要在 `ChatScreen` 里另写一套。「最少的轮数才显示刻度」的值域与默认值只在 `data/settings/RoundRailRange.kt`（默认 1、范围 1–20），设置读写与纯逻辑都引用它，不要在两处各写一份数字。
 - 功能变更时同步更新 `README.md`、`docs/FEATURES.md`、`docs/USER-GUIDE.md` 与 `docs/PRD-and-Design.md` 中受影响的部分；已完成的一次性计划移入 `docs/archive/`。
 - 草稿、缓存与临时文件**不进入** `.paperchat` 备份：草稿只存本机 Room 与内部存储，不进入模型上下文、搜索与统计；新增带文件的实体必须进入 `cleanupOrphans` 的已知路径集合。
@@ -163,7 +164,7 @@ $env:JAVA_HOME='F:\SDK\jdk-21'
 .\gradlew.bat :app:assembleDebug
 
 # 发布前校验：APK 不含任何 Key，且不是 Debug 签名
-.\scripts\verify-release-apk.ps1 -ApkPath app\build\outputs\apk\release\PaperChat-0.4.0-30-release.apk
+.\scripts\verify-release-apk.ps1 -ApkPath app\build\outputs\apk\release\PaperChat-0.4.0-31-release.apk
 ```
 
 版本号采用 `n.n.n-x`，除非明确要求否则只递增 `x`；开发版仍使用 Debug 构建，对外发布使用无 Key 的 Release 构建并配置正式签名。Baseline Profile、Macrobenchmark、Release 构建与 GitHub Releases 发布流程见 [构建与发布](./docs/RELEASE.md)。
